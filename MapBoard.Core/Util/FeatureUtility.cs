@@ -13,7 +13,6 @@ using static MapBoard.Util.GeometryUtility;
 using Esri.ArcGISRuntime.Symbology;
 using MapBoard.Model;
 using System.Collections.Concurrent;
-using FzLib.Collection;
 using static MapBoard.Util.GeometryUtility.CentripetalCatmullRom;
 
 namespace MapBoard.Util

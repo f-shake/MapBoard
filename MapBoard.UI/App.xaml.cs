@@ -78,7 +78,7 @@ namespace MapBoard
 
 
             //单例检测
-            singleInstance = new SingleInstance(FzLib.Program.App.ProgramName);
+            singleInstance = new SingleInstance(FzLib.Application.ApplicationInfo.ProgramName);
             //await singleInstance.CheckAndOpenWindow<MainWindow>(this);
             if (singleInstance.ExistAnotherInstance)
             {
@@ -99,9 +99,11 @@ namespace MapBoard
             PipeHelper.StartHost();
 
 
-            System.IO.Directory.SetCurrentDirectory(FzLib.Program.App.ProgramDirectoryPath);
+            // ApplicationInfo.ProgramDirectoryPath 带尾随分隔符（旧 FzLib.Program.App 不带），日志这里去掉，保持基线锚点文本不变
+            string programDirectory = System.IO.Path.TrimEndingDirectorySeparator(FzLib.Application.ApplicationInfo.ProgramDirectoryPath);
+            System.IO.Directory.SetCurrentDirectory(programDirectory);
             // 手测副本的判定依据：这两行指向副本目录才说明便携模式生效（E3）
-            Log.Info($"程序目录：{FzLib.Program.App.ProgramDirectoryPath}，当前目录：{System.IO.Directory.GetCurrentDirectory()}");
+            Log.Info($"程序目录：{programDirectory}，当前目录：{System.IO.Directory.GetCurrentDirectory()}");
 
             // 绑定错误诊断：仅在 MAPBOARD_BINDING_DIAG=1 时生效，供 collect-bindings.ps1 取基数
             MapBoard.UI.Diagnostics.BindingDiagnostics.Attach(FolderPaths.LogsPath);

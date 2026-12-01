@@ -1,4 +1,4 @@
-﻿using FzLib;
+﻿using FzLib.Programming;
 using System.ComponentModel;
 
 namespace MapBoard.ViewModels

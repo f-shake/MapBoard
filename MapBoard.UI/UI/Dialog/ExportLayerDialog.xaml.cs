@@ -1,5 +1,5 @@
 ﻿using Esri.ArcGISRuntime.Geometry;
-using FzLib;
+using FzLib.Programming;
 using MapBoard.Model;
 using MapBoard.Mapping;
 using MapBoard.Util;

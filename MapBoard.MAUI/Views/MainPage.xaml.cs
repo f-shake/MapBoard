@@ -8,7 +8,6 @@ using MapBoard.Model;
 using System.ComponentModel;
 using System.Drawing;
 using System.Runtime.InteropServices;
-using FzLib;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;

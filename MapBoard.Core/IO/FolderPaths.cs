@@ -71,7 +71,7 @@ namespace MapBoard.IO
             switch (Parameters.AppType)
             {
                 case AppType.WPF:
-                    string appPath = FzLib.Program.App.ProgramDirectoryPath;
+                    string appPath = FzLib.Application.ApplicationInfo.ProgramDirectoryPath;
                     if (File.Exists(Path.Combine(appPath, ConfigHere)))
                     {
                         ConfigPath = "config.json";

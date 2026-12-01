@@ -27,8 +27,7 @@ using System.Threading;
 using MapBoard.UI.Component;
 using System.Windows.Media;
 using Esri.ArcGISRuntime.Ogc;
-using FzLib.Collection;
-using FzLib;
+using FzLib.Programming;
 using FzLib.WPF;
 using System.Windows.Threading;
 using WinRT;
@@ -594,7 +593,7 @@ namespace MapBoard.UI
             string path = ((sender as FrameworkElement).Tag as string) switch
             {
                 "1" => FolderPaths.DataPath,
-                "2" => FzLib.Program.App.ProgramDirectoryPath,
+                "2" => FzLib.Application.ApplicationInfo.ProgramDirectoryPath,
                 "3" => Path.GetDirectoryName(FolderPaths.ConfigPath),
                 "4" => FolderPaths.BackupPath,
                 _ => throw new ArgumentOutOfRangeException()

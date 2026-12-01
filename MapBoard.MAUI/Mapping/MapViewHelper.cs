@@ -5,7 +5,7 @@ using Esri.ArcGISRuntime.Rasters;
 using Esri.ArcGISRuntime.Maui;
 using MapBoard.Model;
 using System.ComponentModel;
-using FzLib;
+using FzLib.Programming;
 using System.Text.RegularExpressions;
 using Map = Esri.ArcGISRuntime.Mapping.Map;
 using Esri.ArcGISRuntime.UI;

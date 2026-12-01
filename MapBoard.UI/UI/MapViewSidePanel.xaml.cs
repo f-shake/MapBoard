@@ -1,6 +1,6 @@
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
-using FzLib;
+using FzLib.Programming;
 using MapBoard.Extension;
 using MapBoard.Model;
 using MapBoard.UI.Dialog;

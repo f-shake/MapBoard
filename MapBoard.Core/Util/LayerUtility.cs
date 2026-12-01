@@ -1,8 +1,7 @@
 ﻿using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
-using FzLib;
-using FzLib.IO;
+using FzLib.Programming;
 using MapBoard.IO;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;

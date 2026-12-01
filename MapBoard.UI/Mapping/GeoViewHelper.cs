@@ -4,7 +4,7 @@ using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Rasters;
 using Esri.ArcGISRuntime.UI;
 using Esri.ArcGISRuntime.UI.Controls;
-using FzLib;
+using FzLib.Programming;
 using FzLib.WPF.Dialog;
 using MapBoard.Model;
 using Newtonsoft.Json.Linq;
@@ -65,7 +65,7 @@ namespace MapBoard.Mapping
         /// <exception cref="FormatException"></exception>
         public static IEnumerable<BaseLayerInfo> GetDefaultBaseLayers()
         {
-            string defaultBasemapLayersPath = Path.Combine(FzLib.Program.App.ProgramDirectoryPath, "res", "DefaultBasemapLayers.txt");
+            string defaultBasemapLayersPath = Path.Combine(FzLib.Application.ApplicationInfo.ProgramDirectoryPath, "res", "DefaultBasemapLayers.txt");
 
             if (File.Exists(defaultBasemapLayersPath))
             {
@@ -225,7 +225,7 @@ namespace MapBoard.Mapping
                 //如果还是没有底图，那么加载单张世界地图
                 if (basemap.BaseLayers.Count == 0)
                 {
-                    string defaultBaseMapPath = Path.Combine(FzLib.Program.App.ProgramDirectoryPath, "res", "DefaultBaseMap.jpg");
+                    string defaultBaseMapPath = Path.Combine(FzLib.Application.ApplicationInfo.ProgramDirectoryPath, "res", "DefaultBaseMap.jpg");
                     basemap = new Basemap(new RasterLayer(defaultBaseMapPath));
                 }
                 await basemap.LoadAsync();

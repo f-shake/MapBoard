@@ -20,7 +20,6 @@ using System.Windows;
 using System.Windows.Input;
 using MapBoard.Model;
 using MapBoard.Mapping.Model;
-using FzLib.Collection;
 using PropertyChanged;
 using System.Windows.Controls;
 using Point = System.Windows.Point;

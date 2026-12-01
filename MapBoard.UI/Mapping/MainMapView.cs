@@ -4,7 +4,6 @@ using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI;
 using Esri.ArcGISRuntime.UI.Controls;
 using Esri.ArcGISRuntime.UI.Editing;
-using FzLib;
 using FzLib.WPF;
 using FzLib.WPF.Dialog;
 using MapBoard.Mapping.Model;

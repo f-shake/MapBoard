@@ -56,7 +56,7 @@ namespace MapBoard.Util
         /// </summary>
         public static void LoadExtensions()
         {
-            var dlls = Directory.EnumerateFiles(FzLib.Program.App.ProgramDirectoryPath, "Extension.*.dll");
+            var dlls = Directory.EnumerateFiles(FzLib.Application.ApplicationInfo.ProgramDirectoryPath, "Extension.*.dll");
             foreach (var dll in dlls)
             {
                 try

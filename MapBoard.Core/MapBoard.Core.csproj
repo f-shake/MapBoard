@@ -37,6 +37,7 @@
     <PackageReference Include="MaxRev.Gdal.Core" Condition="'$(Configuration)' != 'ReleaseWithoutGDAL'" />
     <PackageReference Include="MetadataExtractor" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="FzLib" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="PropertyChanged.Fody" />
 
@@ -44,12 +45,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Reference Include="FzStandardLib">
-      <HintPath>..\libs\FzStandardLib.dll</HintPath>
-    </Reference>
   </ItemGroup>
 
   <ItemGroup>

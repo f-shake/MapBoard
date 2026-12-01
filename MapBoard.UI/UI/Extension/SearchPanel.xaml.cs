@@ -2,7 +2,7 @@
 using System.Windows;
 using System.Windows.Input;
 using Esri.ArcGISRuntime.Geometry;
-using FzLib;
+using FzLib.Programming;
 using MapBoard.Extension;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media.Animation;

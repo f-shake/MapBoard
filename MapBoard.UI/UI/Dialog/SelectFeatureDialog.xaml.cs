@@ -11,7 +11,6 @@ using System.Windows.Documents;
 using System.Collections.Generic;
 using System.Linq;
 using MapBoard.Mapping.Model;
-using FzLib;
 using System.Windows.Controls;
 using System.Windows.Data;
 using MapBoard.Model;

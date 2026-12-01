@@ -22,7 +22,7 @@
 
 ### 1.2 验收标准（整轮结束时可客观判定）
 
-- `libs/` 目录与 `EGIS.*` 两个工程删除；仓库内不再有 `geomutil_lib*.dll`；FzLib 相关二进制只剩 NuGet `FzLib` 包。（**EGIS 部分已在 B3 完成**：两工程与原生 DLL 均已删除；`libs/` 待 B4/B5）
+- `libs/` 目录与 `EGIS.*` 两个工程删除；仓库内不再有 `geomutil_lib*.dll`；FzLib 相关二进制只剩 NuGet `FzLib` 包。（**EGIS 部分已在 B3 完成**：两工程与原生 DLL 均已删除；**FzLib 核心已在 B4 完成**：我们的代码不再直接引用 `FzStandardLib`，`libs/` 目录的物理删除统一在 B5 一次删 5 个）
 - 桌面 UI 库只依赖 NuGet `iNKORE.UI.WPF.Modern`：不再引用 `ModernWpfUI` 包，也没有 `ModernWpf.FzExtension` 二进制。
 - 全仓 0 个 `FodyWeavers.xml`、0 条 Fody 包引用；底账 B 节白名单内视图全部有 ViewModel。
 - **全部工程统一 .NET 10**：共享库 `net10.0`、桌面 `net10.0-windows10.0.19041`、安卓 `net10.0-android`；`verify.ps1` 全绿（解决方案内所有可构建工程，排除 `MapBoard.Package` wapproj）。
@@ -48,7 +48,7 @@
 | 地图引擎 | Esri ArcGIS Runtime **200.8.3**（仅补丁升级）；不升 300.x | 300.x 要求 Win11 23H2+；授权/水印不考虑 |
 | 数据格式 | 不改：`layers.geodatabase`、`layers.json`、`.mbmpkg/.mblpkg` 结构原样 | 只增强兼容校验与迁移测试 |
 | UI 框架 | 桌面 WPF + **`iNKORE.UI.WPF.Modern 0.10.2.1`**（替换 ModernWpf 0.9.6）；安卓 MAUI | WPF 框架与安卓不变；UI 库换 iNKORE，随 B5 内化一次完成，理由见 §3.1（2026-12-01 追加决策） |
-| FzLib 核心 | NuGet `FzLib` **3.3.6**（= `master_v3` 稳定版） | 你已确认 |
+| FzLib 核心 | NuGet `FzLib` **3.3.6**（= `master_v3` 稳定版） | 你已确认；**B4 已落地**（Apache-2.0，net8.0 资产） |
 | FzLib 界面层 | `FzCoreLib.Windows`/`ModernWpf.FzExtension` 源码取自 `master@224cc5b`，落入新工程 `MapBoard.Wpf`，命名空间 `MapBoard.Wpf.*` | 2024 年已删除这两个工程；选 224cc5b 因与现有 DLL 行为一致 |
 | EGIS | **A 已定，B3 已执行**：自写骨架 writer（内置 4 种几何类型的空 `.shp/.shx` 模板 + 按字段表生成 `.dbf` 头，实际约 240 行，不搬 LGPL 源码），旧产物 golden 逐字节对照 | 你的裁决；实测 EGIS 仅用于建空 shp 骨架，要素由 Esri 写入；实现见 `MapBoard.Core/IO/Formats/ShapefileSkeletonWriter.cs` |
 | 新增工程 | `MapBoard.Presentation`（net10.0 共享层）、`MapBoard.Wpf`（net10.0-windows 内化 WPF 层） | 你已确认 |
@@ -78,9 +78,18 @@
 
 **UI 库替换（2026-12-01 追加决策）**：界面层内化的目标库不是 ModernWpf 0.9.6，而是 **`iNKORE.UI.WPF.Modern 0.10.2.1`**（ModernWpf 的 fork、Fluent 2 版本；类名与资源名一一对应，实质是命名空间根与 xmlns 的迁移）。理由是硬依赖：`ModernWpf.FzExtension.dll` 编译时绑定 ModernWpf 程序集，不把 CommonDialog 家族源码化就删不掉 ModernWpf——**换库与内化是同一件事，必须在 B5 一次做完**，既不能提前（B4 结束时 DLL 还在），也不能推后（B6 起逐个视图 MVVM 化，再换等于同一批界面做两遍回归）。
 
-- 迁移面：46 个 XAML 中 36 个带 `xmlns:ui="http://schemas.modernwpf.com/2019"`，改为 `http://schemas.inkore.net/lib/ui/wpf/modern`；手写代码 21 处 `using ModernWpf*` 改为 `iNKORE.UI.WPF.Modern.*`（36 处对话框基类 `using ModernWpf.FzExtension.CommonDialog` 随内化改为 `MapBoard.Wpf.*`）；`App.xaml` 的 `ThemeResources`/`XamlControlsResources` 同名沿用；XAML 里用到的 `SimpleStackPanel`/`ControlHelper`/`FlyoutService`/`SplitButton`/`NumberBox`/`WindowHelper`/`TitleBarButton`/`UserControlBase`/`ProgressRing` 等类型 iNKORE 全部保留。
+- 迁移面（2026-12-01 实测校正）：41 个 UI XAML 中 **32 个**带 `xmlns:ui="http://schemas.modernwpf.com/2019"`，改为 `http://schemas.inkore.net/lib/ui/wpf/modern`；手写代码共 50 行 `using ModernWpf*`——其中 35 行是 `using ModernWpf.FzExtension*`（31 行 CommonDialog + 4 行 FzExtension，随内化改为 `MapBoard.Wpf.*`），其余 15 行改为 `iNKORE.UI.WPF.Modern.*`；`App.xaml` 的 `ThemeResources`/`XamlControlsResources` 同名沿用；XAML 里用到的 `SimpleStackPanel`/`ControlHelper`/`FlyoutService`/`SplitButton`/`NumberBox`/`WindowHelper`/`TitleBarButton`/`UserControlBase`/`ProgressRing` 等类型 iNKORE 全部保留。
 - 工程细节：包 TFM 最高 `net6.0-windows10.0.18362`，可用于 `net10.0-windows10.0.19041`；会多带依赖包 `iNKORE.UI.WPF 1.2.8`；包只给 licenseUrl、无 SPDX 表达式，B5 计划阶段核一眼。
 - 参照实现：RemoteFFmpegGUI 的 `Inkore.Extension` 已有 iNKORE 版 CommonDialog 家族（`CommonDialog.cs` + Input/SelectItem/CheckBox/DetailText 对话框 + `ProgressRingOverlay` + `Resources.xaml`），可对照移植；但它是子集（缺 `ShowDoubleInputDialogAsync`/`ShowIntInputDialogAsync` 等），缺的部分按 FzExtension `master@224cc5b` 源码补，不能直接拷。
+
+**B4 执行结果（2026-12-01）**：
+
+- 四个工程（Model/Core/UI/MAUI）改为 `PackageReference FzLib 3.3.6`，删掉 `<Reference Include="FzStandardLib">`；`libs/FzStandardLib.dll` **文件保留**（`FzCoreLib.Windows`/`ModernWpf.FzExtension` 的程序集级运行时依赖，B5 一起删）。
+- 迁移面（反射 + 探针编译确定，无隐藏缺口）：`Program.App`→`ApplicationInfo` 14 处、序列化 5 处、`GetNoDuplicateFile` 1 处、`AddOrSetValue` 1 处、`Notify`/`SetValueAndNotify`/`TimeoutAfter`/`ForEach` 共 67 处（其中 1 处是 `List<T>.ForEach` 实例方法，只换 using）；另清 54 条死 using。合计 79 个已跟踪 `.cs` + 3 个新增。
+- 三个最小本地实现替代 v3 已删能力：`MapBoard.Core/IO/FileNameHelper.GetNoDuplicateFile`、字典索引器、两个 Config 直写 Newtonsoft；**不建兼容层**。导出设置 `.mbconfig` 按用户裁决（Q4=B）改为缩进 JSON——**本批唯一行为变更**。
+- MAUI 的 `AutoMapper` 包（当初只为旧库 AOT 而加）连同一条死 using 一并删除。
+- 验证：四工程 0 错误；`MapBoard.dll`/`Core.dll`/`Model.dll` 引用表无 `FzStandardLib`、含 `FzLib`；全仓旧 using/旧 API 残留 0；新增 14 条单测（文件名去重 9 + 依赖断言 5）。
+- 详见 [B4 计划](2026-12-B4-plan.md)、[B4 手测清单](checklists/B4.md)。
 
 ### 3.2 EGIS 内化（实际只涉及 Shapefile 骨架创建）· **已完成（B3，2026-12-01）**
 
@@ -121,7 +130,7 @@ MapBoard.Extension*   net10.0            扩展接口与实现
 
 ### 3.4 MVVM 边界（“完全”的定义）
 
-ViewModel 持有状态、命令、校验与编排；保留 code-behind 的五类：地图控件内部、自绘控件（ColorPicker 等；GPX 图表已在 B2 删除）、拖拽适配、12 个 CommonDialog 薄壳、窗口生命周期。Core/Model 的 INPC 迁移到 CommunityToolkit 的 `ObservableObject`（或等价 `[DoNotNotify]` 处理），保证“全仓 0 Fody”。
+ViewModel 持有状态、命令、校验与编排；保留 code-behind 的五类：地图控件内部、自绘控件（ColorPicker 等；GPX 图表已在 B2 删除）、拖拽适配、11 个 CommonDialog 薄壳、窗口生命周期。Core/Model 的 INPC 迁移到 CommunityToolkit 的 `ObservableObject`（或等价 `[DoNotNotify]` 处理），保证“全仓 0 Fody”。
 
 ### 3.5 性能
 
@@ -148,8 +157,8 @@ ViewModel 持有状态、命令、校验与编排；保留 code-behind 的五类
 | **B1** | 环境与测试地基 | 根 `global.json` 锁 SDK `10.0.400`；安装 .NET 10 MAUI workload + Android SDK/JDK（`dotnet workload install` 后断言 `dotnet --version` 为 `10.0.4xx`）；在 refactor worktree 验证 dev 的 MAUI 可构建；Esri 升级到 200.8.3；补 Core/Model 特征测试；记录绑定错误全量基数与三项性能基线；升级可安全升级的漏洞依赖；适配构建脚本 | `verify.ps1` 通过；桌面可启动；桌面冒烟五步通过（加载旧工程→地图交互→编辑→保存→重开），Esri 200.8.3 冒烟失败则项目级回退 200.8.0 并报告；MAUI 可构建（环境装不上时：记录原因 → B1 带条件通过，B2/B4 的安卓手测项记“待验”、不阻塞桌面批次） | B0 | 2~4 天 |
 | **B2** | 功能裁剪 | 删三维全部、删瓦片下载拼接器、GPX 工具箱二维化并精简（逐项对照底账 C 节保留清单）；清死配置/资源/可去包（EmbedIO 等）；**取消 `tile` 启动参数**（2026-12-01 追加：删分支后带该参数启动等同无参）；修 D07、D19、D26、D30、D31、D44、D50；**追加**：死代码/死配置清理、带样式 GeoJSON 与安卓 GeoShare/码表裁剪、ImageSharp→平台钩子、Histories 上限与撤销修复、批量删除性能（D33/D57）、D55/D56/D46；详见 [B2 计划](2026-12-B2-plan.md) | `verify.ps1` 通过；三维/下载器无入口；C 节保留清单逐项通过；MAUI 构建 + 轨迹页手测通过（安卓环境未就绪时记“待验”）；旧 `config.json` 打开不报错、`BaseLayers` 底图源不丢（下载器专用的 `Tile_Urls` 按 2026-12-01 裁决不再保留） | B1 | 4~6 天（实际 11~13 天，见 B2 计划） |
 | **B3** | EGIS 内化 | 按 **D5=A** 实现：内置 4 种几何类型的空 `.shp/.shx` 模板 + 按字段表生成 `.dbf` 头（规划估 300~400 行、实际约 240 行，不搬 LGPL 源码）；**在删 EGIS 工程前**用旧实现生成**合成 fixture 的 golden 产物**（Q4 裁决：以 base64 常量落在测试源码里，仓库不放二进制样本，便于删除后复跑）；机械项：删除两个 csproj 的 EGIS `ProjectReference`、删 `MainWindow.xaml.cs` 的 EGIS 死 `using`；删除 `EGIS.ShapeFileLib`/`EGIS.Projections` 工程、`geomutil_lib*.dll`、sln 条目；**执行时追加**：删 4 个死成员、修 D42、记 D60、golden 以 base64 常量入库、加 Esri round-trip 单测；详见 [B3 计划](2026-12-B3-plan.md) | EGIS 工程与原生 DLL 全部消失；纯托管单测：新 writer 产出的空骨架与 golden 逐字节/逐字段比对通过（不依赖 ArcGIS；**dbf 头第 1–3 字节沿用旧值 `0x95/0x01/0x01`，即 `DateTime.MinValue`，不写当天日期**）；应用内导出后用 GIS 工具可打开、再导回 round-trip 一致；Multipoint 的 `.shp`/`.shx` 第 32 字节、`.prj`/`.cpg`、非 ASCII 字段名截断为 10 字符三项专项验证；`verify.ps1` 通过 | B2 | 3~4 天（实际 1 天，见 B3 计划） |
-| **B4** | FzLib 核心迁移 | 引 NuGet `FzLib` 3.3.6；迁移约 84~86 处调用（桌面 + Core/Model + MAUI）；自研 `MapBoard.*` 兼容层；删 `libs/FzStandardLib.dll` 与死 `using`（计划附文件清单） | `verify.ps1` 通过；启动/单实例/文件关联/异常捕获/Config 存取（桌面与安卓）手测通过；单测全绿 | B3 | 3~5 天 |
-| **B5** | FzLib 界面层内化 + UI 库换 iNKORE | 建 `MapBoard.Wpf`（net10.0-windows）空工程并编译通过；搬 WPF 控件/转换器/SnakeBar/平滑滚动/CommonDialog 家族；**同时把桌面 UI 库从 ModernWpf 0.9.6 换成 `iNKORE.UI.WPF.Modern 0.10.2.1`**（命名空间 + 36 个 XAML 的 xmlns + `App.xaml` 主题资源）；修 D10；删除 `libs/` 剩余 4 个 DLL（连同 B4 已删的 FzStandardLib 共 5 个），逐文件名核对 | `libs/` 删除；`ModernWpfUI` 包引用消失；`verify.ps1` 通过；12 个对话框 + 蛇条 + 平滑滚动 + 主题在 iNKORE 上逐项手测通过（含 D53 三处启动期弹框时序复测）；重取绑定错误基线并确认 D56 是否仍在 | B4 | 8~10 天 |
+| **B4** | FzLib 核心迁移 | **已完成（2026-12-01）**：引 NuGet `FzLib` 3.3.6（中央包管理）；迁移 6 类调用共 88 处（`Program.App` 14、序列化 5、`GetNoDuplicateFile` 1、`AddOrSetValue` 1、`Notify`/`SetValueAndNotify`/`TimeoutAfter`/`ForEach` 67，其中 1 处是 `List<T>.ForEach`）；3 个最小本地实现替代 v3 已删能力，**不建兼容层**；清 54 条死 using；**`libs/FzStandardLib.dll` 的物理删除移到 B5**（它是 `FzCoreLib.Windows`/`ModernWpf.FzExtension` 的程序集级运行时依赖，`SingleInstance` 内部用到 `SimplePipe`）；另删 MAUI 的 `AutoMapper` 死依赖；导出设置 `.mbconfig` 改为缩进（唯一行为变更） | `verify.ps1` 通过（8 工程、0 跳过、警告 delta 0）；四个工程 0 错误；`MapBoard.dll`/`Core.dll`/`Model.dll` 引用表无 `FzStandardLib`；旧 API 残留 0；**新增 14 条单测通过**（全量 189→203 留阶段四）；**手测未执行**（`checklists/B4.md` 标 ⏳，桌面与安卓真机均留阶段四） | B3 | 3~5 天（**实际 1 天**） |
+| **B5** | FzLib 界面层内化 + UI 库换 iNKORE | 建 `MapBoard.Wpf`（net10.0-windows）空工程并编译通过；搬 WPF 控件/转换器/SnakeBar/平滑滚动/CommonDialog 家族；**同时把桌面 UI 库从 ModernWpf 0.9.6 换成 `iNKORE.UI.WPF.Modern 0.10.2.1`**（命名空间 + 32 个 XAML 的 xmlns + `App.xaml` 主题资源）；修 D10；删除 `libs/` 里 **5 个** DLL（B4 已摘掉代码层直接引用、文件保留到本批），逐文件名核对 | `libs/` 删除；`ModernWpfUI` 包引用消失；`verify.ps1` 通过；11 个对话框 + 蛇条 + 平滑滚动 + 主题在 iNKORE 上逐项手测通过（含 D53 三处启动期弹框时序复测）；重取绑定错误基线并确认 D56 是否仍在 | B4 | 8~10 天 |
 | **B6** | MVVM 基础设施 + 共享层 + 样板 | 建 `MapBoard.Presentation`：`ViewModelBase` + 6 个非地图服务接口（IDialogService/ISettingsService/INotificationService/ILoadingService/INavigator/IFileDialogService）；桌面 DI 接线；Core/Model 去 Fody；迁移 8 个 CommonDialog 叶子对话框作样板；绑定错误计数接入；修台账标 B6 的 12 条（D09/D11/D12/D16/D17/D18/D20/D38/D40/D41/D45/D48；D42 已在 B3 提前修掉）；先定 VM 归属与测试工程形态 | 样板对话框功能等价；本批改动视图绑定错误计数 = 0；Core/Model `FodyWeavers.xml` 删除；VM 单测全绿 | B5 | 5~7 天 |
 | **B7** | 地图交互门面化 | `IMapInteractionService` 一次成型（绘制/选择/吸附/定位/POI 叠加）；清 static `Instances`、事件退订、定时器取消；修 D08、D14、D15、D27、D28、D32~D35；本批建立 12 条快捷键回归清单 | 快捷键清单通过；开关窗口 10 次内存/线程无线性增长；地图层无 static 实例 | B6 | 5~7 天 |
 | **B8** | MVVM 迁移：对话框与工具 | AddLayer 家族 4 个、属性表、定义查询、历史、选择、图片、QueryFeaturesDialog、扩展面板、Bars、设置页、GPX 工具箱外壳；修 D13、D39、D46、D49 | 底账 B 节这批（20 个）全部有 VM；模态返回值/快捷键/拖拽语义手测通过；单测补齐 | B7 | 8~12 天 |
@@ -193,7 +202,7 @@ ViewModel 持有状态、命令、校验与编排；保留 code-behind 的五类
 | # | 风险 | 应对 |
 |---|---|---|
 | R1 | EGIS 写入链路抽取时混入 `System.Drawing`/原生依赖，或产出的空骨架不能被 Esri 正常打开 | **已验证消除（B3）**：新 writer 不引用 `System.Drawing`、不含 unsafe/P-Invoke；6 组 golden 逐字节一致；Esri round-trip 单测（装载→写要素→重开读回）通过 |
-| R2 | 内化 WPF 层后 ContentDialog 生命周期细微变化 | B5 手测 12 个对话框 + 蛇条 + 主题；差异在闸门2 报告 |
+| R2 | 内化 WPF 层后 ContentDialog 生命周期细微变化 | B5 手测 11 个对话框 + 蛇条 + 主题；差异在闸门2 报告 |
 | R3 | 47 处 XAML 程序集引用替换遗漏 | 全仓搜索 + 编译 + 逐个对话框手测 |
 | R4 | MVVM 迁移中 WPF 绑定静默失败 | 每批用绑定错误计数判定；视图逐个手测 |
 | R5 | 数据迁移链脆弱 | B0 先修数据安全；B6 补迁移/坏包测试；不改格式 |
@@ -206,7 +215,8 @@ ViewModel 持有状态、命令、校验与编排；保留 code-behind 的五类
 | R12 | LGPL-3.0 合规 | **已消除**：D5=A，自写骨架 writer，不搬 EGIS 源码；若将来改选搬源码才需保留版权头与 LGPL 全文 |
 | R13 | 本地单副本、无远端备份（不打 bundle、不 push） | 每批 commit 标题以 `B<N>: ` 开头便于定位与 revert；合并前不删 `refactor/v2`；B12 合并即缓解 |
 | R14 | Esri 200.8.0→200.8.3 补丁升级引入行为差异 | B1 冒烟五步验证；失败则项目级锁定回 200.8.0 并报告 |
-| R15 | 换 iNKORE 后控件模板/主题色/标题栏与 ModernWpf 0.9 有视觉与行为差异（Fluent 2），或重写后的 CommonDialog 与原 DLL 行为不等价（尤其 D53 的启动期弹框时序、静态 `CurrentDialog` 串行队列） | B5 手测 12 个对话框 + 蛇条 + 平滑滚动 + 主题，D53 三处调用点全复测；差异逐条记录，必要时用 `ThemeResources` 覆盖样式；若 iNKORE 侧卡住，退回“先提交内化”，换库另开 B5.5 |
+| R15 | 换 iNKORE 后控件模板/主题色/标题栏与 ModernWpf 0.9 有视觉与行为差异（Fluent 2），或重写后的 CommonDialog 与原 DLL 行为不等价（尤其 D53 的启动期弹框时序、静态 `CurrentDialog` 串行队列） | B5 手测 11 个对话框 + 蛇条 + 平滑滚动 + 主题，D53 三处调用点全复测；差异逐条记录，必要时用 `ThemeResources` 覆盖样式；若 iNKORE 侧卡住，退回“先提交内化”，换库另开 B5.5 |
+| R16 | `libs/FzStandardLib.dll` 不能随 B4 删除（`FzCoreLib.Windows` 的 `SingleInstance` 内部用其 `SimplePipe`），若误删会在运行期 `FileNotFoundException` 炸单实例/对话框 | B4 只摘代码层直接引用、保留 DLL 并在 csproj 注释说明；B5 内化 `FzCoreLib.Windows`/`ModernWpf.FzExtension` 后再一次性删 5 个 DLL；桌面输出目录三件套（`FzLib`/`FzCoreLib.Windows`/`FzStandardLib`）进 checklist |
 
 ---
 

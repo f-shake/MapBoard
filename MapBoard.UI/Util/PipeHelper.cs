@@ -6,7 +6,6 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
-using FzLib;
 using FzLib.Program.Runtime;
 using FzLib.WPF;
 using JKang.IpcServiceFramework.Client;
@@ -16,7 +15,6 @@ using MapBoard.UI.GpxToolbox;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using static FzLib.Program.Runtime.SimplePipe;
 
 namespace MapBoard.Util
 {

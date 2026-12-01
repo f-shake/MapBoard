@@ -1,6 +1,5 @@
 ﻿using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
-using FzLib.Collection;
 using ImageMagick;
 using MapBoard.IO;
 using MapBoard.Logging;
@@ -19,7 +18,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using static FzLib.Program.Runtime.SimplePipe;
 
 namespace MapBoard.Mapping
 {

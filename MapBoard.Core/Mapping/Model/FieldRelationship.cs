@@ -1,5 +1,5 @@
 ﻿using Esri.ArcGISRuntime.Data;
-using FzLib;
+using FzLib.Programming;
 using MapBoard.Model;
 using System;
 using System.Collections.Frozen;

@@ -1,5 +1,4 @@
-﻿using FzLib;
-using MapBoard.Model;
+﻿using MapBoard.Model;
 using System.ComponentModel;
 
 namespace MapBoard.Mapping.Model

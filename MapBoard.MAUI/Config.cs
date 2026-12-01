@@ -1,5 +1,4 @@
-﻿using FzLib;
-using FzLib.DataStorage.Serialization;
+﻿using FzLib.Programming;
 using MapBoard.IO;
 using MapBoard.Model;
 using MapBoard.Models;
@@ -14,7 +13,7 @@ using System.IO;
 
 namespace MapBoard
 {
-    public class Config : IJsonSerializable, INotifyPropertyChanged
+    public class Config : INotifyPropertyChanged
     {
         public static readonly int WatermarkHeight = 72;
         private static readonly string path = FolderPaths.ConfigPath;
@@ -114,7 +113,7 @@ namespace MapBoard
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
             }
-            this.Save(path, new JsonSerializerSettings().SetIndented());
+            File.WriteAllText(path, JsonConvert.SerializeObject(this, new JsonSerializerSettings() { Formatting = Formatting.Indented }));
         }
     }
 }

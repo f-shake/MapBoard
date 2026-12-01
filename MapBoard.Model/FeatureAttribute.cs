@@ -1,6 +1,6 @@
 ﻿#define ERROR
 
-using FzLib;
+using FzLib.Programming;
 using PropertyChanged;
 using System;
 using System.ComponentModel;

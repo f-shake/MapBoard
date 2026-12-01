@@ -173,6 +173,19 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 - 删除面全部落地：31 个跟踪文件、sln 68 行、Core/UI 两个 `ProjectReference`、`MainWindow.xaml.cs` 死 using；`verify.ps1` 8 工程通过、0 跳过（警告基线一次性记录了 B2 以来的累计下降：UI 2、MAUI 148；与本批删 EGIS 无因果关系）。
 - 详见 [B3 计划](2026-12-B3-plan.md)、[B3 手测清单](checklists/B3.md)。
 
+## H. FzLib 核心迁移（B4）· **已完成（2026-12-01）**
 
+**实际使用面**（全仓扫描 + 反射核对旧 DLL）：
 
+- 78 个 `.cs` 带 `FzStandardLib` 的 using，**真正用到旧 API 的只有 6 类**：`FzLib.Program.App`（14 处 / 7 文件）、`IJsonSerializable` + `JsonSerializationExtension.Save`/`SetIndented`（5 处 / 3 文件）、`IO.FileSystem.GetNoDuplicateFile`（1 处）、`Collection.DictionaryExtension.AddOrSetValue`（1 处）、`Notify`/`SetValueAndNotify`/`TaskExtension.TimeoutAfter`/`LoopExtension.ForEach`（67 处 / 31 文件，其中 1 处是 `List<T>.ForEach` 实例方法，其余只换 using）。
+- 其余 35 个文件只有一行 `using FzLib;`（旧库根命名空间），以及 7 条 `FzLib.Collection`、3 条 `FzLib.IO`、3 条 `FzLib.DataStorage.Serialization`、1 条 `FzLib.DataAnalysis`、2 条静态 `SimplePipe`、3 条 `FzLib.Program` 的死 using（合计 54 条）。
 
+**替代方案**：NuGet `FzLib 3.3.6`（Apache-2.0，net8.0 资产）+ 三个最小本地实现——`MapBoard.Core/IO/FileNameHelper.GetNoDuplicateFile`（逐字复刻、序号从 2 起）、`Kml.cs` 用字典索引器、两个 `Config` 各自直写 Newtonsoft（导出设置按 Q4=B 改为缩进）。**不建兼容层工程。**
+
+**硬约束**：`libs/FzStandardLib.dll` **本批不能删**——`FzCoreLib.Windows`/`ModernWpf.FzExtension` 在程序集级引用它，且 `FzCoreLib.Windows` 的 `SingleInstance`（桌面单实例实现）内部用它的 `SimplePipe`；5 个类型的签名含该类型。本批只摘掉我们代码的直接引用，**物理删除统一到 B5**（连同其余 4 个 DLL）。
+
+**验证**：四个工程 0 错误；`MapBoard.dll`/`Core.dll`/`Model.dll` 的引用表已无 `FzStandardLib`、改为 `FzLib`（单测 `FzLibDependencyTests` 覆盖）；全仓旧 using/旧 API 残留 = 0；`Generation/Debug` 仍有 `FzStandardLib.dll`（由 `FzCoreLib.Windows` 依赖带出），APK 资产已无它；新增 14 条单测（`FileNameHelperTests` 9 + `FzLibDependencyTests` 5）。
+
+阶段三复核后另修三处：`ApplicationInfo.ProgramDirectoryPath` 的尾随分隔符（日志与 GDAL 报错文案里 trim）、`LayerInfo.cs` 的 BOM 落空行、`Model.csproj` 的多余空行；文档计数按实测校正。
+
+详见 [B4 计划](2026-12-B4-plan.md)、[B4 手测清单](checklists/B4.md)。

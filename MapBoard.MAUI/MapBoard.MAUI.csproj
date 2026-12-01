@@ -102,14 +102,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!--虽然不需要AutoMapper，但在FzStandardLib中用到了，如果这边不加上，AOT会报错-->
-    <PackageReference Include="AutoMapper" />
     <PackageReference Include="CommunityToolkit.Maui" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Esri.ArcGISRuntime.Maui" />
     <PackageReference Include="Esri.ArcGISRuntime.Toolkit.Maui" />
     <PackageReference Include="FubarDev.FtpServer" />
     <PackageReference Include="FubarDev.FtpServer.FileSystem.DotNet" />
+    <PackageReference Include="FzLib" />
     <PackageReference Include="Microsoft.Maui.Controls" />
     <PackageReference Include="Microsoft.Maui.Controls.Compatibility" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" />
@@ -132,12 +131,6 @@
   <ItemGroup>
     <ProjectReference Include="..\MapBoard.Core\MapBoard.Core.csproj" />
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Reference Include="FzStandardLib">
-      <HintPath>..\libs\FzStandardLib.dll</HintPath>
-    </Reference>
   </ItemGroup>
 
   <ItemGroup>

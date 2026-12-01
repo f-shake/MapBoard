@@ -1,4 +1,3 @@
-using AutoMapper.Features;
 using CommunityToolkit.Maui.Views;
 using Esri.ArcGISRuntime.Data;
 using MapBoard.Mapping;

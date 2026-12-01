@@ -55,12 +55,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <!--FzStandardLib.dll 仍留在 libs\，作为 FzCoreLib.Windows / ModernWpf.FzExtension 的程序集级运行时依赖被带进输出（SingleInstance 内部用到它的 SimplePipe），物理删除在 B5-->
     <Reference Include="FzCoreLib.Windows">
       <HintPath>..\libs\FzCoreLib.Windows.dll</HintPath>
-    </Reference>
-    <Reference Include="FzStandardLib, Version=1.0.0.0, Culture=neutral, processorArchitecture=MSIL">
-      <SpecificVersion>False</SpecificVersion>
-      <HintPath>..\libs\FzStandardLib.dll</HintPath>
     </Reference>
     <Reference Include="ModernWpf.FzExtension">
       <HintPath>..\libs\ModernWpf.FzExtension.dll</HintPath>
@@ -88,6 +85,7 @@
   <ItemGroup>
     <PackageReference Include="DesktopBridge.Helpers" />
     <PackageReference Include="Esri.ArcGISRuntime.WPF" />
+    <PackageReference Include="FzLib" />
     <PackageReference Include="FluentFTP" />
     <PackageReference Include="Fody">
       <PrivateAssets>all</PrivateAssets>

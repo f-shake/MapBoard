@@ -1,8 +1,6 @@
 ﻿#if !RELEASEWITHOUTGDAL
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
-using FzLib.Collection;
-using FzLib.Program;
 using MapBoard.IO.Abstractions;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
@@ -434,9 +432,11 @@ public class FileGeodatabase : IMemoryLayerImporter
 
     public ValueTask<IEnumerable<SimpleLayer>> GetLayersAsync(string path)
     {
-        if (!App.ProgramDirectoryPath.All(char.IsAscii))
+        // ApplicationInfo.ProgramDirectoryPath 带尾随分隔符（旧 FzLib.Program.App 不带），这里统一去掉，保证文案与旧版一致
+        string appDirectory = Path.TrimEndingDirectorySeparator(FzLib.Application.ApplicationInfo.ProgramDirectoryPath);
+        if (!appDirectory.All(char.IsAscii))
         {
-            throw new InvalidOperationException($"当使用GDAL相关功能时，程序所在目录应当仅包含ASCII字符。当前目录{App.ProgramDirectoryPath}不满足条件。");
+            throw new InvalidOperationException($"当使用GDAL相关功能时，程序所在目录应当仅包含ASCII字符。当前目录{appDirectory}不满足条件。");
         }
         return new ValueTask<IEnumerable<SimpleLayer>>(Task.Run(() => Convert(path).Cast<SimpleLayer>()));
     }

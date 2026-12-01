@@ -11,7 +11,6 @@ using MapBoard.Mapping.Model;
 using System.Data;
 using CsvHelper;
 using System.Globalization;
-using FzLib;
 using System.Dynamic;
 using MapBoard.Util;
 using MapBoard.IO.Abstractions;

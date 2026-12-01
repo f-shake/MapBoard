@@ -2,7 +2,7 @@
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Symbology;
 using Esri.ArcGISRuntime.UI;
-using FzLib;
+using FzLib.Programming;
 using MapBoard.IO;
 using MapBoard.IO.Formats.Gps;
 using MapBoard.Mapping;

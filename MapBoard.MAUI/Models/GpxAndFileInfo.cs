@@ -1,4 +1,4 @@
-﻿using FzLib;
+﻿using FzLib.Programming;
 using MapBoard.IO.Formats.Gps;
 using MapBoard.Models;
 using System.ComponentModel;

@@ -10,7 +10,7 @@ using System.Windows.Data;
 using System.Windows.Documents;
 using MapBoard.Util;
 using ModernWpf.FzExtension.CommonDialog;
-using FzLib;
+using FzLib.Programming;
 using Esri.ArcGISRuntime.Data;
 using System.Diagnostics;
 using System.Collections.ObjectModel;

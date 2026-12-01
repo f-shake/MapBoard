@@ -1,7 +1,6 @@
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI;
-using FzLib;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;

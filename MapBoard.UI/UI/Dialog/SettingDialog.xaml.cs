@@ -1,4 +1,4 @@
-using FzLib;
+using FzLib.Programming;
 using FzLib.WPF.Dialog;
 using MapBoard.Model;
 using MapBoard.Mapping;
@@ -20,11 +20,9 @@ using System.Windows.Media.Imaging;
 using MapBoard.IO;
 using MapBoard.Mapping.Model;
 using ModernWpf.Controls;
-using FzLib.DataStorage.Serialization;
 using MapBoard.Util;
 using System.ComponentModel;
 using FzLib.Program;
-using FzLib.IO;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI.Controls;
 using Microsoft.Win32;
@@ -313,11 +311,11 @@ namespace MapBoard.UI.Dialog
                 switch ((sender as CheckBox).Tag as string)
                 {
                     case "mbmpkg":
-                        FileFormatAssociationUtility.SetAssociation("mbmpkg", MbmpkgID, "地图画板地图包", Path.Combine(FzLib.Program.App.ProgramDirectoryPath, "res", "icon.ico"));
+                        FileFormatAssociationUtility.SetAssociation("mbmpkg", MbmpkgID, "地图画板地图包", Path.Combine(FzLib.Application.ApplicationInfo.ProgramDirectoryPath, "res", "icon.ico"));
                         break;
 
                     case "gpx":
-                        FileFormatAssociationUtility.SetAssociation("gpx", gpxID, "GPS轨迹文件", Path.Combine(FzLib.Program.App.ProgramDirectoryPath, "res", "icon.ico"));
+                        FileFormatAssociationUtility.SetAssociation("gpx", gpxID, "GPS轨迹文件", Path.Combine(FzLib.Application.ApplicationInfo.ProgramDirectoryPath, "res", "icon.ico"));
                         break;
 
                     default:
@@ -397,7 +395,7 @@ namespace MapBoard.UI.Dialog
         /// <param name="e"></param>
         private async void RbtnDataPath_Click(object sender, RoutedEventArgs e)
         {
-            string appPath = FzLib.Program.App.ProgramDirectoryPath;
+            string appPath = FzLib.Application.ApplicationInfo.ProgramDirectoryPath;
             try
             {
                 if (File.Exists(Path.Combine(appPath, FolderPaths.ConfigHere)))
@@ -477,7 +475,7 @@ namespace MapBoard.UI.Dialog
         /// <param name="e"></param>
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            string appPath = FzLib.Program.App.ProgramDirectoryPath;
+            string appPath = FzLib.Application.ApplicationInfo.ProgramDirectoryPath;
             if (File.Exists(Path.Combine(appPath, FolderPaths.ConfigHere)))
             {
                 rbtnHere.IsChecked = true;

@@ -3,7 +3,6 @@ using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Ogc;
 using Esri.ArcGISRuntime.Symbology;
-using FzLib.Collection;
 using MapBoard.IO.Abstractions;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
@@ -127,7 +126,7 @@ namespace MapBoard.IO.Formats
                     var placemark = new KmlPlacemark(geometry);
                     foreach (var p in feature.Attributes)
                     {
-                        placemark.Attributes.AddOrSetValue(p.Key, p.Value);
+                        placemark.Attributes[p.Key] = p.Value;
                     }
                     placemark.Style = new KmlStyle();
                     SymbolInfo symbol = null;

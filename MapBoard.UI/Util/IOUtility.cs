@@ -25,7 +25,6 @@ using MapBoard.Mapping.Model;
 using MapBoard.UI.Dialog;
 using System.Drawing.Imaging;
 using FzLib.WPF;
-using FzLib;
 using MapBoard.UI.GpxToolbox;
 using Microsoft.Win32;
 using CommonDialog = ModernWpf.FzExtension.CommonDialog.CommonDialog;
