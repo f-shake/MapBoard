@@ -22,7 +22,7 @@
 
 ### 1.2 验收标准（整轮结束时可客观判定）
 
-- `libs/` 目录与 `EGIS.*` 两个工程删除；仓库内不再有 `geomutil_lib*.dll`；FzLib 相关二进制只剩 NuGet `FzLib` 包。
+- `libs/` 目录与 `EGIS.*` 两个工程删除；仓库内不再有 `geomutil_lib*.dll`；FzLib 相关二进制只剩 NuGet `FzLib` 包。（**EGIS 部分已在 B3 完成**：两工程与原生 DLL 均已删除；`libs/` 待 B4/B5）
 - 桌面 UI 库只依赖 NuGet `iNKORE.UI.WPF.Modern`：不再引用 `ModernWpfUI` 包，也没有 `ModernWpf.FzExtension` 二进制。
 - 全仓 0 个 `FodyWeavers.xml`、0 条 Fody 包引用；底账 B 节白名单内视图全部有 ViewModel。
 - **全部工程统一 .NET 10**：共享库 `net10.0`、桌面 `net10.0-windows10.0.19041`、安卓 `net10.0-android`；`verify.ps1` 全绿（解决方案内所有可构建工程，排除 `MapBoard.Package` wapproj）。
@@ -50,7 +50,7 @@
 | UI 框架 | 桌面 WPF + **`iNKORE.UI.WPF.Modern 0.10.2.1`**（替换 ModernWpf 0.9.6）；安卓 MAUI | WPF 框架与安卓不变；UI 库换 iNKORE，随 B5 内化一次完成，理由见 §3.1（2026-12-01 追加决策） |
 | FzLib 核心 | NuGet `FzLib` **3.3.6**（= `master_v3` 稳定版） | 你已确认 |
 | FzLib 界面层 | `FzCoreLib.Windows`/`ModernWpf.FzExtension` 源码取自 `master@224cc5b`，落入新工程 `MapBoard.Wpf`，命名空间 `MapBoard.Wpf.*` | 2024 年已删除这两个工程；选 224cc5b 因与现有 DLL 行为一致 |
-| EGIS | **A 已定**：自写骨架 writer（内置 4 种几何类型的空 `.shp/.shx` 模板 + 按字段表生成 `.dbf` 头，约 300~400 行，不搬 LGPL 源码），旧产物 golden 对照 | 你的裁决；实测 EGIS 仅用于建空 shp 骨架，要素由 Esri 写入 |
+| EGIS | **A 已定，B3 已执行**：自写骨架 writer（内置 4 种几何类型的空 `.shp/.shx` 模板 + 按字段表生成 `.dbf` 头，实际约 240 行，不搬 LGPL 源码），旧产物 golden 逐字节对照 | 你的裁决；实测 EGIS 仅用于建空 shp 骨架，要素由 Esri 写入；实现见 `MapBoard.Core/IO/Formats/ShapefileSkeletonWriter.cs` |
 | 新增工程 | `MapBoard.Presentation`（net10.0 共享层）、`MapBoard.Wpf`（net10.0-windows 内化 WPF 层） | 你已确认 |
 | MVVM | CommunityToolkit.Mvvm；Fody 全仓移除（含 Core/Model） | 你的指示 |
 | 性能 | 不做专项优化、不设优化指标；只做不退化约束 | 你的答复 |
@@ -82,12 +82,12 @@
 - 工程细节：包 TFM 最高 `net6.0-windows10.0.18362`，可用于 `net10.0-windows10.0.19041`；会多带依赖包 `iNKORE.UI.WPF 1.2.8`；包只给 licenseUrl、无 SPDX 表达式，B5 计划阶段核一眼。
 - 参照实现：RemoteFFmpegGUI 的 `Inkore.Extension` 已有 iNKORE 版 CommonDialog 家族（`CommonDialog.cs` + Input/SelectItem/CheckBox/DetailText 对话框 + `ProgressRingOverlay` + `Resources.xaml`），可对照移植；但它是子集（缺 `ShowDoubleInputDialogAsync`/`ShowIntInputDialogAsync` 等），缺的部分按 FzExtension `master@224cc5b` 源码补，不能直接拷。
 
-### 3.2 EGIS 内化（实际只涉及 Shapefile 骨架创建）
+### 3.2 EGIS 内化（实际只涉及 Shapefile 骨架创建）· **已完成（B3，2026-12-01）**
 
 事实：
 
 - 全仓对 EGIS 的**实际使用**只有一处：`MapBoard.Core/IO/Formats/Shapefile.cs` 的 `CreateEgisShapefileAsync` 用 `ShapeFileWriter.CreateWriter(...)` → 立即 `Close()`，**只创建空 shapefile 骨架**（.shp/.shx/.dbf）；要素由 Esri `ShapefileFeatureTable.AddFeaturesAsync` 写入，`.prj`/`.cpg` 由 MapBoard 手写，Multipoint 靠直接改 `.shp` 第 32 字节为 8。用到的 EGIS 类型仅 `ShapeFileWriter`/`DbfWriter`（间接）/`DbfFieldDesc`/`DbfFieldType`/`ShapeType`。
-- `MapBoard.Core/IO/MobileGeodatabase.cs`、`MapBoard.UI/UI/MainWindow.xaml.cs` 只有 `using EGIS.ShapeFileLib`（死引用，删）；`Package.cs`/`MgdbMapLayerInfo.cs` 里的 `ShapefileFeatureTable` 是 **Esri** 类型。
+- `MapBoard.UI/UI/MainWindow.xaml.cs` 只有 `using EGIS.ShapeFileLib`（死引用，B3 已删）；`MobileGeodatabase.cs` 在 B2 时已无 EGIS 引用（此处早先的记录已过期，B3 实测全仓仅 2 处 `using EGIS`）；`Package.cs`/`MgdbMapLayerInfo.cs` 里的 `ShapefileFeatureTable` 是 **Esri** 类型。
 - `EGIS.Projections` 全仓零引用（硬编码 `proj_6_1.dll` 且仓库无该 DLL）→ 整体删除。
 - `EGIS.ShapeFileLib` 共 21 个文件、约 2.4 万行（总行口径），其中 `ShapeFile.cs`（约 1.4 万行，含读取与渲染）等读与渲染代码 MapBoard 不用；writer 的 `AddRecord` 记录写入路径也不用（Esri 负责）。真正需要的只是 `CreateWriter`/`Close` 的头文件写法 + `DbfWriter`（约 250 行）+ 类型定义，约 300~400 行。
 - `EGIS.ShapeFileLib` 的 13 个源文件带 **LGPL-3.0** 头；仓库根当前没有 LICENSE 文件。
@@ -95,6 +95,13 @@
 **做法（D5 已定 A）**：按 shapefile 公开格式**自写骨架 writer**——内置 4 种几何类型（Point/PolyLine/Polygon/Multipoint）的空 `.shp/.shx` 模板 + 按字段表生成 `.dbf` 头，约 300~400 行，用旧产物 golden 对照；**不搬 EGIS 源码**，不涉及 LGPL。被否决：B 搬源码（需保留版权头、附 LGPL 全文、README/安装包声明，静态链接合规由项目承担）；Esri 原生建库（200.8.3 的 `ShapefileFeatureTable` 只有 `OpenAsync`/`Close`，无 `Create`）；NetTopologySuite.IO.ShapeFile（可建库但引入新依赖）。
 
 无论哪种，都删除 `EGIS.ShapeFileLib`/`EGIS.Projections` 工程、`geomutil_lib*.dll`、sln 条目与两个 csproj 的项目引用；验收见 B3。
+
+**B3 执行结果（2026-12-01）**：
+- 新增 `MapBoard.Core/IO/Formats/ShapefileSkeletonWriter.cs`（约 240 行，纯托管、同步写 5 个文件），替换 `CreateEgisShapefileAsync`；要素仍由 Esri 写，导出编排留在 `Shapefile.cs`。
+- 顺带删掉 4 个无调用者成员（`CloneFeatureToNewShpAsync`/`CreateShapefileAsync`/`GetExistShapefiles`/`ShapefileExtensions`）与只服务 EGIS 映射的 `GetDefaultLength`；修 D42（`UpdateExtentAsync` 补 await；空图层返回 null 或空 Envelope 时跳过回填）；`WriteDoubleBE` 改名为名副其实的 `WriteDoubleLE`。
+- **golden 等价性**：删 EGIS 前用旧实现采集 6 组骨架（点/线/面/多点、5 种字段类型、8 字段表、10 字符字段名），新 writer 逐字节一致；唯一有意偏离是多点 `.shp/.shx` 类型字节都写 8（旧实现只改 `.shp`），记 D60。
+- 删除 31 个跟踪文件；sln 删 68 行；`verify.ps1` 8 个工程通过、0 跳过，警告基线 UI 10→2、MAUI 170→148。
+- 详细记录与验证证据见 [B3 计划](2026-12-B3-plan.md)。
 
 ### 3.3 工程结构（全部 .NET 10）
 
@@ -140,10 +147,10 @@ ViewModel 持有状态、命令、校验与编排；保留 code-behind 的五类
 | **B0** | 数据安全闸门 | 确认工作区在 `refactor/v2`（2026-12-01 已建立，主工作区即开发区）；建 `MapBoard.Tests` 骨架与样本夹具（副本 + `CONFIG_HERE` + `restore-testdata.ps1` + 构造旧 Shapefile/坏包/空几何样本）；修 P0 数据类缺陷 D01~D06、D23、D24、D37；建 `verify.ps1` 与 `measure-baseline.ps1`；缺陷台账/计划/AGENTS.md 入库；手测改到副本上 | 每条有回归测试或可复现手测步骤；坏包不再损坏现有工程；`verify.ps1` 可跑 | dev 可构建 | 3~4 天 |
 | **B1** | 环境与测试地基 | 根 `global.json` 锁 SDK `10.0.400`；安装 .NET 10 MAUI workload + Android SDK/JDK（`dotnet workload install` 后断言 `dotnet --version` 为 `10.0.4xx`）；在 refactor worktree 验证 dev 的 MAUI 可构建；Esri 升级到 200.8.3；补 Core/Model 特征测试；记录绑定错误全量基数与三项性能基线；升级可安全升级的漏洞依赖；适配构建脚本 | `verify.ps1` 通过；桌面可启动；桌面冒烟五步通过（加载旧工程→地图交互→编辑→保存→重开），Esri 200.8.3 冒烟失败则项目级回退 200.8.0 并报告；MAUI 可构建（环境装不上时：记录原因 → B1 带条件通过，B2/B4 的安卓手测项记“待验”、不阻塞桌面批次） | B0 | 2~4 天 |
 | **B2** | 功能裁剪 | 删三维全部、删瓦片下载拼接器、GPX 工具箱二维化并精简（逐项对照底账 C 节保留清单）；清死配置/资源/可去包（EmbedIO 等）；**取消 `tile` 启动参数**（2026-12-01 追加：删分支后带该参数启动等同无参）；修 D07、D19、D26、D30、D31、D44、D50；**追加**：死代码/死配置清理、带样式 GeoJSON 与安卓 GeoShare/码表裁剪、ImageSharp→平台钩子、Histories 上限与撤销修复、批量删除性能（D33/D57）、D55/D56/D46；详见 [B2 计划](2026-12-B2-plan.md) | `verify.ps1` 通过；三维/下载器无入口；C 节保留清单逐项通过；MAUI 构建 + 轨迹页手测通过（安卓环境未就绪时记“待验”）；旧 `config.json` 打开不报错、`BaseLayers` 底图源不丢（下载器专用的 `Tile_Urls` 按 2026-12-01 裁决不再保留） | B1 | 4~6 天（实际 11~13 天，见 B2 计划） |
-| **B3** | EGIS 内化 | 按 **D5=A** 实现：内置 4 种几何类型的空 `.shp/.shx` 模板 + 按字段表生成 `.dbf` 头（约 300~400 行，不搬 LGPL 源码）；**在删 EGIS 工程前**用旧实现生成**合成 fixture 的 golden 产物**（小体积、入仓库，便于删除后复跑）；机械项：删除两个 csproj 的 EGIS `ProjectReference`、删 `MobileGeodatabase.cs:1` 与 `MainWindow.xaml.cs:37` 两处死 `using`；删除 `EGIS.ShapeFileLib`/`EGIS.Projections` 工程、`geomutil_lib*.dll`、sln 条目 | EGIS 工程与原生 DLL 全部消失；纯托管单测：新 writer 产出的空骨架与 golden 逐字节/逐字段比对通过（不依赖 ArcGIS；**dbf 头第 1–3 字节沿用旧值 `0x95/0x01/0x01`，即 `DateTime.MinValue`，不写当天日期**）；应用内导出后用 GIS 工具可打开、再导回 round-trip 一致；Multipoint 的 `.shp` 第 32 字节、`.prj`/`.cpg`、非 ASCII 字段名截断为 10 字符三项专项验证；`verify.ps1` 通过 | B2 | 3~4 天 |
+| **B3** | EGIS 内化 | 按 **D5=A** 实现：内置 4 种几何类型的空 `.shp/.shx` 模板 + 按字段表生成 `.dbf` 头（规划估 300~400 行、实际约 240 行，不搬 LGPL 源码）；**在删 EGIS 工程前**用旧实现生成**合成 fixture 的 golden 产物**（Q4 裁决：以 base64 常量落在测试源码里，仓库不放二进制样本，便于删除后复跑）；机械项：删除两个 csproj 的 EGIS `ProjectReference`、删 `MainWindow.xaml.cs` 的 EGIS 死 `using`；删除 `EGIS.ShapeFileLib`/`EGIS.Projections` 工程、`geomutil_lib*.dll`、sln 条目；**执行时追加**：删 4 个死成员、修 D42、记 D60、golden 以 base64 常量入库、加 Esri round-trip 单测；详见 [B3 计划](2026-12-B3-plan.md) | EGIS 工程与原生 DLL 全部消失；纯托管单测：新 writer 产出的空骨架与 golden 逐字节/逐字段比对通过（不依赖 ArcGIS；**dbf 头第 1–3 字节沿用旧值 `0x95/0x01/0x01`，即 `DateTime.MinValue`，不写当天日期**）；应用内导出后用 GIS 工具可打开、再导回 round-trip 一致；Multipoint 的 `.shp`/`.shx` 第 32 字节、`.prj`/`.cpg`、非 ASCII 字段名截断为 10 字符三项专项验证；`verify.ps1` 通过 | B2 | 3~4 天（实际 1 天，见 B3 计划） |
 | **B4** | FzLib 核心迁移 | 引 NuGet `FzLib` 3.3.6；迁移约 84~86 处调用（桌面 + Core/Model + MAUI）；自研 `MapBoard.*` 兼容层；删 `libs/FzStandardLib.dll` 与死 `using`（计划附文件清单） | `verify.ps1` 通过；启动/单实例/文件关联/异常捕获/Config 存取（桌面与安卓）手测通过；单测全绿 | B3 | 3~5 天 |
 | **B5** | FzLib 界面层内化 + UI 库换 iNKORE | 建 `MapBoard.Wpf`（net10.0-windows）空工程并编译通过；搬 WPF 控件/转换器/SnakeBar/平滑滚动/CommonDialog 家族；**同时把桌面 UI 库从 ModernWpf 0.9.6 换成 `iNKORE.UI.WPF.Modern 0.10.2.1`**（命名空间 + 36 个 XAML 的 xmlns + `App.xaml` 主题资源）；修 D10；删除 `libs/` 剩余 4 个 DLL（连同 B4 已删的 FzStandardLib 共 5 个），逐文件名核对 | `libs/` 删除；`ModernWpfUI` 包引用消失；`verify.ps1` 通过；12 个对话框 + 蛇条 + 平滑滚动 + 主题在 iNKORE 上逐项手测通过（含 D53 三处启动期弹框时序复测）；重取绑定错误基线并确认 D56 是否仍在 | B4 | 8~10 天 |
-| **B6** | MVVM 基础设施 + 共享层 + 样板 | 建 `MapBoard.Presentation`：`ViewModelBase` + 6 个非地图服务接口（IDialogService/ISettingsService/INotificationService/ILoadingService/INavigator/IFileDialogService）；桌面 DI 接线；Core/Model 去 Fody；迁移 8 个 CommonDialog 叶子对话框作样板；绑定错误计数接入；修台账标 B6 的 13 条（D09/D11/D12/D16/D17/D18/D20/D38/D40/D41/D42/D45/D48）；先定 VM 归属与测试工程形态 | 样板对话框功能等价；本批改动视图绑定错误计数 = 0；Core/Model `FodyWeavers.xml` 删除；VM 单测全绿 | B5 | 5~7 天 |
+| **B6** | MVVM 基础设施 + 共享层 + 样板 | 建 `MapBoard.Presentation`：`ViewModelBase` + 6 个非地图服务接口（IDialogService/ISettingsService/INotificationService/ILoadingService/INavigator/IFileDialogService）；桌面 DI 接线；Core/Model 去 Fody；迁移 8 个 CommonDialog 叶子对话框作样板；绑定错误计数接入；修台账标 B6 的 12 条（D09/D11/D12/D16/D17/D18/D20/D38/D40/D41/D45/D48；D42 已在 B3 提前修掉）；先定 VM 归属与测试工程形态 | 样板对话框功能等价；本批改动视图绑定错误计数 = 0；Core/Model `FodyWeavers.xml` 删除；VM 单测全绿 | B5 | 5~7 天 |
 | **B7** | 地图交互门面化 | `IMapInteractionService` 一次成型（绘制/选择/吸附/定位/POI 叠加）；清 static `Instances`、事件退订、定时器取消；修 D08、D14、D15、D27、D28、D32~D35；本批建立 12 条快捷键回归清单 | 快捷键清单通过；开关窗口 10 次内存/线程无线性增长；地图层无 static 实例 | B6 | 5~7 天 |
 | **B8** | MVVM 迁移：对话框与工具 | AddLayer 家族 4 个、属性表、定义查询、历史、选择、图片、QueryFeaturesDialog、扩展面板、Bars、设置页、GPX 工具箱外壳；修 D13、D39、D46、D49 | 底账 B 节这批（20 个）全部有 VM；模态返回值/快捷键/拖拽语义手测通过；单测补齐 | B7 | 8~12 天 |
 | **B9** | MVVM 迁移：面板与主窗口 | 图层面板族、侧栏（去掉 20Hz 轮询）、主窗口、SplashWindow、App；修 D25、D29、D36、D47；Fody 全仓清点收尾 | 主窗口功能等价；全仓 `FodyWeavers.xml` = 0；关闭/重启/主题/文件拖放回归 | B8 | 6~9 天 |
@@ -174,7 +181,7 @@ ViewModel 持有状态、命令、校验与编排；保留 code-behind 的五类
 - **构建**：`scripts/verify.ps1` 是验收/闸门判定的唯一入口（构建解决方案内可构建工程、排除 wapproj；警告数对比；`git status` 干净）；开发中允许单工程 `dotnet build <proj>`；禁止直接构建 `地图画板.sln`（wapproj 需 19041 平台工具，本机只有 26100）。全量单测只在阶段四执行，阶段二只跑相关测试文件。
 - **SDK**：根 `global.json` 锁 `10.0.400`，全仓单一 SDK；MAUI workload 与 Android SDK/JDK 在 B1 安装并断言版本。
 - **代码**：C# 14（net10 默认）；注意 `field` 关键字（CS9273 的触发源）；中文注释与文档，中文引号用 “”；不动 `ReleaseWithoutGDAL` 配置名。
-- **命名**：内化的 FzLib 源码用 `MapBoard.Wpf.*`；内化的 EGIS 写入代码用 `MapBoard.IO.Shapefile.*`。
+- **命名**：内化的 FzLib 源码用 `MapBoard.Wpf.*`；内化的 EGIS 写入代码落在 `MapBoard.IO.Formats.ShapefileSkeletonWriter`（B3 实际采用；未另开 `Shapefile.*` 子命名空间，因为只有一个类型）。
 - **分支与提交**：`refactor/v2` 推进；每批独立 commit；push 单独授权。
 - **台账**：缺陷/删除面/白名单/泄漏链只在底账文件维护状态。
 - **敏感信息**：`%LocalAppData%` 副本与 `config.json` 里的 token 不进仓库；keystore 与明文口令在 B12 处理。
@@ -185,7 +192,7 @@ ViewModel 持有状态、命令、校验与编排；保留 code-behind 的五类
 
 | # | 风险 | 应对 |
 |---|---|---|
-| R1 | EGIS 写入链路抽取时混入 `System.Drawing`/原生依赖，或产出的空骨架不能被 Esri 正常打开 | B3 只取纯托管写入代码；用 golden 比对“骨架头部字节、DBF 字段表、`.prj`/`.cpg`、Multipoint byte32” |
+| R1 | EGIS 写入链路抽取时混入 `System.Drawing`/原生依赖，或产出的空骨架不能被 Esri 正常打开 | **已验证消除（B3）**：新 writer 不引用 `System.Drawing`、不含 unsafe/P-Invoke；6 组 golden 逐字节一致；Esri round-trip 单测（装载→写要素→重开读回）通过 |
 | R2 | 内化 WPF 层后 ContentDialog 生命周期细微变化 | B5 手测 12 个对话框 + 蛇条 + 主题；差异在闸门2 报告 |
 | R3 | 47 处 XAML 程序集引用替换遗漏 | 全仓搜索 + 编译 + 逐个对话框手测 |
 | R4 | MVVM 迁移中 WPF 绑定静默失败 | 每批用绑定错误计数判定；视图逐个手测 |
@@ -195,7 +202,7 @@ ViewModel 持有状态、命令、校验与编排；保留 code-behind 的五类
 | R8 | 方向错误或超支 | 估算×1.5 即停并让你裁决；每批闸门前报告进度与偏差 |
 | R9 | 外部依赖漏洞（ImageSharp 3.1.12、SQLitePCLRaw 2.1.11 等） | B1 跑 `dotnet list package --vulnerable`，能升的升、不能升的登记理由 |
 | R10 | 发布收尾受阻（MSIX 需 19041 SDK、keystore 历史） | B12 先评估；MSIX 不可打包则明说，不静默跳过 |
-| R11 | EGIS 骨架写出后 Esri 打不开/行为不符（尤其 Multipoint 的 `.shp` 第 32 字节补丁、`.prj`/`.cpg`、非 ASCII 字段名截断） | B3 用合成 fixture 做 golden 对照 + 应用内导出后用 GIS 工具打开 + 三项专项手测 |
+| R11 | EGIS 骨架写出后 Esri 打不开/行为不符（尤其 Multipoint 的 `.shp` 第 32 字节补丁、`.prj`/`.cpg`、非 ASCII 字段名截断） | **已消解（B3）**：Multipoint 改为 `.shp/.shx` 类型字节都写 8（旧实现 `.shx` 是 1，D60），Esri 侧 round-trip 单测通过；`.prj`/`.cpg` 字节与旧实现一致；非 ASCII 字段名复刻旧行为（ASCII 落为 `?`）并有单测。QGIS/GDAL 端到端在 B3 阶段四执行 |
 | R12 | LGPL-3.0 合规 | **已消除**：D5=A，自写骨架 writer，不搬 EGIS 源码；若将来改选搬源码才需保留版权头与 LGPL 全文 |
 | R13 | 本地单副本、无远端备份（不打 bundle、不 push） | 每批 commit 标题以 `B<N>: ` 开头便于定位与 revert；合并前不删 `refactor/v2`；B12 合并即缓解 |
 | R14 | Esri 200.8.0→200.8.3 补丁升级引入行为差异 | B1 冒烟五步验证；失败则项目级锁定回 200.8.0 并报告 |

@@ -4,11 +4,12 @@
 > 来源：2026-12-01 对 `origin/dev @ 6359ac6` 的只读审计（6 个子代理 + 人工复核），每条带文件与行号。
 > 状态列口径：`本轮修` / `本轮不修（理由）` / `随批处理（批次号）`。
 
-## A. 缺陷台账（50 条，其中 D43 与 D15 重复，唯一 49 条；B0 新登记 D52；UI 自动化批次新登记 D53；B1 新登记 D54）
+## A. 缺陷台账（50 条，其中 D43 与 D15 重复，唯一 49 条；B0 新登记 D52；UI 自动化批次新登记 D53；B1 新登记 D54；B2 新登记 D57~D59；B3 新登记 D60、D61）
 
 > **B0 进展（2026-12-01）**：D01~D06、D23、D24、D37 已关闭；自动化覆盖范围：D01（包校验侧）、D02/D03（文件级回滚与隔离）、D04、D23（解析与损坏兜底）、D37；D05/D06/D24/D52 与导入编排层为手测（见 B0 计划 §11、§12）。新发现并登记 D52，同批修复。
 
 > **B2 进展（2026-12-01）**：关闭 D07/D15/D16/D19/D21/D26/D30/D31/D32/D33/D43/D44/D46/D50/D55/D56 与 L7；新增并修复 D57（批量删除慢）、D58（自定义捕捉死代码与承诺变更）。D07/D26/D30/D31/D44/D50/D21 属“随功能删除”。平板手测新增 **D59**（MAUI 弹窗/提示投机写法），按用户裁决本轮不修，排到 B10/B11。
+> **B3 进展（2026-12-01）**：D42 提前到本批修复（`UpdateExtentAsync` 补 await），新增并修复 **D60**（多点 `.shp/.shx` 类型字节不一致）；EGIS 内化完成（§G），`EGIS.ShapeFileLib`/`EGIS.Projections` 两工程与 `geomutil_lib*.dll` 已删除。
 > **UI 自动化批次（2026-12-01，B0 之后）**：建立 `MapBoard.UiTests`（FlaUI/UIA3）与 `scripts/verify-ui.ps1`；随之发现并修复 **D53**（启动期提示框永久挂起，并把后续提示一起堵死）。自动化覆盖扩展到：D02/D23 的**用户可见提示**、启动/关闭、单实例。原“手测未覆盖”清单只剩 4 项（D01 导入零变更、D04 非空目录导出、D05/D52 两档样式、D06 5000+ 要素简化），见 B0 清单 §记录表。
 
 ### P0 数据丢失 / 崩溃（8）
@@ -66,7 +67,7 @@
 | D39 | 属性表保存无 try/catch | UI | 本轮修（B8） |
 | D40 | `if (true \|\| rebuildFeature)` 强行跳过时间字段 | Core | 本轮修（B6） |
 | D41 | CSV 表头用 DisplayName、时间丢毫秒 | Core | 本轮修（B6） |
-| D42 | Shapefile `UpdateExtentAsync` 未 await | Core | 本轮修（B6） |
+| D42 | Shapefile `UpdateExtentAsync` 未 await（导出可能在包围盒回写前返回；空图层时 `extent` 为 null 会静默抛 NRE） | Core | **已修（B3）**：补 `await`，并对空图层的 null 加保护 |
 | D43 | 单例 DbContext（CacheableWebTiledLayer）——**与 D15 同一处，本条不单独计数** | Core | **已修（B2，随 CacheableWebTiledLayer 删除）** |
 
 D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/生命周期缺陷，顺手在对应批次修，不另设性能优化目标。
@@ -88,10 +89,12 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D53 | 启动期提示框全部弹不出来：`ShowLoadErrorsAsync` 在窗口渲染完成前调用 `CommonDialog.ShowErrorDialogAsync`，ContentDialog 拿不到窗口宿主而永久挂起；`CommonDialog.ShowAsync` 的静态 `CurrentDialog` 串行队列还会把后续提示（底图/图层加载错误）一起堵死，用户看不到任何数据隔离或加载失败提示。同类问题还存在于构造函数里的扩展加载失败提示、以及 `.mbmpkg` 文件关联启动时的“是否加载地图包”询问与“找不到文件”报错 | `MapBoard.UI/UI/MainWindow.xaml.cs`（`InitializeAsync` 调用点、构造函数、`LoadFile` 分支）、`libs/ModernWpf.FzExtension.dll`（`CommonDialog.ShowAsync`） | 已修（UI 自动化批次：三处全部改到 `ContentRendered` 之后显示，并补异常记录；文件关联启动路径新增命令行用例覆盖） |
 | D54 | 中国坐标系转换不判境外：`WGS84ToGCJ02` / `WGS84ToBD09` 没有调用 `OutOfChina`，境外坐标同样被加偏移（量级数百米）；`ChineseCoordinateTransformation.OutOfChina` 已存在但全仓无人调用 | `MapBoard.Core/Util/ChineseCoordinateTransformation.cs:34-56` | 本轮修（B6，与 GPX/坐标类缺陷同批）；B1 先加特征测试锁定当前行为 |
 | D55 | GPX 解析丢字段：① `LoadFromString` 用 `gpxNode["trk"]` 只取第一条 `trk`（写出侧是完整的），导入多轨 GPX 会丢轨迹；② trk 的子元素（`name`/`desc`）不解析，只读属性（`LoadTrack` 只遍历 `trackNode.Attributes`）；③ 文档级 `Description` 既不写出也不解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:170-221`（解析）、`:264-274`（trk 解析）、`:299-359`（写出） | **已修（B2：多轨全部读取、trk 子元素与文档 desc 解析/写出）** |
-| D56 | 启动期 6 条绑定错误：`ColorPicker.xaml` 的 `Background="{Binding Path=CurrentColor, Mode=TwoWay}"` 在 `SolidColorBrush`（源）与 `Brush`（目标）之间做 TwoWay 转换，没有默认转换器，运行期报 “Cannot create default converter to perform 'two-way' conversions” ×6（由 B1 的绑定诊断机制测得，见 `docs/refactor/baseline-bindings.json`）。功能上颜色仍显示，但 TwoWay 回写无效且刷错误日志 | `MapBoard.UI/UI/Component/ColorPicker.xaml:296` | **已修（B2，去掉 TwoWay）** |
+| D56 | 启动期 6 条绑定错误：`ColorPicker.xaml` 的 `Background="{Binding Path=CurrentColor, Mode=TwoWay}"` 在 `SolidColorBrush`（源）与 `Brush`（目标）之间做 TwoWay 转换，没有默认转换器，运行期报 “Cannot create default converter to perform 'two-way' conversions” ×6（由 B1 的绑定诊断机制测得，见 `docs/refactor/baseline-bindings.json`）。功能上颜色仍显示，但 TwoWay 回写无效且刷错误日志 | `MapBoard.UI/UI/Component/ColorPicker.xaml:296` | **已修（B2，去掉 TwoWay）** |
 | D57 | 批量删除慢：每次删除都整写 463 KB 的 `layers.json`（UI 线程，且触发它的是 `[JsonIgnore]` 的 `NumberOfFeatures`）、要素删除没有地理数据库事务、图层多选删除是 N 次串行 DDL、删除无重入抑制（连点 Delete 会并发） | `MapLayerInfo.cs`、`MapLayerCollection.cs`、`LayerCollection.cs`、`LayerListPanelHelper.cs` | **已修（B2）**：删除外包事务、写盘只对持久化属性、原子写、图层批删事务化、加删除闸；1/100/1000 耗时基线待手测（见 B2 计划） |
 | D59 | MAUI 弹窗与提示的投机写法（B2 平板手测发现）：`PopupMenu` 用 `ListView + TextCell` 拼菜单、用 `Popup<int?>` + `TryClose` + 吞 `ObjectDisposedException` 处理关闭竞态、靠 `GetVisualTreeDescendants` 反查视觉树定位上下文、固定宽度 200，且 Popup 容器背景未透明导致**深色主题下白框套黑块**；全仓还有 **30 处**直接 `DisplayAlert`、**26 处**散落的 `ShowPopupAsync/ShowPopup/TryClose`、**119 处** `MainPage.Current`/`MainMapView.Current` 静态单例、**38 处** `async void`。属既有技术债，非 B2 引入（`PopupMenu.cs` 自 `2281b14` 未改动）。**根因已定位（2026-12-01 平板手测 + git 对比）**：dev 线 .NET 10 升级 `2281b14` 把 `CommunityToolkit.Maui` 从 11.2 升到 14.1，旧代码的 `Popup { Color = Transparent, Anchor = view }` 被删改成 `Popup<int?>` + `ShowPopupAsync(ppp, PopupOptions{PageOverlayColor})`——v2 版 API 移除了 `Anchor` 与容器 `Color`，于是弹窗**从“锚定在点击的控件旁”变成“屏幕正中”**，同时容器背景失去透明（深色主题白框）。用户 2026-12-01 明确要求把“居中”也作为待修点 | `MapBoard.MAUI/Views/PopupMenu.cs`、各 `Views/*.xaml.cs`、`Mapping/MainMapView.cs` | **本轮不修（2026-12-01 用户裁决）**：视觉缺陷最小修复与写法重写都推迟——B10 升 `CommunityToolkit.Maui` 16 后按新 API 重写 `PopupMenu`（去掉 ListView/TextCell、去反查、抽 `IPopupMenuService`）；30 处 `DisplayAlert`/38 处 `async void`/119 处静态单例随 B11 的 MVVM 迁移收敛到 `IDialogService`/`INavigator` |
 | D58 | 自定义捕捉死代码与失效设置：`EditorHelper.cs:506` 无条件 `return` 使其后 43 行与两个辅助方法成为死代码，三个相关设置项实际永不生效；`AGENTS.md` 里“Ctrl+Shift+右键捕捉”的交互承诺随之失效 | `MapBoard.UI/Mapping/EditorHelper.cs`、`SettingDialog.xaml`、`Config.cs` | **已修（B2）**：删死链与三个设置项，吸附改由 Esri `GeometryEditor.SnapSettings` 内置能力提供，并同步改 AGENTS 的交互承诺；内置吸附的实际手感待手测 |
+| D60 | 多点 shapefile 的 `.shp` 与 `.shx` 头部类型字节不一致：旧 EGIS 实现只能建“点”骨架，事后只把 `.shp` 第 32 字节改成 8，`.shx` 仍是 1（实测 Esri 写入要素后也不会修正），第三方工具做文件完整性检查会报不一致 | 旧 `MapBoard.Core/IO/Formats/Shapefile.cs`（`CreateEgisShapefileAsync` 的多点特例） | **已修（B3）**：新 `ShapefileSkeletonWriter` 对多点两个文件的类型字节都写 8；golden 测试对这一组保留一处说明性例外（其余字节仍逐字节比对） |
+| D61 | 导出 shapefile 的包围盒只回填 `.shp` 头部，`.shx` 头部仍全 0；GDAL/QGIS 读图层范围时会看 `.shx` 头（`addFeatures` 只追加索引、不回填头部），于是图层范围被读成 (0,0)-(0,0)，“缩放到图层”落到空区域。注意这是从 EGIS 时代延续的既有缺陷，非 B3 引入 | `MapBoard.Core/IO/Formats/Shapefile.cs`（`UpdateExtentAsync`） | **已修（B3，阶段四验证发现）**：同时回填 `.shp` 与 `.shx` 第 36 字节起的 32 字节（规范要求两文件头除文件长度字段外一致）；单测断言两文件包围盒逐字节相同；导出产物经 `ogrinfo` 复验范围正确 |
 
 ## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的视图后 37 个，其中 34 个迁移【B6 8 + B8 19 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
 
@@ -143,13 +146,13 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 - 扩展：`Extension.*.dll` 存在与缺失两种情况都能启动、失败有可见提示。
 - 安卓：安装启动、轨迹记录、地图浏览、Popup 交互。
 
-## G. EGIS 内化清单（B3）
+## G. EGIS 内化（B3）· **已完成（2026-12-01）**
 
 **实际使用面**（全仓扫描确认）：
 
 - 只有 `MapBoard.Core/IO/Formats/Shapefile.cs` 真正引用 EGIS：`CreateEgisShapefileAsync` 调 `ShapeFileWriter.CreateWriter(folder,name,type,fields)` → 立即 `Close()`，**仅创建空 shp/shx/dbf 骨架与字段表**；要素由 Esri `ShapefileFeatureTable.AddFeaturesAsync` 写入；`.prj`/`.cpg` 由 MapBoard 手写；Multipoint 靠改 `.shp` 第 32 字节为 8。
 - 用到的 EGIS 类型只有：`ShapeFileWriter`、`DbfWriter`（内部）、`DbfFieldDesc`、`DbfFieldType`、`ShapeType`。**`DbfFieldDesc`/`DbfFieldType` 定义在 `ShapeFile.cs`（约 13550/13556 行），必须先抽出再删文件；`DbfFieldDesc` 是 `unsafe struct`。**
-- `MobileGeodatabase.cs:1`、`MainWindow.xaml.cs:37` 只有死 `using EGIS.ShapeFileLib`；`Package.cs`/`MgdbMapLayerInfo.cs` 的 `ShapefileFeatureTable` 是 **Esri** 类型。
+- `MainWindow.xaml.cs` 只有死 `using EGIS.ShapeFileLib`（B3 已删除）；**更正**：本条最初还写了 `MobileGeodatabase.cs:1` 也有死 using，但 B2 时该文件已无 EGIS 引用（实测全仓仅 2 处 `using EGIS`）。`Package.cs`/`MgdbMapLayerInfo.cs` 的 `ShapefileFeatureTable` 是 **Esri** 类型。
 - `EGIS.Projections` 在 MapBoard 侧零引用（硬编码 `proj_6_1.dll`、仓库无该 DLL）；`EGIS.ShapeFileLib` 内部有 12 处使用，随整库一起删除。
 - `EGIS.ShapeFileLib` 共 21 个文件、约 2.4 万行；writer 的 `AddRecord` 记录写入、`ShapeFile` 读取、渲染/几何/`NativeMethods` 全部不用。
 
@@ -157,9 +160,18 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 
 **许可**：`EGIS.ShapeFileLib` 有 13 个源文件带 **LGPL-3.0** 头；**D5 已定为 A（自写骨架 writer，不搬源码）**，故无许可负担；仅在将来改选 B 时才需保留版权头、附 LGPL-3.0 全文与来源说明、在 README/安装包声明组件与源码获取方式。
 
-**同时删除**：`EGIS.ShapeFileLib`、`EGIS.Projections` 两个工程、sln 条目、两个 csproj 的 `ProjectReference`、`geomutil_lib.dll`/`geomutil_libx64.dll`、两处死 `using`。
+**同时删除**：`EGIS.ShapeFileLib`、`EGIS.Projections` 两个工程、sln 条目、两个 csproj 的 `ProjectReference`、`geomutil_lib.dll`/`geomutil_libx64.dll`、`MainWindow.xaml.cs` 一处死 `using`。
 
-**验收**：删除前用旧实现生成**合成 fixture 的 golden 产物**（小体积入仓库）；新 writer 产出与 golden 逐字节/逐字段比对（不依赖 ArcGIS）；应用内导出后用 GIS 工具打开、再导回 round-trip 一致；专项覆盖 Multipoint `.shp` 第 32 字节、`.prj`/`.cpg`、非 ASCII 字段名截断为 10 字符。
+**验收**：删除前用旧实现生成**合成 fixture 的 golden 产物**（Q4 裁决：以 base64 常量落在测试源码里，仓库不放二进制样本）；新 writer 产出与 golden 逐字节/逐字段比对（不依赖 ArcGIS）；应用内导出后用 GIS 工具打开、再导回 round-trip 一致；专项覆盖 Multipoint `.shp` 第 32 字节、`.prj`/`.cpg`、非 ASCII 字段名截断为 10 字符。
+
+**B3 执行结果（2026-12-01）**：
+
+- 新增 `MapBoard.Core/IO/Formats/ShapefileSkeletonWriter.cs`（约 240 行；纯托管、同步、不依赖 `System.Drawing`/unsafe/P-Invoke），替换 `CreateEgisShapefileAsync`；导出编排（字段截断/去重、属性值域校验、Esri 写要素、回填包围盒）仍留在 `Shapefile.cs`。
+- 顺带删除 4 个无调用者成员与 `GetDefaultLength`；修 D42；`WriteDoubleBE` 改名 `WriteDoubleLE`；抽出 `BuildExportFields` 供单测。
+- **golden**：删 EGIS 前用旧实现采集 6 组骨架（点/线/面/多点；5 种字段类型；8 字段表；10 字符字段名；非 ASCII 字段名另有一条独立用例、不比对旧字节），以 base64 常量落在 `MapBoard.Tests/IO/ShapefileGoldenData.cs`；新 writer 与 golden **逐字节一致**，唯一有意偏离是多点 `.shp/.shx` 类型字节都写 8（D60）。
+- 单测 42 条：31 条纯托管字节/结构/边界 + 6 条字段整理 + 5 条 Esri round-trip（测试宿主实测可加载 ArcGIS 原生运行时）。
+- 删除面全部落地：31 个跟踪文件、sln 68 行、Core/UI 两个 `ProjectReference`、`MainWindow.xaml.cs` 死 using；`verify.ps1` 8 工程通过、0 跳过（警告基线一次性记录了 B2 以来的累计下降：UI 2、MAUI 148；与本批删 EGIS 无因果关系）。
+- 详见 [B3 计划](2026-12-B3-plan.md)、[B3 手测清单](checklists/B3.md)。
 
 
 

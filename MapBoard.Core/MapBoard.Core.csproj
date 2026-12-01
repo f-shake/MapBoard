@@ -43,7 +43,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\EGIS.ShapeFileLib\EGIS.ShapeFileLib.csproj" />
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
   </ItemGroup>
 

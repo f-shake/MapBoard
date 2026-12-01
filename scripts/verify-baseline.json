@@ -1,18 +1,16 @@
 {
-  "generatedAt": "2026-12-01T15:53:10.6403032+08:00",
+  "generatedAt": "2026-12-01T19:18:52.0492393+08:00",
   "sdkVersion": "10.0.400",
   "configuration": "Debug",
   "note": "各工程允许的警告数上限（相等即通过，超过即失败）。有意增减时用 -UpdateBaseline 重写。",
   "projects": {
-    "EGIS.Projections": 0,
-    "EGIS.ShapeFileLib": 0,
     "MapBoard.Core": 10,
     "MapBoard.Extension.AMap": 0,
     "MapBoard.Extension": 0,
-    "MapBoard.MAUI": 170,
+    "MapBoard.MAUI": 148,
     "MapBoard.Model": 0,
     "MapBoard.Tests": 0,
-    "MapBoard.UI": 10,
+    "MapBoard.UI": 2,
     "MapBoard.UiTests": 0
   }
 }

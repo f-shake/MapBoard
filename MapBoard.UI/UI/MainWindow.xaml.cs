@@ -32,7 +32,6 @@ using FzLib;
 using FzLib.WPF;
 using System.Windows.Threading;
 using WinRT;
-using EGIS.ShapeFileLib;
 using Esri.ArcGISRuntime.UI.Editing;
 
 namespace MapBoard.UI
