@@ -5,7 +5,7 @@ using Esri.ArcGISRuntime.Rasters;
 using Esri.ArcGISRuntime.UI;
 using Esri.ArcGISRuntime.UI.Controls;
 using FzLib.Programming;
-using FzLib.WPF.Dialog;
+using MapBoard.Wpf.Dialog;
 using MapBoard.Model;
 using Newtonsoft.Json.Linq;
 using System;

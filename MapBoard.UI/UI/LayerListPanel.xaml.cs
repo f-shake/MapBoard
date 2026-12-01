@@ -12,9 +12,9 @@ using MapBoard.Mapping.Model;
 using System.Windows.Input;
 using System.Collections;
 using System.Collections.Generic;
-using ModernWpf.Controls;
+using iNKORE.UI.WPF.Modern.Controls;
 using GongSolutions.Wpf.DragDrop;
-using FzLib.WPF;
+using MapBoard.Wpf;
 using System.Threading.Tasks;
 using System.Diagnostics;
 using MapBoard.UI.Menu;
@@ -351,7 +351,7 @@ namespace MapBoard.UI
             g.Children.Add(txt);
             Flyout f = new Flyout()
             {
-                Placement = ModernWpf.Controls.Primitives.FlyoutPlacementMode.Bottom,
+                Placement = iNKORE.UI.WPF.Modern.Controls.Primitives.FlyoutPlacementMode.Bottom,
                 Content = g,
             };
             //失去焦点就关闭Flyout

@@ -1,6 +1,6 @@
 ﻿using FzLib.Programming;
-using FzLib.WPF;
-using FzLib.WPF.Dialog;
+using MapBoard.Wpf;
+using MapBoard.Wpf.Dialog;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
 using MapBoard.Util;

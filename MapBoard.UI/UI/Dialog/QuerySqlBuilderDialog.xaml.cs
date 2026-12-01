@@ -1,7 +1,7 @@
-﻿using FzLib.WPF.Converters;
+﻿using MapBoard.Wpf.Converters;
 using MapBoard.Model;
 using MapBoard.Query;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;

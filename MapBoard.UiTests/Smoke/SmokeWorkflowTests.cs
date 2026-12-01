@@ -58,7 +58,7 @@ public class SmokeWorkflowTests
             SaveShot(shots, "01-startup", session.MainWindow);
 
             // “工程加载出来了”的硬证据：种子数据里的第一个图层名必须出现在主窗口 UIA 文本里。
-            // 单看 TreeItem 数量不可靠（ModernWpf 的树可能把节点暴露成 ListItem，其它列表也会混进来）。
+            // 单看 TreeItem 数量不可靠（iNKORE（原 ModernWpf）的树可能把节点暴露成 ListItem，其它列表也会混进来）。
             firstLayerName = ReadFirstLayerName();
             string windowText = session.GetMainWindowText();
             Assert.Contains(firstLayerName, windowText);
@@ -174,7 +174,7 @@ public class SmokeWorkflowTests
                 return treeItems.Length;
             }
 
-            // ModernWpf 的树可能把节点暴露成 ListItem；这里只做“重开前后数量一致”的辅助比对，
+            // iNKORE（原 ModernWpf）的树可能把节点暴露成 ListItem；这里只做“重开前后数量一致”的辅助比对，
             // “工程加载出来了”由上层的图层名断言负责，不依赖这个数字。
             return session.MainWindow
                 .FindAllDescendants(cf => cf.ByControlType(ControlType.ListItem))
@@ -198,7 +198,7 @@ public class SmokeWorkflowTests
     }
 
     /// <summary>
-    /// 按名称找工具栏元素。ModernWpf 的 SplitButton 在 UIA 里不一定是 Button 控件类型，
+    /// 按名称找工具栏元素。iNKORE 的 SplitButton 在 UIA 里不一定是 Button 控件类型，
     /// 所以不限类型，只按名字匹配，并且优先选体积正常、可见且靠上的那个（工具栏在最上面）。
     /// </summary>
     private static AutomationElement FindByName(Window window, string name)

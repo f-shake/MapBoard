@@ -55,15 +55,6 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
-    <!--FzStandardLib.dll 仍留在 libs\，作为 FzCoreLib.Windows / ModernWpf.FzExtension 的程序集级运行时依赖被带进输出（SingleInstance 内部用到它的 SimplePipe），物理删除在 B5-->
-    <Reference Include="FzCoreLib.Windows">
-      <HintPath>..\libs\FzCoreLib.Windows.dll</HintPath>
-    </Reference>
-    <Reference Include="ModernWpf.FzExtension">
-      <HintPath>..\libs\ModernWpf.FzExtension.dll</HintPath>
-    </Reference>
-  </ItemGroup>
-  <ItemGroup>
     <Resource Include="icon.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Resource>
@@ -73,6 +64,7 @@
     <ProjectReference Include="..\MapBoard.Extension.AMap\MapBoard.Extension.AMap.csproj" />
     <ProjectReference Include="..\MapBoard.Extension\MapBoard.Extension.csproj" />
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
+    <ProjectReference Include="..\MapBoard.Wpf\MapBoard.Wpf.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\.editorconfig" Link=".editorconfig" />
@@ -96,7 +88,7 @@
     <PackageReference Include="JKang.IpcServiceFramework.Hosting.Tcp" />
     <PackageReference Include="log4net" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
-    <PackageReference Include="ModernWpfUI" />
+    <PackageReference Include="iNKORE.UI.WPF.Modern" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="PropertyChanged.Fody" />
     <PackageReference Include="MaxRev.Gdal.WindowsRuntime.Minimal"   Condition="'$(Configuration)' != 'ReleaseWithoutGDAL'"/>

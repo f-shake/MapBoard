@@ -23,20 +23,19 @@ using System.Collections.Generic;
 using System.Windows.Media.Imaging;
 using System.Drawing;
 using MapBoard.IO.Formats.Gps;
-using FzLib.Program;
 using System.Collections.ObjectModel;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System.Threading.Tasks;
-using FzLib.WPF.Dialog;
+using MapBoard.Wpf.Dialog;
 using MapBoard.Util;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
-using FzLib.WPF.Controls;
-using FzLib.WPF;
+using MapBoard.Wpf.Controls;
+using MapBoard.Wpf;
 using MapBoard.IO;
 using Microsoft.Win32;
-using CommonDialog = ModernWpf.FzExtension.CommonDialog.CommonDialog;
-using ModernWpf.Controls;
+using CommonDialog = MapBoard.Wpf.CommonDialog.CommonDialog;
+using iNKORE.UI.WPF.Modern.Controls;
 using System.Windows.Controls.Primitives;
 
 namespace MapBoard.UI.GpxToolbox

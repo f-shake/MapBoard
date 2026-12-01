@@ -2,7 +2,7 @@
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -61,7 +61,7 @@ namespace MapBoard.UI.Dialog
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="args"></param>
-        private void CommonDialog_PrimaryButtonClick(ModernWpf.Controls.ContentDialog sender, ModernWpf.Controls.ContentDialogButtonClickEventArgs args)
+        private void CommonDialog_PrimaryButtonClick(iNKORE.UI.WPF.Modern.Controls.ContentDialog sender, iNKORE.UI.WPF.Modern.Controls.ContentDialogButtonClickEventArgs args)
         {
             if (PointsPerSegment <= 1)
             {

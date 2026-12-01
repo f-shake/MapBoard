@@ -8,7 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media.Animation;
 using MapBoard.Mapping;
 using System.ComponentModel;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System.Windows.Controls;
 using Esri.ArcGISRuntime.Mapping;
 using MapBoard.Util;

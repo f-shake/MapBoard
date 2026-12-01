@@ -1,11 +1,11 @@
 ﻿using FzLib.Programming;
-using FzLib.WPF.Dialog;
+using MapBoard.Wpf.Dialog;
 
 using MapBoard.IO;
 using MapBoard.Model;
 using MapBoard.Mapping;
 using MapBoard.Util;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -24,15 +24,15 @@ using System.ComponentModel;
 using System.Diagnostics;
 using PropertyChanged;
 using Esri.ArcGISRuntime.Data;
-using FzLib.WPF.Converters;
+using MapBoard.Wpf.Converters;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using MapBoard.UI.Model;
 using Esri.ArcGISRuntime.Symbology;
 using Esri.ArcGISRuntime.Mapping;
 using LayerCollection = MapBoard.Model.LayerCollection;
-using ModernWpf.Controls;
-using FzLib.WPF;
+using iNKORE.UI.WPF.Modern.Controls;
+using MapBoard.Wpf;
 
 namespace MapBoard.UI
 {
@@ -99,7 +99,7 @@ namespace MapBoard.UI
 
         private void FixExpanderProblems()
         {
-            //不知道是WPF的BUG，还是ModernWpf的BUG，Expander控件，特别是标签的Expander，
+            //不知道是WPF的BUG，还是 iNKORE（原 ModernWpf）的BUG，Expander控件，特别是标签的Expander，
             //在收起时会导致页面其他地方的ScrollViewer无法滚动，并且右上角菜单显示错位、界面异常卡顿、CPU高占用。
             //一开始只是在单位的ThinkPad等低配电脑上出现，后来在Surface Pro 7+和雷神aibook14Air也出现了。
             //通过隐藏不同控件来排查问题的方式，最终发现问题出现标签的Expander上。

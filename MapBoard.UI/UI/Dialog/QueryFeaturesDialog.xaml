@@ -7,7 +7,8 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:system="clr-namespace:System;assembly=mscorlib"
     xmlns:u="clr-namespace:MapBoard.UI"
-    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     Title="查询"
     Width="600"
     ui:WindowHelper.UseModernWindowStyle="True"
@@ -118,7 +119,7 @@
             VerticalAlignment="Center"
             Text="属性查询语句 " />
 
-        <ui:SimpleStackPanel
+        <ikw:SimpleStackPanel
             Grid.Row="8"
             Grid.Column="2"
             HorizontalAlignment="Right"
@@ -132,7 +133,7 @@
                     <ui:MenuFlyout x:Name="menuFields" />
                 </ui:FlyoutService.Flyout>
             </Button>
-        </ui:SimpleStackPanel>
+        </ikw:SimpleStackPanel>
         <TextBox
             x:Name="txtWhere"
             Grid.Row="6"

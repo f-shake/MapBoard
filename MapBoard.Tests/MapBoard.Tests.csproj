@@ -3,9 +3,12 @@
   <!--
     测试工程用默认的 bin/obj（不落到 Generation/），避免 xunit 运行文件混进程序输出目录。
     单线程配置见 xunit.runner.json：本机内存常与用户其它任务共用。
+    B5 起目标是 net10.0-windows + UseWPF：界面层的转换器、对话框条目、单实例与文件关联都在 MapBoard.Wpf 里，
+    纯 net10.0 的测试工程引用不到它们（TFM 不兼容）。测试仍然只跑单线程、不开任何窗口。
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
     <RootNamespace>MapBoard.Tests</RootNamespace>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
@@ -25,6 +28,7 @@
   <ItemGroup>
     <ProjectReference Include="..\MapBoard.Core\MapBoard.Core.csproj" />
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
+    <ProjectReference Include="..\MapBoard.Wpf\MapBoard.Wpf.csproj" />
   </ItemGroup>
 
   <ItemGroup>

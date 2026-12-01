@@ -10,7 +10,7 @@ namespace MapBoard.Tests.Dependencies
     /// <summary>
     /// B4 的客观闸门：我们的程序集不得再直接引用闭源的 FzStandardLib，同时必须真的用上了 NuGet 的 FzLib。
     /// 编译器只为“实际用到的类型”写 AssemblyRef，所以这个断言等价于“代码里没有残留的旧库 API 调用”。
-    /// 注意：FzStandardLib.dll 仍是 FzCoreLib.Windows / ModernWpf.FzExtension 的运行时依赖（B5 才删），
+    /// 注意：`libs/` 的 5 个闭源 DLL 已在 B5 整目录删除；FzStandardLib 从 B4 起就不再被我们的程序集引用。
     /// 本批只要求我们的程序集不引用它。
     /// </summary>
     public class FzLibDependencyTests

@@ -1,5 +1,5 @@
 ﻿using MapBoard.Model;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Linq;
 using System.Windows.Controls;

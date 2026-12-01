@@ -7,7 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media.Animation;
 using MapBoard.Mapping;
 using System.ComponentModel;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System.Windows.Controls;
 using Esri.ArcGISRuntime.Mapping;
 using System.Windows.Data;
@@ -156,7 +156,7 @@ namespace MapBoard.UI.Extension
             var dialog = new SelectLayerDialog((MapView as IMapBoardGeoView).Layers,
                     p => p.CanEdit && p.GeometryType is GeometryType.Point or GeometryType.Multipoint or GeometryType.Polyline,
                     false);
-            if (await dialog.ShowAsync() == ModernWpf.Controls.ContentDialogResult.Primary && dialog.SelectedLayer != null)
+            if (await dialog.ShowAsync() == iNKORE.UI.WPF.Modern.Controls.ContentDialogResult.Primary && dialog.SelectedLayer != null)
             {
                 Debug.Assert(dialog.SelectedLayer is IMapLayerInfo);
                 var layer = dialog.SelectedLayer as IMapLayerInfo;

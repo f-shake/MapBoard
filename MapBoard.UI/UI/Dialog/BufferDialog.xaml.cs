@@ -1,7 +1,7 @@
 ﻿using Esri.ArcGISRuntime.Data;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -80,7 +80,7 @@ namespace MapBoard.UI.Dialog
             DistanceWrappers.Add(new ValueTypeWrapper<double>(double.NaN));
         }
 
-        private void CommonDialog_PrimaryButtonClick(ModernWpf.Controls.ContentDialog sender, ModernWpf.Controls.ContentDialogButtonClickEventArgs args)
+        private void CommonDialog_PrimaryButtonClick(iNKORE.UI.WPF.Modern.Controls.ContentDialog sender, iNKORE.UI.WPF.Modern.Controls.ContentDialogButtonClickEventArgs args)
         {
             var distances = DistanceWrappers
                 .Where(p => !double.IsNaN(p.Value))

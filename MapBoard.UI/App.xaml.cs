@@ -1,9 +1,9 @@
 //#define PipeTest
-using FzLib.Program.Runtime;
-using FzLib.WPF.Dialog;
-using ModernWpf.Controls;
-using ModernWpf.FzExtension;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.Program;
+using MapBoard.Wpf.Dialog;
+using iNKORE.UI.WPF.Modern.Controls;
+using MapBoard.Wpf;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Globalization;
 using System.Linq;
@@ -13,7 +13,7 @@ using log4net;
 using MapBoard.UI;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
-using ModernWpf.Controls.Primitives;
+using iNKORE.UI.WPF.Modern.Controls.Primitives;
 using System.Windows.Media;
 using MapBoard.UI.GpxToolbox;
 using log4net.Appender;
@@ -149,7 +149,7 @@ namespace MapBoard
                 SplashWindow.EnsureInvisible();
                 Log.Error("启动失败", ex);
 
-                var result = MessageBox.Show("启动失败，请确保C++2015-2019或更新版本的x86和x64已安装，检查ArcGIS相关dll。" + Environment.NewLine + ex.InnerException?.InnerException?.InnerException?.InnerException.Message + Environment.NewLine + "是否跳转到C++下载界面？", "MapBoard", MessageBoxButton.YesNo, MessageBoxImage.Error);
+                var result = System.Windows.MessageBox.Show("启动失败，请确保C++2015-2019或更新版本的x86和x64已安装，检查ArcGIS相关dll。" + Environment.NewLine + ex.InnerException?.InnerException?.InnerException?.InnerException.Message + Environment.NewLine + "是否跳转到C++下载界面？", "MapBoard", MessageBoxButton.YesNo, MessageBoxImage.Error);
                 if (result == MessageBoxResult.Yes)
                 {
                     try
@@ -203,14 +203,14 @@ namespace MapBoard
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
-        private void UnhandledException_UnhandledExceptionCatched(object sender, FzLib.Program.Runtime.UnhandledExceptionEventArgs e)
+        private void UnhandledException_UnhandledExceptionCatched(object sender, MapBoard.Wpf.Program.UnhandledExceptionEventArgs e)
         {
             try
             {
                 Log.Error("未捕获的异常", e.Exception);
                 Dispatcher.Invoke(() =>
                 {
-                    var result = MessageBox.Show("程序发生异常，可能出现数据丢失等问题。是否关闭？" + Environment.NewLine + Environment.NewLine + e.Exception.ToString(), "MapBoard - 未捕获的异常", MessageBoxButton.YesNo, MessageBoxImage.Error);
+                    var result = System.Windows.MessageBox.Show("程序发生异常，可能出现数据丢失等问题。是否关闭？" + Environment.NewLine + Environment.NewLine + e.Exception.ToString(), "MapBoard - 未捕获的异常", MessageBoxButton.YesNo, MessageBoxImage.Error);
                     if (result == MessageBoxResult.Yes)
                     {
                         Shutdown(-1);

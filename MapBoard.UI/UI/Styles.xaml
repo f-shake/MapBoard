@@ -1,9 +1,9 @@
 ﻿<ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:fzc="clr-namespace:FzLib.WPF.Controls;assembly=FzCoreLib.Windows"
+    xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
     xmlns:m="clr-namespace:MapBoard"
-    xmlns:ui="http://schemas.modernwpf.com/2019">
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern">
     <Style
         BasedOn="{StaticResource DefaultTextBoxStyle}"
         TargetType="{x:Type TextBox}">

@@ -3,13 +3,14 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:fzc="clr-namespace:FzLib.WPF.Controls;assembly=FzCoreLib.Windows"
+    xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
     xmlns:local="clr-namespace:MapBoard.UI.Extension"
     xmlns:m="clr-namespace:MapBoard"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:sys="clr-namespace:System;assembly=System.Runtime"
     xmlns:u="clr-namespace:MapBoard.UI"
-    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     xmlns:util="clr-namespace:MapBoard.Util"
     d:DesignHeight="450"
     d:DesignWidth="800"
@@ -54,7 +55,7 @@
                 <ui:FontIcon Glyph="&#xE721;" />
             </Button>
         </Grid>
-        <ui:SimpleStackPanel
+        <ikw:SimpleStackPanel
             Grid.Row="2"
             Orientation="Horizontal"
             Spacing="12">
@@ -84,7 +85,7 @@
                 IsChecked="True">
                 视图范围
             </RadioButton>
-        </ui:SimpleStackPanel>
+        </ikw:SimpleStackPanel>
         <ListView
             Grid.Row="4"
             Grid.ColumnSpan="99"

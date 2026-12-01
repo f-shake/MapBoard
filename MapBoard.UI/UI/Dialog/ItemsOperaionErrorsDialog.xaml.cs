@@ -1,8 +1,8 @@
-﻿using FzLib.WPF.Dialog;
+﻿using MapBoard.Wpf.Dialog;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.Util;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Collections.Generic;
 using System.Linq;

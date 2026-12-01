@@ -16,15 +16,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "#", "#", "{79FD6694-47B7-4E
 		日志.md = 日志.md
 	EndProjectSection
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "libs", "libs", "{416B6C02-20D7-406F-AB79-7701722B4848}"
-	ProjectSection(SolutionItems) = preProject
-		libs\FzCoreLib.Windows.dll = libs\FzCoreLib.Windows.dll
-		libs\FzStandardLib.dll = libs\FzStandardLib.dll
-		libs\Interop.IWshRuntimeLibrary.dll = libs\Interop.IWshRuntimeLibrary.dll
-		libs\ModernWpf.FzExtension.dll = libs\ModernWpf.FzExtension.dll
-		libs\WindowsAPICodePack.FzExtension.dll = libs\WindowsAPICodePack.FzExtension.dll
-	EndProjectSection
-EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MapBoard.Extension.AMap", "MapBoard.Extension.AMap\MapBoard.Extension.AMap.csproj", "{B41ABD5F-F590-40E1-BA8E-1B1B2022E55A}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Extension", "Extension", "{B23DB5AB-F196-41BE-BFE9-9EB866D37D95}"
@@ -42,6 +33,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapBoard.Tests", "MapBoard.Tests\MapBoard.Tests.csproj", "{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapBoard.UiTests", "MapBoard.UiTests\MapBoard.UiTests.csproj", "{E2C191B2-81DC-46EF-9B68-65C1E61758FE}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapBoard.Wpf", "MapBoard.Wpf\MapBoard.Wpf.csproj", "{25DD5EF6-FD3E-4E85-8613-416B461344B3}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -352,6 +345,36 @@ Global
 		{E2C191B2-81DC-46EF-9B68-65C1E61758FE}.ReleaseWithoutGDAL|x64.Build.0 = Debug|Any CPU
 		{E2C191B2-81DC-46EF-9B68-65C1E61758FE}.ReleaseWithoutGDAL|x86.ActiveCfg = Debug|Any CPU
 		{E2C191B2-81DC-46EF-9B68-65C1E61758FE}.ReleaseWithoutGDAL|x86.Build.0 = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Debug|ARM.ActiveCfg = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Debug|ARM.Build.0 = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Debug|ARM64.Build.0 = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Debug|x64.Build.0 = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Debug|x86.Build.0 = Debug|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Release|ARM.ActiveCfg = Release|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Release|ARM.Build.0 = Release|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Release|ARM64.Build.0 = Release|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Release|x64.ActiveCfg = Release|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Release|x64.Build.0 = Release|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Release|x86.ActiveCfg = Release|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.Release|x86.Build.0 = Release|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|Any CPU.ActiveCfg = ReleaseWithoutGDAL|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|Any CPU.Build.0 = ReleaseWithoutGDAL|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|ARM.ActiveCfg = ReleaseWithoutGDAL|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|ARM.Build.0 = ReleaseWithoutGDAL|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|ARM64.ActiveCfg = ReleaseWithoutGDAL|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|ARM64.Build.0 = ReleaseWithoutGDAL|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|x64.ActiveCfg = ReleaseWithoutGDAL|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|x64.Build.0 = ReleaseWithoutGDAL|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|x86.ActiveCfg = ReleaseWithoutGDAL|Any CPU
+		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|x86.Build.0 = ReleaseWithoutGDAL|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

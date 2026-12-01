@@ -8,7 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Documents;
 using MapBoard.Util;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using Esri.ArcGISRuntime.Data;
 using System.Diagnostics;
 using MapBoard.Mapping.Model;

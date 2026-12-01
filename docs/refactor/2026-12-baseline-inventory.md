@@ -30,7 +30,7 @@
 | ID | 问题 | 位置 | 本轮处理 |
 |---|---|---|---|
 | D09 | FileGDB Multipoint 转换返回 null 几何 | `MapBoard.Core/IO/Gdb/FileGeodatabase.cs:343-353` | 本轮修（B6） |
-| D10 | 扩展加载空 `catch{}` 吞异常 | `MapBoard.UI/Util/ExtensionUtility.cs:96-98` | 本轮修（B5） |
+| D10 | 扩展加载空 `catch{}` 吞异常 | `MapBoard.UI/Util/ExtensionUtility.cs`（B5 后为 `catch (Exception ex)` + `AppLogging.LogError`） | **已修（B5）**：只补日志，界面行为不变 |
 | D11 | 旧样式迁移空 `catch{}` 吞异常 | `MapBoard.Model/VersionTransition.cs:57-59` | 本轮修（B6） |
 | D12 | 照片 EXIF 不读 Lat/Lon Ref，南/西半球坐标变正 | `MapBoard.Core/IO/Formats/Photo.cs:146-159` | 本轮修（B6） |
 | D13 | 导入 GPX 返回值被丢弃，`features` 恒 null | `MapBoard.UI/Util/IOUtility.cs:391-399` | 本轮修（B8） |
@@ -95,6 +95,7 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D58 | 自定义捕捉死代码与失效设置：`EditorHelper.cs:506` 无条件 `return` 使其后 43 行与两个辅助方法成为死代码，三个相关设置项实际永不生效；`AGENTS.md` 里“Ctrl+Shift+右键捕捉”的交互承诺随之失效 | `MapBoard.UI/Mapping/EditorHelper.cs`、`SettingDialog.xaml`、`Config.cs` | **已修（B2）**：删死链与三个设置项，吸附改由 Esri `GeometryEditor.SnapSettings` 内置能力提供，并同步改 AGENTS 的交互承诺；内置吸附的实际手感待手测 |
 | D60 | 多点 shapefile 的 `.shp` 与 `.shx` 头部类型字节不一致：旧 EGIS 实现只能建“点”骨架，事后只把 `.shp` 第 32 字节改成 8，`.shx` 仍是 1（实测 Esri 写入要素后也不会修正），第三方工具做文件完整性检查会报不一致 | 旧 `MapBoard.Core/IO/Formats/Shapefile.cs`（`CreateEgisShapefileAsync` 的多点特例） | **已修（B3）**：新 `ShapefileSkeletonWriter` 对多点两个文件的类型字节都写 8；golden 测试对这一组保留一处说明性例外（其余字节仍逐字节比对） |
 | D61 | 导出 shapefile 的包围盒只回填 `.shp` 头部，`.shx` 头部仍全 0；GDAL/QGIS 读图层范围时会看 `.shx` 头（`addFeatures` 只追加索引、不回填头部），于是图层范围被读成 (0,0)-(0,0)，“缩放到图层”落到空区域。注意这是从 EGIS 时代延续的既有缺陷，非 B3 引入 | `MapBoard.Core/IO/Formats/Shapefile.cs`（`UpdateExtentAsync`） | **已修（B3，阶段四验证发现）**：同时回填 `.shp` 与 `.shx` 第 36 字节起的 32 字节（规范要求两文件头除文件长度字段外一致）；单测断言两文件包围盒逐字节相同；导出产物经 `ogrinfo` 复验范围正确 |
+| D62 | `CommonDialog.ShowAsync` 的串行队列在异常时不释放：前一个对话框的 `base.ShowAsync()` 抛异常（典型场景是宿主窗口已关闭）后，`ShowTask` 与静态 `CurrentDialog` 都不会被清空，之后**所有**提示都会永久卡在 `await CurrentDialog.ShowTask` 上——与 D53 是同一类病灶的第二个坑 | `MapBoard.Wpf/CommonDialog/CommonDialog.cs`（B5 前在 `libs/ModernWpf.FzExtension.dll`） | **已修（B5）**：`ShowAsync` 用 `try/finally` 清 `ShowTask` 与 `CurrentDialog` |
 
 ## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的视图后 37 个，其中 34 个迁移【B6 8 + B8 19 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
 

@@ -4,14 +4,15 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:extension="clr-namespace:MapBoard.UI.Extension"
-    xmlns:fzc="clr-namespace:FzLib.WPF.Controls;assembly=FzCoreLib.Windows"
+    xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
     xmlns:local="clr-namespace:MapBoard.UI"
     xmlns:m="clr-namespace:MapBoard"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:mui="clr-namespace:MapBoard.UI"
     xmlns:sys="clr-namespace:System;assembly=System.Runtime"
-    xmlns:ui="http://schemas.modernwpf.com/2019"
-    xmlns:wpf="clr-namespace:FzLib.WPF;assembly=FzCoreLib.Windows"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
+    xmlns:wpf="clr-namespace:MapBoard.Wpf;assembly=MapBoard.Wpf"
     d:DesignHeight="600"
     d:DesignWidth="120"
     Loaded="UserControlBase_Loaded"
@@ -38,7 +39,7 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <ui:SimpleStackPanel
+        <ikw:SimpleStackPanel
             Orientation="Vertical"
             Spacing="16">
             <Border
@@ -385,9 +386,9 @@
                     </Grid>
                 </Grid>
             </Border>
-        </ui:SimpleStackPanel>
+        </ikw:SimpleStackPanel>
 
-        <ui:SimpleStackPanel
+        <ikw:SimpleStackPanel
             x:Name="bdViewPointInfo"
             Grid.Row="99"
             HorizontalAlignment="Right"
@@ -420,6 +421,6 @@
                 HorizontalAlignment="Center"
                 Effect="{StaticResource shadow}"
                 Text="{Binding Scale, StringFormat={}1:{0}}" />
-        </ui:SimpleStackPanel>
+        </ikw:SimpleStackPanel>
     </Grid>
 </local:UserControlBase>

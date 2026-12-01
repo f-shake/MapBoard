@@ -5,12 +5,13 @@
     xmlns:component="clr-namespace:MapBoard.UI.Component"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:dd="urn:gong-wpf-dragdrop"
-    xmlns:fzc="clr-namespace:FzLib.WPF.Controls;assembly=FzCoreLib.Windows"
+    xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
     xmlns:local="clr-namespace:MapBoard.UI"
     xmlns:m="clr-namespace:MapBoard"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:sys="clr-namespace:System;assembly=System.Runtime"
-    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     Loaded="LayerListPanel_Loaded"
     mc:Ignorable="d">
     <UserControl.Resources>
@@ -28,7 +29,7 @@
             Padding="8"
             CornerRadius="4"
             Visibility="{Binding Groups, Converter={StaticResource CountMoreThanZeroConverter}}">
-            <ui:SimpleStackPanel Orientation="Vertical">
+            <ikw:SimpleStackPanel Orientation="Vertical">
 
                 <ItemsControl ItemsSource="{Binding Groups}">
                     <ItemsControl.ItemsPanel>
@@ -52,7 +53,7 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </ui:SimpleStackPanel>
+            </ikw:SimpleStackPanel>
         </Border>
 
         <DataTemplate x:Key="dtCompact">

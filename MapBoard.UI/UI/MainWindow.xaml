@@ -4,13 +4,14 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:bar="clr-namespace:MapBoard.UI.Bar"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:fzextension="clr-namespace:ModernWpf.FzExtension;assembly=ModernWpf.FzExtension"
+    xmlns:fzextension="clr-namespace:MapBoard.Wpf;assembly=MapBoard.Wpf"
     xmlns:local="clr-namespace:MapBoard.UI"
     xmlns:map="clr-namespace:MapBoard.Mapping"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:root="clr-namespace:MapBoard"
     xmlns:sys="clr-namespace:System;assembly=System.Runtime"
-    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     Title="地图画板"
     Width="1000"
     Height="700"
@@ -229,7 +230,7 @@
                         <RowDefinition Height="16" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <ui:SimpleStackPanel
+                    <ikw:SimpleStackPanel
                         IsEnabled="{Binding IsReady}"
                         Spacing="12">
                         <local:LayerSettingPanel
@@ -260,7 +261,7 @@
                                 Content="新建图层"
                                 ToolTip="新建可编辑图层" />
                         </StackPanel>
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                     <Grid Grid.Row="2">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
@@ -494,7 +495,7 @@
                                 </ContextMenu>
                             </Button.ContextMenu>
                             <Button.ToolTip>
-                                <ui:SimpleStackPanel
+                                <ikw:SimpleStackPanel
                                     Width="200"
                                     Spacing="4">
                                     <TextBlock
@@ -520,7 +521,7 @@
                                     <TextBlock TextWrapping="Wrap">点击该按钮开始框选。鼠标按下后不松开，拖动形成矩形，松开结束选择。默认情况下，只选择完全处于矩形内部的图形。送开始按下：</TextBlock>
                                     <TextBlock TextWrapping="Wrap">Ctrl：将选择与矩形相交的图形。</TextBlock>
                                     <TextBlock TextWrapping="Wrap">Shift：可选择所有图层。</TextBlock>
-                                </ui:SimpleStackPanel>
+                                </ikw:SimpleStackPanel>
                             </Button.ToolTip>
                         </Button>
                     </Grid>

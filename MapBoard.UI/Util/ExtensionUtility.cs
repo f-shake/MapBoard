@@ -93,8 +93,11 @@ namespace MapBoard.Util
                         }
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
+                    // D10：扩展加载失败原来被空 catch 吞掉，界面上毫无提示、日志里也没有痕迹；
+                    // 现在只补日志（用户可见行为不变：依旧不弹框、不影响启动）
+                    MapBoard.Logging.AppLogging.LogError($"扩展 {Path.GetFileName(dll)} 加载失败，已跳过", ex);
                 }
             }
             isLoaded = true;

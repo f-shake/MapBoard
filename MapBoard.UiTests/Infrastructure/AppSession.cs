@@ -16,13 +16,13 @@ namespace MapBoard.UiTests;
 /// 无论用例成功还是失败，Dispose 都会清理进程树——否则残留实例会占住单实例 IPC（TCP 23456），
 /// 让后续用例全部误报“已存在正在运行的程序”。
 ///
-/// 注意：本程序的提示框是 ModernWpf 的 ContentDialog，渲染在**主窗口内部**，
+/// 注意：本程序的提示框是 iNKORE（原 ModernWpf）的 ContentDialog，渲染在**主窗口内部**，
 /// 不是独立顶层窗口。所以模态框要从主窗口的 UIA 子树里找，按 <c>PrimaryButton</c> 标记识别。
 /// </summary>
 internal sealed class AppSession : IDisposable
 {
     /// <summary>
-    /// ModernWpf ContentDialog 主按钮的固定 AutomationId。
+    /// iNKORE ContentDialog 主按钮的固定 AutomationId。
     /// 注意不能只看 AutomationId：主窗口工具栏的“导入/导出/目录/绘制”也复用了这个名字，
     /// 必须同时按按钮文案过滤，否则会误点工具栏。
     /// </summary>

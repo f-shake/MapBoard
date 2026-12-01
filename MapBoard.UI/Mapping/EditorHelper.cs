@@ -15,7 +15,7 @@ using Esri.ArcGISRuntime.Symbology;
 using System.Windows;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI.Controls;
-using FzLib.WPF.Dialog;
+using MapBoard.Wpf.Dialog;
 using Esri.ArcGISRuntime.UI.Editing;
 using MapBoard.Model;
 

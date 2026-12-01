@@ -1,7 +1,7 @@
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Controls;
-using FzLib.WPF.Dialog;
+using MapBoard.Wpf.Dialog;
 using MapBoard.IO;
 using MapBoard.IO.Formats;
 using MapBoard.Mapping;
@@ -10,15 +10,15 @@ using MapBoard.Model;
 using MapBoard.UI.Dialog;
 using MapBoard.Util;
 using Microsoft.Win32;
-using ModernWpf.Controls;
-using ModernWpf.FzExtension.CommonDialog;
+using iNKORE.UI.WPF.Modern.Controls;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using CommonDialog = ModernWpf.FzExtension.CommonDialog.CommonDialog;
+using CommonDialog = MapBoard.Wpf.CommonDialog.CommonDialog;
 
 namespace MapBoard.UI.Menu
 {

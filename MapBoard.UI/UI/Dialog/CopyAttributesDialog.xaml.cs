@@ -1,7 +1,7 @@
 ﻿using Esri.ArcGISRuntime.Data;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Linq;
 using System.Windows;
@@ -86,7 +86,7 @@ namespace MapBoard.UI.Dialog
         /// </summary>
         public FieldAssignmentType Type { get; set; }
 
-        private void CommonDialog_PrimaryButtonClick(ModernWpf.Controls.ContentDialog sender, ModernWpf.Controls.ContentDialogButtonClickEventArgs args)
+        private void CommonDialog_PrimaryButtonClick(iNKORE.UI.WPF.Modern.Controls.ContentDialog sender, iNKORE.UI.WPF.Modern.Controls.ContentDialogButtonClickEventArgs args)
         {
             Type = (FieldAssignmentType)tab.SelectedIndex;
         }

@@ -2,17 +2,18 @@
     x:Class="MapBoard.UI.Dialog.BufferDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:commondialog="clr-namespace:ModernWpf.FzExtension.CommonDialog;assembly=ModernWpf.FzExtension"
+    xmlns:commondialog="clr-namespace:MapBoard.Wpf.CommonDialog;assembly=MapBoard.Wpf"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     Title="建立缓冲区"
     CloseButtonText="取消"
     DataContext="{Binding RelativeSource={RelativeSource Self}}"
     PrimaryButtonClick="CommonDialog_PrimaryButtonClick"
     PrimaryButtonText="确定"
     mc:Ignorable="d">
-    <ui:SimpleStackPanel
+    <ikw:SimpleStackPanel
         Width="268"
         Margin="8"
         HorizontalAlignment="Center"
@@ -52,5 +53,5 @@
         <TextBlock
             Foreground="Red"
             Text="{Binding Message}" />
-    </ui:SimpleStackPanel>
+    </ikw:SimpleStackPanel>
 </commondialog:CommonDialog>

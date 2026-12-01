@@ -3,14 +3,15 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:cvt="clr-namespace:MapBoard.UI.Converter"
-    xmlns:cvt2="clr-namespace:FzLib.WPF.Converters;assembly=FzCoreLib.Windows"
+    xmlns:cvt2="clr-namespace:MapBoard.Wpf.Converters;assembly=MapBoard.Wpf"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:dialog="clr-namespace:MapBoard.UI.Dialog"
-    xmlns:fzc="clr-namespace:FzLib.WPF.Controls;assembly=FzCoreLib.Windows"
+    xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
     xmlns:m="clr-namespace:MapBoard"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:system="clr-namespace:System;assembly=mscorlib"
-    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     Title="筛选"
     Width="600"
     Height="400"
@@ -32,7 +33,7 @@
             AcceptsReturn="True"
             Text="{Binding Expression}"
             TextWrapping="Wrap" />
-        <ui:SimpleStackPanel
+        <ikw:SimpleStackPanel
             Grid.Row="2"
             HorizontalAlignment="Right"
             Orientation="Horizontal"
@@ -49,6 +50,6 @@
             <Button
                 Click="OkButton_Click"
                 Content="确定" />
-        </ui:SimpleStackPanel>
+        </ikw:SimpleStackPanel>
     </Grid>
 </dialog:LayerDialogBase>

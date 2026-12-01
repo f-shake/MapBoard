@@ -184,7 +184,7 @@ namespace MapBoard.UI.Dialog
         /// <param name="sender"></param>
         /// <param name="args"></param>
         /// <exception cref="NotSupportedException"></exception>
-        private async void CommonDialog_PrimaryButtonClick(ModernWpf.Controls.ContentDialog sender, ModernWpf.Controls.ContentDialogButtonClickEventArgs args)
+        private async void CommonDialog_PrimaryButtonClick(iNKORE.UI.WPF.Modern.Controls.ContentDialog sender, iNKORE.UI.WPF.Modern.Controls.ContentDialogButtonClickEventArgs args)
         {
             args.Cancel = true;
             IsEnabled = false;

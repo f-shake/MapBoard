@@ -6,8 +6,8 @@ using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.Query;
 using MapBoard.Util;
-using ModernWpf.Controls;
-using ModernWpf.FzExtension.CommonDialog;
+using iNKORE.UI.WPF.Modern.Controls;
+using MapBoard.Wpf.CommonDialog;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -110,7 +110,7 @@ namespace MapBoard.UI.Dialog
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="args"></param>
-        private void ChooseGeometryButton_Click(ModernWpf.Controls.SplitButton sender, ModernWpf.Controls.SplitButtonClickEventArgs args)
+        private void ChooseGeometryButton_Click(iNKORE.UI.WPF.Modern.Controls.SplitButton sender, iNKORE.UI.WPF.Modern.Controls.SplitButtonClickEventArgs args)
         {
             ChooseGeometryButton_Click(sender, (RoutedEventArgs)null);
         }

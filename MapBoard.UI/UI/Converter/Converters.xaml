@@ -3,7 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:converter="clr-namespace:MapBoard.UI.Converter">
     <ResourceDictionary.MergedDictionaries>
-        <ResourceDictionary Source="pack://application:,,,/FzCoreLib.Windows;component/WPF/Converters/Converters.xaml" />
+        <ResourceDictionary Source="pack://application:,,,/MapBoard.Wpf;component/Converters/Converters.xaml" />
     </ResourceDictionary.MergedDictionaries>
     <converter:GeometryTypeDescriptionConverter x:Key="GeometryTypeDescriptionConverter" />
     <converter:BaseLayerTypeConverter x:Key="BaseLayerTypeConverter" />

@@ -4,21 +4,21 @@ using System.Linq;
 using System.Threading.Tasks;
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
-using FzLib.WPF.Dialog;
+using MapBoard.Wpf.Dialog;
 using MapBoard.UI.Dialog;
 using MapBoard.Util;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 
 using System.Windows;
 using System.Windows.Controls;
 using MapBoard.Mapping;
-using ModernWpf.Controls;
+using iNKORE.UI.WPF.Modern.Controls;
 using ListView = System.Windows.Controls.ListView;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.IO;
 using System.IO;
-using FzLib.WPF;
+using MapBoard.Wpf;
 
 namespace MapBoard.UI.Menu
 {

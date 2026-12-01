@@ -1,4 +1,4 @@
-﻿using ModernWpf.FzExtension.CommonDialog;
+﻿using MapBoard.Wpf.CommonDialog;
 using MapBoard.Mapping.Model;
 
 namespace MapBoard.UI.Dialog

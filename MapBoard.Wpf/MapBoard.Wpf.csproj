@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>MapBoard.Wpf</AssemblyName>
+    <RootNamespace>MapBoard.Wpf</RootNamespace>
+    <Configurations>Debug;Release;ReleaseWithoutGDAL</Configurations>
+  </PropertyGroup>
+
+  <!-- 输出目录与其它工程一致：都汇到 Generation\<配置>，桌面端才能按相对路径解析 -->
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
+    <OutputPath>..\Generation\Debug\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NoWarn>CS0067;CS4014;CS0168;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
+    <OutputPath>..\Generation\Release\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NoWarn>CS0067;CS4014;CS0168;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ReleaseWithoutGDAL|AnyCPU'">
+    <OutputPath>..\Generation\ReleaseWithoutGDAL\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NoWarn>CS0067;CS4014;CS0168;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 文件关联要用 ApplicationInfo.ProgramFilePath（单文件发布下 Assembly.Location 是空串） -->
+    <PackageReference Include="FzLib" />
+    <!-- 主题、ContentDialog 家族都基于 iNKORE（ModernWpf 的 Fluent 2 fork） -->
+    <PackageReference Include="iNKORE.UI.WPF.Modern" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MapBoard.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -4,12 +4,13 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:dd="urn:gong-wpf-dragdrop"
-    xmlns:fzc="clr-namespace:FzLib.WPF.Controls;assembly=FzCoreLib.Windows"
+    xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
     xmlns:local="clr-namespace:MapBoard"
     xmlns:m="clr-namespace:MapBoard"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:mui="clr-namespace:MapBoard.UI"
-    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     d:DesignHeight="450"
     d:DesignWidth="800"
     mc:Ignorable="d">
@@ -17,12 +18,12 @@
         <ui:Flyout
             x:Key="rasterAdvancedSettingsFlyout"
             Placement="Left">
-            <ui:SimpleStackPanel
+            <ikw:SimpleStackPanel
                 Width="400"
                 Orientation="Vertical"
                 Spacing="8">
                 <GroupBox Header="图像设置">
-                    <ui:SimpleStackPanel Spacing="8">
+                    <ikw:SimpleStackPanel Spacing="8">
                         <ui:NumberBox
                             Header="亮度"
                             Value="{Binding Brightness}" />
@@ -35,12 +36,12 @@
                         <TextBlock
                             Opacity="0.5"
                             Text="以上值范围均为-100 ~ 100，默认值为0" />
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                 </GroupBox>
                 <GroupBox
                     Header="瓦片设置"
                     Visibility="{Binding Type, Converter={StaticResource EqualConverter}, ConverterParameter=WebTiledLayer}">
-                    <ui:SimpleStackPanel
+                    <ikw:SimpleStackPanel
                         Orientation="Horizontal"
                         Spacing="8">
 
@@ -56,13 +57,13 @@
                             Description="-1表示不限制"
                             Header="瓦片最大级别"
                             Value="{Binding MaxLevel}" />
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
 
                 </GroupBox>
                 <GroupBox
                     Header="栅格文件设置"
                     Visibility="{Binding Type, Converter={StaticResource EqualConverter}, ConverterParameter=RasterLayer}">
-                    <ui:SimpleStackPanel Spacing="8">
+                    <ikw:SimpleStackPanel Spacing="8">
                         <TextBox
                             ui:ControlHelper.Header="拉伸参数"
                             Text="{Binding StretchParameters}" />
@@ -105,7 +106,7 @@
                             TextWrapping="Wrap">
                             <Run>中括号表示可省略。</Run>
                         </TextBlock>
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
 
                 </GroupBox>
                 <TextBlock
@@ -115,7 +116,7 @@
                     HorizontalAlignment="Right"
                     Click="ApplyLayerPropertiesButton_Click"
                     Content="立即应用" />
-            </ui:SimpleStackPanel>
+            </ikw:SimpleStackPanel>
         </ui:Flyout>
 
     </UserControl.Resources>

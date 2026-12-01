@@ -7,7 +7,8 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:system="clr-namespace:System;assembly=mscorlib"
     xmlns:u="clr-namespace:MapBoard.UI"
-    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     Title="设置"
     Width="800"
     Height="600"
@@ -25,9 +26,9 @@
         TabStripPlacement="Left">
         <TabItem Header="通用">
 
-            <ui:SimpleStackPanel Spacing="8">
+            <ikw:SimpleStackPanel Spacing="8">
                 <GroupBox Header="设置">
-                    <ui:SimpleStackPanel
+                    <ikw:SimpleStackPanel
                         Orientation="Horizontal"
                         Spacing="8">
                         <Button
@@ -36,10 +37,10 @@
                         <Button
                             Click="ImportButton_Click"
                             Content="导入设置" />
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                 </GroupBox>
                 <GroupBox Header="界面">
-                    <ui:SimpleStackPanel
+                    <ikw:SimpleStackPanel
                         Orientation="Vertical"
                         Spacing="16">
                         <ComboBox
@@ -56,10 +57,10 @@
                         <TextBlock Opacity="0.7">
                             开启后，会大大降低呈现大量数据的表格的性能
                         </TextBlock>
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                 </GroupBox>
                 <GroupBox Header="格式关联">
-                    <ui:SimpleStackPanel
+                    <ikw:SimpleStackPanel
                         Orientation="Horizontal"
                         Spacing="16">
                         <CheckBox
@@ -72,7 +73,7 @@
                             Content="关联GPX格式"
                             IsChecked="{Binding FormatGpxAssociated}"
                             Tag="gpx" />
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                 </GroupBox>
 
                 <GroupBox Header="位置复制格式">
@@ -92,11 +93,11 @@
                         </ComboBox.ItemsSource>
                     </ComboBox>
                 </GroupBox>
-            </ui:SimpleStackPanel>
+            </ikw:SimpleStackPanel>
         </TabItem>
 
         <TabItem Header="网络">
-            <ui:SimpleStackPanel
+            <ikw:SimpleStackPanel
                 Orientation="Vertical"
                 Spacing="8">
 
@@ -146,16 +147,16 @@
                     SmallChange="1000"
                     SpinButtonPlacementMode="Compact"
                     Value="{Binding Config.ServerLayerLoadTimeout}" />
-            </ui:SimpleStackPanel>
+            </ikw:SimpleStackPanel>
         </TabItem>
         <TabItem Header="数据">
-            <ui:SimpleStackPanel
+            <ikw:SimpleStackPanel
                 Orientation="Vertical"
                 Spacing="16">
                 <GroupBox
                     x:Name="grpFilePath"
                     Header="数据文件位置">
-                    <ui:SimpleStackPanel
+                    <ikw:SimpleStackPanel
                         Orientation="Horizontal"
                         Spacing="8">
                         <RadioButton
@@ -170,11 +171,11 @@
                             x:Name="rbtnUp"
                             Click="RbtnDataPath_Click"
                             Content="程序上级目录" />
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                 </GroupBox>
                 <GroupBox Header="备份">
-                    <ui:SimpleStackPanel Spacing="8">
-                        <ui:SimpleStackPanel
+                    <ikw:SimpleStackPanel Spacing="8">
+                        <ikw:SimpleStackPanel
                             Orientation="Horizontal"
                             Spacing="8">
                             <TextBlock
@@ -186,8 +187,8 @@
                             <CheckBox
                                 Content="导入时自动备份"
                                 IsChecked="{Binding Config.BackupWhenReplace}" />
-                        </ui:SimpleStackPanel>
-                        <ui:SimpleStackPanel
+                        </ikw:SimpleStackPanel>
+                        <ikw:SimpleStackPanel
                             Orientation="Horizontal"
                             Spacing="8">
                             <TextBlock
@@ -207,10 +208,10 @@
                             <Button
                                 Click="OpenBackupFolderButton_Click"
                                 Content="打开备份目录" />
-                        </ui:SimpleStackPanel>
-                    </ui:SimpleStackPanel>
+                        </ikw:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                 </GroupBox>
-            </ui:SimpleStackPanel>
+            </ikw:SimpleStackPanel>
         </TabItem>
         <TabItem Header="底图">
             <Grid>
@@ -228,7 +229,7 @@
                         </Grid.RowDefinitions>
 
                         <u:BaseLayersPanel x:Name="baseLayers" />
-                        <ui:SimpleStackPanel
+                        <ikw:SimpleStackPanel
                             Grid.Row="4"
                             Grid.ColumnSpan="5"
                             HorizontalAlignment="Right"
@@ -260,7 +261,7 @@
                             <Button
                                 Click="OkButton_Click"
                                 Content="应用并重启" />
-                        </ui:SimpleStackPanel>
+                        </ikw:SimpleStackPanel>
                         <ComboBox
                             x:Name="cbbCoords"
                             Grid.Row="4"
@@ -271,7 +272,7 @@
                 <GroupBox
                     Grid.Row="2"
                     Header="缓存">
-                    <ui:SimpleStackPanel
+                    <ikw:SimpleStackPanel
                         Orientation="Horizontal"
                         Spacing="16">
                         <ui:ToggleSwitch
@@ -292,7 +293,7 @@
                             Maximum="1"
                             Minimum="0"
                             Value="{Binding CacheImportProgress}" />
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                 </GroupBox>
             </Grid>
         </TabItem>
@@ -302,11 +303,11 @@
                 Padding="0,0,24,0"
                 HorizontalScrollBarVisibility="Disabled"
                 VerticalScrollBarVisibility="Auto">
-                <ui:SimpleStackPanel Spacing="8">
+                <ikw:SimpleStackPanel Spacing="8">
                     <GroupBox
                         Grid.Row="2"
                         Header="界面">
-                        <ui:SimpleStackPanel Spacing="8">
+                        <ikw:SimpleStackPanel Spacing="8">
                             <CheckBox
                                 Click="WatermarkCheckBox_Click"
                                 IsChecked="{Binding Config.HideWatermark}">
@@ -336,7 +337,7 @@
                                     Content="定位"
                                     IsChecked="{Binding Config.ShowSideLocation}" />
                             </WrapPanel>
-                        </ui:SimpleStackPanel>
+                        </ikw:SimpleStackPanel>
                     </GroupBox>
 
                     <GroupBox Header="属性">
@@ -345,7 +346,7 @@
                             IsChecked="{Binding Config.RemainAttribute}" />
                     </GroupBox>
                     <GroupBox Header="选择">
-                        <ui:SimpleStackPanel
+                        <ikw:SimpleStackPanel
                             Orientation="Vertical"
                             Spacing="8">
                             <CheckBox
@@ -355,11 +356,11 @@
                                 Content="可以选择全部图层"
                                 IsChecked="{Binding Config.TapToSelectAllLayers}"
                                 Visibility="{Binding Config.TapToSelect, Converter={StaticResource Bool2VisibilityConverter}}" />
-                        </ui:SimpleStackPanel>
+                        </ikw:SimpleStackPanel>
                     </GroupBox>
 
                     <GroupBox Header="缩略图">
-                        <ui:SimpleStackPanel
+                        <ikw:SimpleStackPanel
                             Orientation="Vertical"
                             Spacing="8">
                             <ui:ToggleSwitch
@@ -374,9 +375,9 @@
                                 <LineBreak />
                                 <Run>这能够在没有安装相关插件的计算机中正常显示缩略图，但会稍慢</Run>
                             </TextBlock>
-                        </ui:SimpleStackPanel>
+                        </ikw:SimpleStackPanel>
                     </GroupBox>
-                </ui:SimpleStackPanel>
+                </ikw:SimpleStackPanel>
             </ScrollViewer>
         </TabItem>
 
@@ -386,7 +387,7 @@
                 HorizontalScrollBarVisibility="Disabled"
                 VerticalScrollBarVisibility="Auto">
                 <GroupBox Header="API服务Token设置">
-                    <ui:SimpleStackPanel Spacing="16">
+                    <ikw:SimpleStackPanel Spacing="16">
                         <ItemsControl ItemsSource="{Binding Config.ApiTokens}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -413,7 +414,7 @@
                         <Button
                             Click="ApiRestartButton_Click"
                             Content="重启应用" />
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                 </GroupBox>
             </ScrollViewer>
         </TabItem>

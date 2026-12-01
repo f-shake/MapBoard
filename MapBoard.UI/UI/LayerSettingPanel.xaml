@@ -4,12 +4,13 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:component="clr-namespace:MapBoard.UI.Component"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:fzc="clr-namespace:FzLib.WPF.Controls;assembly=FzCoreLib.Windows"
+    xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
     xmlns:g="clr-namespace:Esri.ArcGISRuntime.Geometry;assembly=Esri.ArcGISRuntime"
     xmlns:local="clr-namespace:MapBoard.UI"
     xmlns:m="clr-namespace:MapBoard"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     DataContext="{Binding RelativeSource={RelativeSource Self}}"
     mc:Ignorable="d">
     <UserControl.Resources>
@@ -200,7 +201,7 @@
                 <Border
                     Padding="8"
                     Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
-                    <ui:SimpleStackPanel
+                    <ikw:SimpleStackPanel
                         DataContext="{Binding Layers.Selected}"
                         Spacing="8">
                         <CheckBox
@@ -219,7 +220,7 @@
                             HorizontalAlignment="Center"
                             Opacity="0.75"
                             Text="此处设置无需应用" />
-                    </ui:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                 </Border>
             </Expander>
             <Expander
@@ -228,7 +229,7 @@
                 <Border
                     Padding="8"
                     Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
-                    <ui:SimpleStackPanel Spacing="8">
+                    <ikw:SimpleStackPanel Spacing="8">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -255,7 +256,7 @@
                             Text="{Binding RendererRawJson}"
                             Visibility="{Binding RendererUseRawJson, Converter={StaticResource Bool2VisibilityConverter}}" />
 
-                        <ui:SimpleStackPanel
+                        <ikw:SimpleStackPanel
                             Orientation="Vertical"
                             Spacing="8"
                             Visibility="{Binding RendererUseRawJson, Converter={StaticResource Bool2VisibilityConverter}, ConverterParameter=i}">
@@ -755,8 +756,8 @@
 
                             </ContentControl>
 
-                        </ui:SimpleStackPanel>
-                    </ui:SimpleStackPanel>
+                        </ikw:SimpleStackPanel>
+                    </ikw:SimpleStackPanel>
                 </Border>
             </Expander>
             <Expander
@@ -846,7 +847,7 @@
                             </Button>
                         </Grid>
 
-                        <ui:SimpleStackPanel
+                        <ikw:SimpleStackPanel
                             Orientation="Vertical"
                             Spacing="8"
                             Visibility="{Binding Label, Converter={StaticResource NotNullConverter}}">
@@ -977,14 +978,14 @@
                                         IsEditable="True"
                                         ItemsSource="{Binding Source={x:Static Fonts.SystemFontFamilies}}"
                                         Text="{Binding FontFamily}" />
-                                    <ui:SimpleStackPanel
+                                    <ikw:SimpleStackPanel
                                         Grid.Row="4"
                                         Grid.ColumnSpan="99"
                                         Orientation="Horizontal"
                                         Spacing="12">
                                         <CheckBox IsChecked="{Binding Bold}">粗体</CheckBox>
                                         <CheckBox IsChecked="{Binding Italic}">斜体</CheckBox>
-                                    </ui:SimpleStackPanel>
+                                    </ikw:SimpleStackPanel>
                                 </Grid>
                                 <TextBlock
                                     Grid.Row="4"
@@ -1108,7 +1109,7 @@
                                     Value="{Binding RepeatDistance}" />
 
                             </Grid>
-                        </ui:SimpleStackPanel>
+                        </ikw:SimpleStackPanel>
                     </StackPanel>
                 </Border>
             </Expander>

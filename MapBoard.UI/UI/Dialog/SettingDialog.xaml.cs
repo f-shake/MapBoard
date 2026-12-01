@@ -1,8 +1,8 @@
 using FzLib.Programming;
-using FzLib.WPF.Dialog;
+using MapBoard.Wpf.Dialog;
 using MapBoard.Model;
 using MapBoard.Mapping;
-using ModernWpf.FzExtension.CommonDialog;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -19,14 +19,14 @@ using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using MapBoard.IO;
 using MapBoard.Mapping.Model;
-using ModernWpf.Controls;
+using iNKORE.UI.WPF.Modern.Controls;
 using MapBoard.Util;
 using System.ComponentModel;
-using FzLib.Program;
+using MapBoard.Wpf.Program;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI.Controls;
 using Microsoft.Win32;
-using CommonDialog = ModernWpf.FzExtension.CommonDialog.CommonDialog;
+using CommonDialog = MapBoard.Wpf.CommonDialog.CommonDialog;
 using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json;
 

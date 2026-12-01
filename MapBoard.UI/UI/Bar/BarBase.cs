@@ -9,7 +9,7 @@ using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using MapBoard.Mapping.Model;
-using FzLib.WPF;
+using MapBoard.Wpf;
 
 namespace MapBoard.UI.Bar
 {

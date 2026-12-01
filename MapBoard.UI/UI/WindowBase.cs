@@ -1,6 +1,5 @@
-﻿using ModernWpf;
-using ModernWpf.FzExtension;
-using ModernWpf.FzExtension.CommonDialog;
+﻿using MapBoard.Wpf;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
