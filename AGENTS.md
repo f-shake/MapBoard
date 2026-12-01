@@ -2,7 +2,7 @@
 
 > 给在本仓库干活的 AI 代理和新同事：这是什么、怎么跑、哪些地方一碰就炸。
 > 事实快照：**2026-12-01**，当前分支 `refactor/v2`（基于 `origin/dev @ 6359ac6`，.NET 10），master 仍是 `5f19ba1`。
-> 仓库正在按 [重构总规划](docs/refactor/2026-12-refactor-plan.md) 分批改造；动手前先读 §8「已定决策」，不要再重新讨论已拍板的事。
+> 仓库正在按 [重构总规划](docs/refactor/2026-12-refactor-plan.md) 分批改造；动手前先读 §8“已定决策”，不要再重新讨论已拍板的事。
 
 ---
 
@@ -25,6 +25,7 @@
 | 最新 tag | `v20251002`（2025-10-02），2026 年的 dev 线没有 tag |
 | CI / 仓库规范 | 无 `.github`；`global.json` 计划在 B1 加（锁 SDK 10.0.400） |
 | 版本号 | 五处不一致：UI AssemblyInfo `3.2.0.0`、UI.csproj `2.0.0.0`、MAUI `1.0`、MSIX `1.0.38.0`、NSIS `2023.7.25`（B12 统一） |
+| 测试 | `MapBoard.Tests`（xUnit 2.9.3，net10.0，单线程）B0 新增；`scripts/verify.ps1` 是唯一验收入口 |
 | 死分支 | `origin/maui_track_db`、`origin/persistent_track`（2024 年实验，已废弃） |
 
 ## 3. 仓库地图
@@ -70,6 +71,35 @@ dotnet build MapBoard.UI -c Debug      # 产物：Generation/Debug/
 ```
 
 **坑**：在 master 上不加 `-p:LangVersion=12` 会因 C# 14 的 `field` 关键字报 `CS9273` 构建失败；**dev 线已由 `68056d9` 修掉，当前分支不需要该参数**。`Generation/Debug` 输出约 730 MB（Esri 运行时 + GDAL 原生库占大头），首次 restore 约 3 分钟。B1 计划加根 `global.json` 锁 `10.0.400`。
+
+**单元测试（B0 新增）**
+
+```powershell
+dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线程（xunit.runner.json）
+```
+
+**验收脚本（B0 新增，唯一验收入口）**
+
+```powershell
+.\scripts\verify.ps1                  # 自动发现并构建全部非 wapproj 工程 + 对比警告基线 + 检查工作区干净
+.\scripts\verify.ps1 -UpdateBaseline  # 有意的警告增减时重写 scripts\verify-baseline.json
+```
+
+- 不要直接构建 `地图画板.sln`（`MapBoard.Package` 是 wapproj，本机缺 19041 平台工具）。
+- `MapBoard.MAUI` 在缺 `maui-android` workload 时显示“跳过”，属预期；`-IncludeAndroid` 可强制包含。
+- 警告基线只统计“属于该工程”的编译/MSBuild 警告，不计依赖工程重复输出、也不计 `NU*` 漏洞告警（漏洞依赖用 `dotnet list package --vulnerable` 单独跟踪）；所以它是个上限，增量构建更少不会误报。
+- 全量单测只在阶段四跑；开发中只跑相关测试文件。
+
+**手测与性能基线（B0 新增）**
+
+```powershell
+.\scripts\prepare-testenv.ps1     # 建 C:\Running\MapBoard-test\app：构建输出副本 + CONFIG_HERE + 种子数据
+.\scripts\restore-testdata.ps1    # 把副本的 config.json/Data/Backup 还原到种子状态
+.\scripts\measure-baseline.ps1    # 三项性能基线（各 3 次取中位数）→ docs\refactor\baseline-perf.json
+```
+
+- **手测只允许在副本里跑**：`App.xaml.cs` 启动即把 CWD 设为 exe 目录，便携路径相对 exe 目录解析；副本没有 `CONFIG_HERE` 会退回写真实 `%LocalAppData%\MapBoard`。所以先 `cd C:\Running\MapBoard-test\app` 再运行其中的 `MapBoard.exe`。
+- 性能锚点是日志行 `性能锚点:主窗口就绪 <ISO 时间>`（`MainWindow.InitializeAsync` 末尾）与 `程序目录：…，当前目录：…`（`App.InitializeLogs` 之后）。改这两行要同步改 `scripts\measure-baseline.ps1` 与基线记录。
 
 **桌面端发布**（`build.ps1`，产出 4 个变体到 `Generation/Publish/`）
 
@@ -158,11 +188,16 @@ dotnet build MapBoard.UI -c Debug      # 产物：Generation/Debug/
 - 警告里值得注意的：`Magick.NET-Q8-AnyCPU 14.9.1` 有多条已知漏洞告警（NU1901/1902/1903，含“高”）；`EditorHelper.cs` 有不可达代码（CS0162）；`QueryFeaturesDialog` 的 `field` 写法（dev 已修）。
 - **未验证**：程序实际启动（会弹 GUI 窗口，没在你的桌面上跑）；Release/发布流程、APK、MSIX 均未实测。
 - **2026-12-01**：从 `origin/dev @ 6359ac6` 切出 `refactor/v2` 分支，首次提交纳入本文件、重构总规划与盘点底账。当前基线全部工程已是 net10；`dotnet build MapBoard.UI -c Debug` 在该分支可直接成功（不需要 `-p:LangVersion=12`）。
+- **2026-12-01（B0）**：新增 `MapBoard.Tests`（xUnit 2.9.3 / `net10.0` / 单线程）与 4 个脚本（`verify` / `prepare-testenv` / `restore-testdata` / `measure-baseline`）。`scripts\verify.ps1` 现为“强制重新编译 + 只统计本工程警告 + 排除 NU*”的口径，基线稳定可复现：Core 10 / UI 10 / Tests 4，其余工程 0；11 个工程通过、`MapBoard.MAUI` 因缺 workload 跳过。
+- **2026-12-01（B0）**：单元测试 47 条全绿（含 ArcGIS 宿主探针：`MapPoint` 构造与 `GeometryEngine.Project` 在普通 net10.0 测试宿主可用，因此后续批次可以给几何相关逻辑写自动化测试）。当时的 Low 完整性标签问题与解决见下一条。
+- **2026-12-01（B0）**：本机环境缺陷与修复——`C:\Users\autod\Documents\GitHub` 及仓库根目录曾带 Low 完整性标签（S-1-16-4096），其下新建文件继承 Low，导致 ① `dotnet test` 的 testhost 打开父进程句柄失败、报 `Win32Exception (5): 拒绝访问`；② 从工作区直接启动的 exe 是 Low 进程（历史上 Tauri/边缘场景因此崩过）。**已用管理员权限执行 `icacls <目录> /setintegritylevel (OI)(CI)medium` 修复**（GitHub 与 MapBoard 两个根各一次；注意自写 P/Invoke `SetNamedSecurityInfoW` 会返回成功但静默无效，别用那套）。修复后 `dotnet test MapBoard.Tests` 原地 47 条全绿。若复发：重复同样 icacls 命令、删掉 `bin/obj/Generation` 让产物重新生成；应急跑法是把测试输出复制到 `C:\Running\` 再 `dotnet vstest`。
+- **2026-12-01（B0）**：性能基线首次落盘（`docs\refactor\baseline-perf.json`，每项 3 次取中位数）：冷启动到就绪 **1578 ms**、带 129 MB 工程启动到就绪 **1702 ms**、关闭到进程退出 **779 / 1026 ms**（分别对应空工程 / 带工程）。测法见 `scripts\measure-baseline.ps1`：进程创建 → 日志出现锚点；关闭走 WM_CLOSE（主窗口上可能有“部分底图加载失败”模态框，需给所有顶层窗口发关闭消息）。真实 `%LocalAppData%\MapBoard` 时间戳未变。
 
 ## 10. 工作约定与文档
 
 - 分支：`refactor/v2` 上按批次重构（每批独立 commit、标题 `B<N>: ...`）；历史惯例是 `dev` 开发 → PR 合并 `master`，本轮结束由 B12 决定合并方式。提交信息中文，描述“改了什么/为什么”。
-- 注释、文档、提交用中文；中文引号用 “”，不用「」。
+- 注释、文档、提交用中文；中文引号用 “”，不用直角引号。
 - `.editorconfig` 目前只关了两个诊断（CS0168、CA1416），没有代码风格约束；不要在没有约定的情况下大规模引入格式化提交。
-- 文档索引：`README.md`（简介 + 作者自述的现状）、`日志.md`（2018–2025 的开发日记，307 个日期，**不是 changelog**）、`操作说明文档.docx`（用户手册，严重滞后，别当功能清单）、`docs/refactor/`（本轮重构规划与底账）。
+- 文档索引：`README.md`（简介 + 作者自述的现状）、`日志.md`（2018–2025 的开发日记，307 个日期，**不是 changelog**）、`操作说明文档.docx`（用户手册，严重滞后，别当功能清单）、`docs/refactor/`（本轮重构规划与底账）、`docs/refactor/checklists/`（每批手测清单）。
+- 脚本索引：`scripts\verify.ps1`（验收唯一入口）、`scripts\prepare-testenv.ps1` / `scripts\restore-testdata.ps1`（手测副本）、`scripts\measure-baseline.ps1`（性能基线）。本机所有 `.ps1` 必须存成 **UTF-8 带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 文件）。
 - 本文件随事实更新：改了构建方式、分支策略、数据格式，请同步改这里并留下日期。

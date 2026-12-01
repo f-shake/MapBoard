@@ -1,4 +1,4 @@
-﻿using FzLib;
+using FzLib;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
@@ -56,28 +56,114 @@ namespace MapBoard.Model
         /// <summary>
         /// 从序列化后的JSON文件加载图层
         /// </summary>
-        /// <param name="path"></param>
-        /// <returns></returns>
+        /// <param name="path">layers.json 路径</param>
+        /// <exception cref="InvalidDataException">文件不可读，或内容不是合法的图层配置</exception>
         public static LayerCollection FromFile(string path)
         {
-            var instance = new LayerCollection();
+            if (string.IsNullOrEmpty(path))
+            {
+                throw new ArgumentException("图层配置路径不能为空", nameof(path));
+            }
 
-            JObject json = JObject.Parse(File.ReadAllText(path));
-            instance.MapViewExtentJson = json[nameof(MapViewExtentJson)]?.Value<string>();
-            instance.SelectedIndex = json[nameof(SelectedIndex)]?.Value<int>() ?? 0;
+            string content;
+            try
+            {
+                content = File.ReadAllText(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new InvalidDataException($"无法读取图层配置文件“{path}”：{ex.Message}", ex);
+            }
+
+            JObject json;
+            try
+            {
+                json = JObject.Parse(content);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException($"图层配置文件“{path}”不是合法的 JSON：{ex.Message}", ex);
+            }
+
+            var instance = new LayerCollection();
+            instance.MapViewExtentJson = ReadOptionalString(json[nameof(MapViewExtentJson)], path);
+            instance.SelectedIndex = ReadOptionalInt(json[nameof(SelectedIndex)], path);
+
             var layersJson = json["Layers"];
+            if (layersJson != null && layersJson.Type != JTokenType.Array)
+            {
+                throw new InvalidDataException($"图层配置文件“{path}”的 Layers 字段不是数组（实际为 {layersJson.Type}）");
+            }
+
             instance.SetLayers(new ObservableCollection<ILayerInfo>());
             if (layersJson is JArray layerJsonArray)
             {
-                foreach (JObject jLayer in layerJsonArray)
+                foreach (JToken token in layerJsonArray)
                 {
-                    var layer = jLayer.ToObject<LayerInfo>();
+                    if (token is not JObject jLayer)
+                    {
+                        // 数组里混入 null/标量时忽略该条，不当作整份配置损坏
+                        continue;
+                    }
+                    LayerInfo layer;
+                    try
+                    {
+                        layer = jLayer.ToObject<LayerInfo>();
+                    }
+                    catch (Exception ex) when (ex is JsonException or InvalidCastException or InvalidOperationException
+                        or FormatException or OverflowException or ArgumentException)
+                    {
+                        throw new InvalidDataException($"图层配置文件“{path}”中存在无法解析的图层：{ex.Message}", ex);
+                    }
                     //用于迁移旧版的Symbols到新版的Renderer
                     VersionTransition.V20220222_SymbolsToRenderer(jLayer, layer);
                     instance.LayerList.Add(layer);
                 }
             }
             return instance;
+        }
+
+        /// <summary>
+        /// 读取可选的字符串字段。类型不合法时按“缺失”处理：
+        /// 它只是可重新生成的视图状态，不能据此判定整个工程配置损坏（否则会把好工程隔离掉）。
+        /// Model 层不依赖日志设施，因此这里不写日志。
+        /// </summary>
+        private static string ReadOptionalString(JToken token, string path)
+        {
+            if (token == null || token.Type == JTokenType.Null)
+            {
+                return null;
+            }
+            if (token is JValue value && value.Type == JTokenType.String)
+            {
+                return (string)value;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 读取可选的整数字段。类型不合法时抛 <see cref="InvalidDataException"/>：
+        /// 选中索引已损坏说明整份配置结构不可信，应走 D23 的隔离 + 提示路径。
+        /// </summary>
+        private static int ReadOptionalInt(JToken token, string path)
+        {
+            if (token == null || token.Type == JTokenType.Null)
+            {
+                return 0;
+            }
+            if (token is JValue value && value.Type == JTokenType.Integer)
+            {
+                try
+                {
+                    return Convert.ToInt32(value.Value);
+                }
+                catch (OverflowException ex)
+                {
+                    throw new InvalidDataException($"图层配置文件“{path}”的 {nameof(SelectedIndex)} 字段数值超出范围", ex);
+                }
+            }
+            throw new InvalidDataException(
+                $"图层配置文件“{path}”的 {nameof(SelectedIndex)} 字段类型不正确（实际为 {token.Type}，应为整数）");
         }
 
         /// <summary>

@@ -380,15 +380,25 @@ namespace MapBoard.Util
         {
             List<UpdatedFeature> newFeatures = new List<UpdatedFeature>();
 
-            Parallel.ForEach(features.Where(p => !p.Geometry.IsEmpty), feature =>
-              {
-                  Geometry geometry = feature.Geometry;
-                  geometry = GeometryEngine.Project(geometry, SpatialReferences.WebMercator);
-                  geometry = GeometryEngine.Generalize(geometry, max, false);
-                  geometry = GeometryEngine.Project(geometry, SpatialReferences.Wgs84);
-                  newFeatures.Add(new UpdatedFeature(feature, geometry, feature.Attributes));
-                  feature.Geometry = geometry;
-              });
+            // 顺序处理：原先的 Parallel.ForEach 会并发写普通 List 并并发修改 Feature.Geometry，
+            // 而 ArcGIS 对象没有线程亲和性保证，大批量简化时会抛异常或丢要素（D06）。
+            // 外层套 Task.Run 是为了仍然不占用 UI 线程，而非为了并行。
+            await Task.Run(() =>
+            {
+                foreach (var feature in features)
+                {
+                    Geometry geometry = feature.Geometry;
+                    if (geometry == null || geometry.IsEmpty)
+                    {
+                        continue;
+                    }
+                    geometry = GeometryEngine.Project(geometry, SpatialReferences.WebMercator);
+                    geometry = GeometryEngine.Generalize(geometry, max, false);
+                    geometry = GeometryEngine.Project(geometry, SpatialReferences.Wgs84);
+                    newFeatures.Add(new UpdatedFeature(feature, geometry, feature.Attributes));
+                    feature.Geometry = geometry;
+                }
+            });
             await layer.UpdateFeaturesAsync(newFeatures, FeatureOperation);
         }
 

@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
-VisualStudioVersion = 18.5.11723.231 stable
+VisualStudioVersion = 18.5.11723.231
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MapBoard.UI", "MapBoard.UI\MapBoard.UI.csproj", "{F45A258E-E3BE-4870-A1FB-F725EF30A852}"
 EndProject
@@ -53,6 +53,8 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "GeoShare", "GeoShare", "{BA2DF28C-FAF7-4414-B32F-CB37BC11E177}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapBoard.GeoShare.Test", "MapBoard.GeoShare.Test\MapBoard.GeoShare.Test.csproj", "{21A24162-423B-4932-869B-7DC597F8A0C4}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapBoard.Tests", "MapBoard.Tests\MapBoard.Tests.csproj", "{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -453,6 +455,36 @@ Global
 		{21A24162-423B-4932-869B-7DC597F8A0C4}.ReleaseWithoutGDAL|x64.Build.0 = ReleaseWithoutGDAL|Any CPU
 		{21A24162-423B-4932-869B-7DC597F8A0C4}.ReleaseWithoutGDAL|x86.ActiveCfg = ReleaseWithoutGDAL|Any CPU
 		{21A24162-423B-4932-869B-7DC597F8A0C4}.ReleaseWithoutGDAL|x86.Build.0 = ReleaseWithoutGDAL|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Debug|ARM.ActiveCfg = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Debug|ARM.Build.0 = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Debug|ARM64.Build.0 = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Debug|x64.Build.0 = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Debug|x86.Build.0 = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Release|ARM.ActiveCfg = Release|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Release|ARM.Build.0 = Release|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Release|ARM64.Build.0 = Release|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Release|x64.ActiveCfg = Release|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Release|x64.Build.0 = Release|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Release|x86.ActiveCfg = Release|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.Release|x86.Build.0 = Release|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.ReleaseWithoutGDAL|Any CPU.ActiveCfg = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.ReleaseWithoutGDAL|Any CPU.Build.0 = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.ReleaseWithoutGDAL|ARM.ActiveCfg = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.ReleaseWithoutGDAL|ARM.Build.0 = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.ReleaseWithoutGDAL|ARM64.ActiveCfg = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.ReleaseWithoutGDAL|ARM64.Build.0 = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.ReleaseWithoutGDAL|x64.ActiveCfg = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.ReleaseWithoutGDAL|x64.Build.0 = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.ReleaseWithoutGDAL|x86.ActiveCfg = Debug|Any CPU
+		{7FB795A9-893A-4A2E-BEE6-41D9BB63D42A}.ReleaseWithoutGDAL|x86.Build.0 = Debug|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

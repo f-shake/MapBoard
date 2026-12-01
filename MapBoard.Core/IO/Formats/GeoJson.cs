@@ -49,13 +49,14 @@ namespace MapBoard.IO.Formats
 
         public Task ExportFeatureTableAsync(string path, IMapLayerInfo layer, IEnumerable<Feature> features)
         {
+            // D52：这里的分支原先接反了——带样式的入口走了不带样式的实现
             if (WithStyles)
             {
-                return ExportAsync(path, features);
+                return ExportWithStyleAsync(path, features, layer);
             }
             else
             {
-                return ExportWithStyleAsync(path, features, layer);
+                return ExportAsync(path, features);
             }
         }
 
@@ -101,7 +102,8 @@ namespace MapBoard.IO.Formats
         {
             JObject jGeo = new JObject();
             Geometry g = f.Geometry;
-            if (g.IsEmpty)
+            // 没有几何的要素（例如属性表里的空记录）不能导出，跳过即可；原实现对 null 直接取 IsEmpty 会 NRE（D05）
+            if (g == null || g.IsEmpty)
             {
                 return null;
             }

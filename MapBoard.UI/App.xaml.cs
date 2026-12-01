@@ -99,6 +99,8 @@ namespace MapBoard
 
 
             System.IO.Directory.SetCurrentDirectory(FzLib.Program.App.ProgramDirectoryPath);
+            // 手测副本的判定依据：这两行指向副本目录才说明便携模式生效（E3）
+            Log.Info($"程序目录：{FzLib.Program.App.ProgramDirectoryPath}，当前目录：{System.IO.Directory.GetCurrentDirectory()}");
 
             //设置日期时间格式
             Model.FeatureAttribute.DateFormat = Parameters.DateFormat;
@@ -185,6 +187,10 @@ namespace MapBoard
             ((log4net.Repository.Hierarchy.Logger)Log.Logger).AddAppender(fa);
 
             Log.Info("程序启动");
+
+            // Core 层不依赖 log4net，由这里注入日志出口（失败路径的日志由此进入主日志文件）
+            MapBoard.Logging.AppLogging.ErrorHandler = (message, exception) => Log?.Error(message, exception);
+            MapBoard.Logging.AppLogging.InfoHandler = message => Log?.Info(message);
         }
 
         /// <summary>

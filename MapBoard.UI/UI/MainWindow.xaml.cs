@@ -158,6 +158,8 @@ namespace MapBoard.UI
             {
                 LoadMbmpkg(LoadFile);
             }
+            // 性能基线锚点：measure-baseline.ps1 依赖这一行的固定前缀与 ISO 时间，改动需同步脚本与基线记录
+            App.Log.Info("性能锚点:主窗口就绪 " + DateTime.Now.ToString("O"));
         }
 
         /// <summary>
@@ -166,6 +168,18 @@ namespace MapBoard.UI
         /// <returns></returns>
         private async Task ShowLoadErrorsAsync()
         {
+            // 损坏的工程数据库在启动时已被隔离并重建为空库，这里只提示一次
+            if (MobileGeodatabase.LastQuarantinedFile != null)
+            {
+                await CommonDialog.ShowErrorDialogAsync(
+                    $"工程数据库已损坏，无法打开。原文件已保留为“{MobileGeodatabase.LastQuarantinedFile}”，本次将创建新的空工程。");
+            }
+            // 损坏的图层配置同理：已隔离，程序以空图层列表继续启动
+            if (arcMap.Layers.LayerConfigQuarantinePath != null)
+            {
+                await CommonDialog.ShowErrorDialogAsync(
+                    $"图层配置已损坏，已保留为“{Path.GetFileName(arcMap.Layers.LayerConfigQuarantinePath)}”，本次以空图层列表启动。");
+            }
             if (Config.LoadError != null)
             {
                 await CommonDialog.ShowErrorDialogAsync(Config.LoadError, "配置文件加载错误，将使用默认配置");

@@ -38,5 +38,9 @@
       <HintPath>..\libs\FzStandardLib.dll</HintPath>
     </Reference>
   </ItemGroup>
+  <ItemGroup>
+    <!-- 单元测试工程需要验证 internal 的解析/迁移逻辑 -->
+    <InternalsVisibleTo Include="MapBoard.Tests" />
+  </ItemGroup>
 
 </Project>

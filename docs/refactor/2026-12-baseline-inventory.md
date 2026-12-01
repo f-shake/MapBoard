@@ -4,18 +4,20 @@
 > 来源：2026-12-01 对 `origin/dev @ 6359ac6` 的只读审计（6 个子代理 + 人工复核），每条带文件与行号。
 > 状态列口径：`本轮修` / `本轮不修（理由）` / `随批处理（批次号）`。
 
-## A. 缺陷台账（50 条，其中 D43 与 D15 重复，唯一 49 条）
+## A. 缺陷台账（50 条，其中 D43 与 D15 重复，唯一 49 条；B0 新登记 D52）
+
+> **B0 进展（2026-12-01）**：D01~D06、D23、D24、D37 已关闭；自动化覆盖范围：D01（包校验侧）、D02/D03（文件级回滚与隔离）、D04、D23（解析与损坏兜底）、D37；D05/D06/D24/D52 与导入编排层为手测（见 B0 计划 §11、§12）。新发现并登记 D52，同批修复。
 
 ### P0 数据丢失 / 崩溃（8）
 
 | ID | 问题 | 位置 | 本轮处理 |
 |---|---|---|---|
-| D01 | 导入地图包先清空数据库再校验包内容，坏包直接抹掉当前全部图层 | `MapBoard.Core/IO/Package.cs:165,171-175` | 本轮修（B0） |
-| D02 | 打开 geodatabase 失败被空 catch 吞掉，`Current` 停在已关闭对象 | `MapBoard.Core/IO/MobileGeodatabase.cs:82-90` | 本轮修（B0） |
-| D03 | 替换地理数据库先关库置 null 再复制，失败无回滚 | `MapBoard.Core/IO/MobileGeodatabase.cs:93-101` | 本轮修（B0） |
-| D04 | 导出 OpenLayers 递归删除用户选中目录 | `MapBoard.Core/IO/Formats/OpenLayers.cs:141-145` | 本轮修（B0） |
-| D05 | GeoJSON 导出对空几何直接 `.IsEmpty` 抛 NRE | `MapBoard.Core/IO/Formats/GeoJson.cs:103-104` | 本轮修（B0） |
-| D06 | 简化用 `Parallel.ForEach` 并发写普通 `List` | `MapBoard.Core/Util/FeatureUtility.cs:383-391` | 本轮修（B0） |
+| D01 | 导入地图包先清空数据库再校验包内容，坏包直接抹掉当前全部图层 | `MapBoard.Core/IO/Package.cs:165,171-175` | 已修（B0） |
+| D02 | 打开 geodatabase 失败被空 catch 吞掉，`Current` 停在已关闭对象 | `MapBoard.Core/IO/MobileGeodatabase.cs:82-90` | 已修（B0） |
+| D03 | 替换地理数据库先关库置 null 再复制，失败无回滚 | `MapBoard.Core/IO/MobileGeodatabase.cs:93-101` | 已修（B0） |
+| D04 | 导出 OpenLayers 递归删除用户选中目录 | `MapBoard.Core/IO/Formats/OpenLayers.cs:141-145` | 已修（B0） |
+| D05 | GeoJSON 导出对空几何直接 `.IsEmpty` 抛 NRE | `MapBoard.Core/IO/Formats/GeoJson.cs:103-104` | 已修（B0） |
+| D06 | 简化用 `Parallel.ForEach` 并发写普通 `List` | `MapBoard.Core/Util/FeatureUtility.cs:383-391` | 已修（B0） |
 | D07 | 瓦片下载线程直接改 ArcGIS Graphic/Overlay | `MapBoard.UI/Mapping/TileDownloaderMapView.cs:200-203` | 随功能删除（B2，功能整删） |
 | D08 | `ConfigureAwait(false)` 后在后台线程操作 GeometryEditor | `MapBoard.UI/Mapping/SelectionHelper.cs:367` | 本轮修（B7 顺带） |
 
@@ -37,8 +39,8 @@
 | D20 | GeoJSON 跳过空几何要素但不统计 | `MapBoard.Core/IO/Formats/GeoJson.cs:76-80` | 本轮修（B6） |
 | D21 | 安卓 GeoShare `DispatcherTimer` 创建后从未 Start | `MapBoard.MAUI/Services/GeoShareService.cs:94-95` | 本轮修（B10） |
 | D22 | 安卓轨迹保存异常被空 catch 吞 | `MapBoard.MAUI/Services/TrackService.cs:219-231` | 本轮修（B10） |
-| D23 | `layers.json` 被 Newtonsoft 直接解析，无损坏兜底 | `MapBoard.Model/LayerCollection.cs:65` | 本轮修（B0） |
-| D24 | OpenLayers 失败被内层 catch 后仍提示“导出成功” | `MapBoard.UI/Util/IOUtility.cs:194-207,240` | 本轮修（B0） |
+| D23 | `layers.json` 被 Newtonsoft 直接解析，无损坏兜底 | `MapBoard.Model/LayerCollection.cs:65` | 已修（B0） |
+| D24 | OpenLayers 失败被内层 catch 后仍提示“导出成功” | `MapBoard.UI/Util/IOUtility.cs:194-207,240` | 已修（B0） |
 
 ### P2 性能 / 稳定性隐患（19 条，其中 D43 与 D15 为同一处，去重 18）
 
@@ -56,7 +58,7 @@
 | D34 | Load/Reload 重复订阅事件 | Core | 本轮修（B7） |
 | D35 | 四个地图视图 static Instances 只增不减 | UI | 本轮修（B7） |
 | D36 | 右键图层菜单全量查询要素 | UI | 本轮修（B9） |
-| D37 | OpenLayers 零宽范围算 Infinity | Core | 本轮修（B0） |
+| D37 | OpenLayers 零宽范围算 Infinity | Core | 已修（B0） |
 | D38 | 导入导出临时目录从不清理 | Core | 本轮修（B6） |
 | D39 | 属性表保存无 try/catch | UI | 本轮修（B8） |
 | D40 | `if (true \|\| rebuildFeature)` 强行跳过时间字段 | Core | 本轮修（B6） |
@@ -79,6 +81,7 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D48 | `IsSelected` 改值不发 PropertyChanged | `FeatureAttributeCollection.cs:37-48` | 本轮修（B6） |
 | D49 | 查询前强制显示图层不恢复 | `QueryFeaturesDialog.xaml.cs:169` | 本轮修（B8） |
 | D50 | GPX 图表每点一个 Geometry + 每点一次 Dispatcher.Invoke | `TimeBasedChartHelper.cs:809-826` | 随精简重写（B2） |
+| D52 | GeoJSON 两档导出的样式开关接反：带样式入口反而走了无样式实现、无样式入口写入了 `style` | `MapBoard.Core/IO/Formats/GeoJson.cs`（`ExportFeatureTableAsync`） | 已修（B0） |
 
 ## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的 4 个 = 38，其中 35 个迁移【B6 8 + B8 20 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
 

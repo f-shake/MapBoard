@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime;
+using Esri.ArcGISRuntime;
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Mapping;
 using FzLib;
@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 using MLayerCollection = MapBoard.Model.LayerCollection;
 using ELayerCollection = Esri.ArcGISRuntime.Mapping.LayerCollection;
 using MapBoard.IO;
+using MapBoard.Logging;
 using Mapster;
 
 namespace MapBoard.Mapping.Model
@@ -82,11 +83,22 @@ namespace MapBoard.Mapping.Model
             {
                 return new MapLayerCollection(esriLayers);
             }
-            MapLayerCollection instance = null;
 
             //读取到临时对象
-            var tempLayers = FromFile(path);
-            instance = new MapLayerCollection(esriLayers);
+            MLayerCollection tempLayers;
+            try
+            {
+                tempLayers = FromFile(path);
+            }
+            catch (InvalidDataException ex)
+            {
+                return new MapLayerCollection(esriLayers)
+                {
+                    LayerConfigQuarantinePath = QuarantineCorruptLayerConfig(path, ex),
+                };
+            }
+
+            var instance = new MapLayerCollection(esriLayers);
             //将临时变量映射到新的对象中
             tempLayers.Adapt(instance);
 
@@ -166,6 +178,11 @@ namespace MapBoard.Mapping.Model
         public ItemsOperationErrorCollection LoadErrors { get; } = new ItemsOperationErrorCollection();
 
         /// <summary>
+        /// 启动时因损坏被隔离的 layers.json 路径；null 表示没有发生。UI 用它提示一次。
+        /// </summary>
+        public string LayerConfigQuarantinePath { get; private set; }
+
+        /// <summary>
         /// 插入一个图层到最后
         /// </summary>
         /// <param name="index"></param>
@@ -186,6 +203,26 @@ namespace MapBoard.Mapping.Model
         /// 是否正在批量加载
         /// </summary>
         public bool IsBatchLoading { get; private set; }
+
+        /// <summary>
+        /// 隔离损坏的 layers.json，返回隔离后的路径。
+        /// 隔离失败（例如目录只读）时抛 <see cref="InvalidDataException"/>：此时不能再假装“已处理”，
+        /// 否则损坏文件会原样留在原地，下次启动继续失败且用户看不到任何提示。
+        /// </summary>
+        private static string QuarantineCorruptLayerConfig(string path, Exception cause)
+        {
+            AppLogging.LogError("图层配置文件无法解析，将隔离该文件并以空图层列表启动", cause);
+            try
+            {
+                return ProjectFileSafety.Quarantine(path);
+            }
+            catch (Exception quarantineException)
+            {
+                AppLogging.LogError("隔离损坏的图层配置文件失败", quarantineException);
+                throw new InvalidDataException(
+                    $"图层配置已损坏，且无法保留原文件（{quarantineException.Message}）。请检查数据目录权限后重试。", cause);
+            }
+        }
 
         /// <summary>
         /// 加载所有图层
@@ -209,7 +246,18 @@ namespace MapBoard.Mapping.Model
                     return;
                 }
                 //获取临时图层对象，并映射到当前对象。使用临时对象是因为无法将对象反序列化后直接应用到当前对象，对象类型可能不一致，属性可能被覆盖。
-                var tempLayers = FromFile(path);
+                MLayerCollection tempLayers;
+                try
+                {
+                    tempLayers = FromFile(path);
+                }
+                catch (InvalidDataException ex)
+                {
+                    // 桌面端真正的启动路径走这里（MainMapView.LoadAsync → LoadAsync），
+                    // 必须和 GetInstanceAsync 同口径：隔离损坏文件后以空图层列表继续启动
+                    LayerConfigQuarantinePath = QuarantineCorruptLayerConfig(path, ex);
+                    return;
+                }
                 tempLayers.Adapt(this);
                 //将临时对象中所有图层加入当前对象
                 foreach (var layer in tempLayers)

@@ -1,0 +1,65 @@
+{
+  "generatedAt": "2026-12-01T11:07:43.1655420+08:00",
+  "note": "B0 建立的性能基线：三项各 3 次取中位数；后续批次复测不劣于本值（±10% 抖动）。由 scripts\\measure-baseline.ps1 生成。",
+  "anchor": "性能锚点:主窗口就绪",
+  "runsPerScenario": 3,
+  "realDataTouched": false,
+  "scenarios": {
+    "coldStart": {
+      "runs": [
+        {
+          "run": 1,
+          "ok": true,
+          "startMs": 1633,
+          "shutdownMs": 779,
+          "detail": ""
+        },
+        {
+          "run": 2,
+          "ok": true,
+          "startMs": 1578,
+          "shutdownMs": 780,
+          "detail": ""
+        },
+        {
+          "run": 3,
+          "ok": true,
+          "startMs": 1559,
+          "shutdownMs": 770,
+          "detail": ""
+        }
+      ],
+      "medianStartMs": 1578.0,
+      "medianShutdownMs": 779.0,
+      "failedRuns": 0
+    },
+    "loadProject": {
+      "runs": [
+        {
+          "run": 1,
+          "ok": true,
+          "startMs": 1867,
+          "shutdownMs": 1034,
+          "detail": ""
+        },
+        {
+          "run": 2,
+          "ok": true,
+          "startMs": 1695,
+          "shutdownMs": 1026,
+          "detail": ""
+        },
+        {
+          "run": 3,
+          "ok": true,
+          "startMs": 1702,
+          "shutdownMs": 1023,
+          "detail": ""
+        }
+      ],
+      "medianStartMs": 1702.0,
+      "medianShutdownMs": 1026.0,
+      "failedRuns": 0
+    }
+  }
+}

@@ -1,5 +1,6 @@
-﻿using MapBoard.Model;
+using MapBoard.Model;
 using MapBoard.Mapping;
+using MapBoard.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -157,58 +158,113 @@ namespace MapBoard.IO
         }
 
         /// <summary>
-        /// 导入地图包
+        /// 导入地图包。
+        /// 先做零副作用的完整校验，校验不过就直接抛，现有工程一个字节都不动（D01）；
+        /// 校验通过后进入提交阶段：旧库改名当回滚点，任何一步失败都恢复到导入前状态。
         /// </summary>
-        /// <param name="path"></param>
+        /// <param name="path">地图包路径</param>
+        /// <param name="layers">当前图层集合</param>
         public static async Task ImportMapAsync(string path, MapLayerCollection layers)
         {
-            layers.Clear();
-            var tempDir = PathUtility.GetTempDir().FullName;
-            await Task.Run(() => ZipFile.ExtractToDirectory(path, tempDir));
-            var configPath = Path.Combine(tempDir, MapLayerCollection.LayersFileName);
-            var mgdbPath = Path.Combine(tempDir, MobileGeodatabase.MgdbFileName);
+            using PackageInspection inspection = await PackageInspection.InspectMapPackageAsync(path);
 
-            await MobileGeodatabase.ClearAsync();
-            if (!File.Exists(configPath))
+            // 导入前的图层配置快照：回滚后要靠它重建内存中的图层
+            string layersFilePath = Path.Combine(FolderPaths.DataPath, MapLayerCollection.LayersFileName);
+            string previousLayersSnapshot = Path.Combine(inspection.TempDirectory, "layers.previous.json");
+            if (File.Exists(layersFilePath))
             {
-                throw new FileNotFoundException("找不到图层配置文件");
+                File.Copy(layersFilePath, previousLayersSnapshot, true);
             }
-            var newLayers = LayerCollection.FromFile(configPath);
-            foreach (var layer in newLayers)
+
+            // 提交阶段：BeginReplaceAsync 内部自愈，失败时已经恢复原数据库，内存图层也还没动
+            string rollbackPath;
+            try
             {
-                if (layers.Any(p => p.Name == layer.Name))
-                {
-                    throw new ArgumentException("存在重复的图层名：" + layer.Name);
-                }
+                rollbackPath = await MobileGeodatabase.BeginReplaceAsync(inspection.MgdbPath);
             }
-            if (File.Exists(mgdbPath))
+            catch (ProjectFileException)
             {
-                await MobileGeodatabase.ReplaceFromMGDBAsync(mgdbPath);
-                foreach (var layer in newLayers)
-                {
-                    await layers.AddAndLoadAsync(layer);
-                }
+                throw;
             }
-            else
+
+            try
             {
-                foreach (var layer in newLayers)
+                layers.Clear();
+                if (inspection.IsMobileGeodatabasePackage)
                 {
-                    if (File.Exists(Path.Combine(tempDir, $"{layer.Name}.shp")))
+                    foreach (var layer in inspection.Layers)
                     {
-                        var shp = Path.Combine(tempDir, $"{layer.Name}.shp");
-                        ShapefileFeatureTable shpTable = new ShapefileFeatureTable(shp);
-                        await shpTable.LoadAsync();
-                        await PackageMigration.ImportOldVersionFeatureTableAsync(layer.SourceName, shpTable, layer.Fields);
-                        shpTable.Close();
+                        await layers.AddAndLoadAsync(layer);
                     }
-                    else
-                    {
-                        throw new Exception($"找不到图层{layer.Name}的可导入源（包括gdb和shp）");
-                    }
-                    await layers.AddAndLoadAsync(layer);
                 }
+                else
+                {
+                    foreach (var layer in inspection.Layers)
+                    {
+                        string shpPath = inspection.ShapefilePaths[layer.Name];
+                        ShapefileFeatureTable shpTable = new ShapefileFeatureTable(shpPath);
+                        try
+                        {
+                            await shpTable.LoadAsync();
+                            await PackageMigration.ImportOldVersionFeatureTableAsync(layer.SourceName, shpTable, layer.Fields);
+                        }
+                        finally
+                        {
+                            shpTable.Close();
+                        }
+                        await layers.AddAndLoadAsync(layer);
+                    }
+                }
+
+                layers.Save();
+                MobileGeodatabase.CommitReplace(rollbackPath);
             }
-            layers.Save();
+            catch (Exception ex)
+            {
+                bool rolledBack = await TryRollbackAsync(ex, layers, rollbackPath, previousLayersSnapshot, layersFilePath);
+                string rollbackFileName = rollbackPath == null ? null : Path.GetFileName(rollbackPath);
+                string message = rolledBack
+                    ? $"导入失败，已回滚到导入前的工程。原因：{ex.Message}"
+                    : rollbackFileName == null
+                        ? $"导入失败，且回滚未成功。请勿继续操作并联系开发者。原因：{ex.Message}"
+                        : $"导入失败，且回滚未成功。原库已保留为“{rollbackFileName}”，请勿继续操作并联系开发者。原因：{ex.Message}";
+                AppLogging.LogError(message, ex);
+                throw new ProjectFileException(message, rolledBack, ex);
+            }
+        }
+
+        /// <summary>
+        /// 回滚到导入前状态：恢复库文件、恢复 layers.json、重建内存图层。
+        /// </summary>
+        /// <returns>是否回滚成功</returns>
+        private static async Task<bool> TryRollbackAsync(Exception originalException, MapLayerCollection layers, string rollbackPath, string previousLayersSnapshot, string layersFilePath)
+        {
+            try
+            {
+                await MobileGeodatabase.RollbackReplaceAsync(rollbackPath);
+
+                layers.Clear();
+                if (File.Exists(previousLayersSnapshot))
+                {
+                    File.Copy(previousLayersSnapshot, layersFilePath, true);
+                    LayerCollection previousLayers = LayerCollection.FromFile(layersFilePath);
+                    foreach (var layer in previousLayers)
+                    {
+                        await layers.AddAndLoadAsync(layer);
+                    }
+                }
+                else if (File.Exists(layersFilePath))
+                {
+                    File.Delete(layersFilePath);
+                }
+                return true;
+            }
+            catch (Exception rollbackException)
+            {
+                AppLogging.LogError("导入失败后回滚也失败", rollbackException);
+                AppLogging.LogError("导入失败的原始异常", originalException);
+                return false;
+            }
         }
 
         private static async Task<GeodatabaseFeatureTable> CopyTableToMgdbRebuildAsync(GeodatabaseFeatureTable table, Geodatabase mgdb, string newName = null)

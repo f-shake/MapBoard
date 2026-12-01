@@ -86,14 +86,33 @@ map.on('click', function(e) {
             List<Envelope> extents = new List<Envelope>();
             foreach (var layer in layers)
             {
-                extents.Add(await layer.QueryExtentAsync(new Esri.ArcGISRuntime.Data.QueryParameters()));
+                var extent = await layer.QueryExtentAsync(new Esri.ArcGISRuntime.Data.QueryParameters());
+                // 空图层/没有要素的图层拿不到范围，跳过；否则后面组合范围会得到空值（D37）
+                if (extent == null || extent.IsEmpty)
+                {
+                    continue;
+                }
+                extents.Add(extent);
             }
-            var extent = extents.CombineExtents().ToWgs84();
-            double lon = 0.5 * (extent.XMax + extent.XMin);
-            double lat = 0.5 * (extent.YMax + extent.YMin);
-            var webM = extent.ToWebMercator();
 
-            int zoom = Convert.ToInt32(Math.Round(Math.Log(1e8 / webM.Width, 2)));
+            double lon;
+            double lat;
+            int zoom;
+            if (extents.Count == 0)
+            {
+                lon = OpenLayersViewport.DefaultLon;
+                lat = OpenLayersViewport.DefaultLat;
+                zoom = OpenLayersViewport.DefaultZoom;
+            }
+            else
+            {
+                var extent = extents.CombineExtents().ToWgs84();
+                lon = 0.5 * (extent.XMax + extent.XMin);
+                lat = 0.5 * (extent.YMax + extent.YMin);
+                var webM = extent.ToWebMercator();
+                zoom = OpenLayersViewport.ZoomFromWidth(webM.Width);
+            }
+
             mainJS = mainJS
                 .Replace("{{lon}}", lon.ToString())
                 .Replace("{{lat}}", lat.ToString())
@@ -133,20 +152,16 @@ map.on('click', function(e) {
         }
 
         /// <summary>
-        /// 准备文件
+        /// 准备文件。用户选中的目录可能是非空的（甚至装着别的东西），因此只创建、不删除（D04）。
         /// </summary>
         /// <returns></returns>
         private async Task PrepareFilesAsync(string dir)
         {
-            if (Directory.Exists(dir))
-            {
-                Directory.Delete(dir, true);
-            }
-            Directory.CreateDirectory(dir);
+            DirectoryPreparation.EnsureExportDirectory(dir);
 
             foreach (var r in WebResourcesPath)
             {
-                File.Copy(r, Path.Combine(dir, Path.GetFileName(r)));
+                File.Copy(r, Path.Combine(dir, Path.GetFileName(r)), true);
             }
             //KML显示的“点”其实是标签，自带的图表是很丑的大头针，因此需要进行替换。并且大头针有偏移，所以这里稍微修改了一下偏移。
             string oljs = (await File.ReadAllTextAsync(Path.Combine(dir, "ol.js")))

@@ -58,4 +58,9 @@
     <Folder Include="Resources\" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 单元测试工程需要访问 internal 的文件安全/校验/视口换算等内部类型 -->
+    <InternalsVisibleTo Include="MapBoard.Tests" />
+  </ItemGroup>
+
 </Project>

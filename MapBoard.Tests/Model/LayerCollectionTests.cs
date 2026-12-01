@@ -1,0 +1,134 @@
+using MapBoard.Model;
+using MapBoard.Tests.TestInfrastructure;
+using System.IO;
+using System.Linq;
+using Xunit;
+
+namespace MapBoard.Tests.Model
+{
+    /// <summary>
+    /// D23：layers.json 的解析必须把“文件坏了”和“配置合法但没有图层”区分开，
+    /// 坏文件抛可读的 <see cref="InvalidDataException"/>，由启动流程隔离后继续可用。
+    /// </summary>
+    public class LayerCollectionTests
+    {
+        [Fact]
+        public void 合法配置_图层数与顺序正确()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json", LayersJsonFixtures.TwoLayers);
+
+            LayerCollection layers = LayerCollection.FromFile(path);
+
+            Assert.Equal(2, layers.Count);
+            Assert.Equal(["图层A", "图层B"], layers.Select(p => p.Name));
+            Assert.Equal(["T1", "T2"], layers.Select(p => p.SourceName));
+        }
+
+        [Fact]
+        public void 空图层数组_合法且没有图层()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json", LayersJsonFixtures.EmptyLayers);
+
+            LayerCollection layers = LayerCollection.FromFile(path);
+
+            Assert.Equal(0, layers.Count);
+        }
+
+        [Fact]
+        public void 没有Layers字段_合法且没有图层()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json", LayersJsonFixtures.NoLayersField);
+
+            LayerCollection layers = LayerCollection.FromFile(path);
+
+            Assert.Equal(0, layers.Count);
+        }
+
+        [Fact]
+        public void 空文件_抛InvalidDataException且带路径()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json", "");
+            AssertInvalidData(path);
+        }
+
+        [Fact]
+        public void 截断的JSON_抛InvalidDataException()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json", LayersJsonFixtures.Truncated);
+            AssertInvalidData(path);
+        }
+
+        [Fact]
+        public void 完全不是JSON_抛InvalidDataException()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json", LayersJsonFixtures.NotJson);
+            AssertInvalidData(path);
+        }
+
+        [Fact]
+        public void Layers是对象而不是数组_抛InvalidDataException()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json", LayersJsonFixtures.LayersIsObject);
+            AssertInvalidData(path);
+        }
+
+        [Fact]
+        public void 文件不存在_抛InvalidDataException()
+        {
+            using var directory = new TestDirectory();
+            AssertInvalidData(directory.GetPath("不存在的目录/layers.json"));
+        }
+
+        [Fact]
+        public void SelectedIndex是对象_抛InvalidDataException()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json", """{"SelectedIndex":{"a":1},"Layers":[]}""");
+            AssertInvalidData(path);
+        }
+
+        [Fact]
+        public void SelectedIndex是数组_抛InvalidDataException()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json", """{"SelectedIndex":[1,2],"Layers":[]}""");
+            AssertInvalidData(path);
+        }
+
+        [Fact]
+        public void SelectedIndex是字符串_抛InvalidDataException()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json", """{"SelectedIndex":"1","Layers":[]}""");
+            AssertInvalidData(path);
+        }
+
+        [Fact]
+        public void MapViewExtentJson类型不对_按缺失处理且不影响图层加载()
+        {
+            using var directory = new TestDirectory();
+            string path = directory.CreateFile("layers.json",
+                """{"MapViewExtentJson":{"x":1},"Layers":[{"Name":"图层A","SourceName":"T1"}]}""");
+
+            LayerCollection layers = LayerCollection.FromFile(path);
+
+            // 视图范围只是可重新生成的状态，类型不对时不能据此判定整个工程损坏
+            Assert.Null(layers.MapViewExtentJson);
+            Assert.Single(layers);
+            Assert.Equal("图层A", layers[0].Name);
+        }
+
+        private static void AssertInvalidData(string path)
+        {
+            var exception = Assert.Throws<InvalidDataException>(() => LayerCollection.FromFile(path));
+            Assert.Contains(path, exception.Message);
+        }
+    }
+}

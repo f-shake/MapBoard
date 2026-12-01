@@ -191,19 +191,14 @@ namespace MapBoard.Util
                 switch (type)
                 {
                     case ExportMapType.OpenLayers:
-                        try
                         {
                             var visibleOnly = layers.Any(p => p.LayerVisible) && await CommonDialog.ShowYesNoDialogAsync("是否仅导出可见图层？");
                             var processLayers = layers.OfType<IMapLayerInfo>().Where(p => visibleOnly ? p.LayerVisible : true);
                             var baseLayers = Config.Instance.BaseLayers
                             .Where(p => p.Enable && p.Visible && p.Type == BaseLayerType.WebTiledLayer)
                             .Select(p => p.Path);
+                            // 不在这里吞异常：否则失败后还会继续走到下面的“导出成功”提示（D24）
                             await Exporter.ExportOpenlayersAsync(path, processLayers, baseLayers, Directory.GetFiles("res/openlayers"));
-                        }
-                        catch (Exception ex)
-                        {
-                            App.Log.Error("导出失败", ex);
-                            await CommonDialog.ShowErrorDialogAsync(ex, "导出失败");
                         }
                         break;
 
