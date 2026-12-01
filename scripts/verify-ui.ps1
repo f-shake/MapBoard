@@ -159,6 +159,11 @@ if ($SkipBuild) {
 if ($Filter) {
     $testArguments += @('--filter', $Filter)
 }
+else {
+    # 冒烟五步（SmokeWorkflowTests）会真的画要素并保存，耗时且改副本数据，
+    # 归 scripts/verify-smoke.ps1 单独跑；这里只跑窗口层回归。
+    $testArguments += @('--filter', 'FullyQualifiedName!~SmokeWorkflowTests')
+}
 
 & dotnet @testArguments
 $testExit = $LASTEXITCODE

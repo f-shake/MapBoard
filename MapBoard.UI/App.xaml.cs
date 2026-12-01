@@ -64,6 +64,8 @@ namespace MapBoard
 
         private void Application_Exit(object sender, ExitEventArgs e)
         {
+            // 绑定诊断的汇总行要在退出前写完：collect-bindings.ps1 只认这一行取数
+            MapBoard.UI.Diagnostics.BindingDiagnostics.Detach();
             Log.Info("程序正常关闭");
         }
 
@@ -101,6 +103,9 @@ namespace MapBoard
             System.IO.Directory.SetCurrentDirectory(FzLib.Program.App.ProgramDirectoryPath);
             // 手测副本的判定依据：这两行指向副本目录才说明便携模式生效（E3）
             Log.Info($"程序目录：{FzLib.Program.App.ProgramDirectoryPath}，当前目录：{System.IO.Directory.GetCurrentDirectory()}");
+
+            // 绑定错误诊断：仅在 MAPBOARD_BINDING_DIAG=1 时生效，供 collect-bindings.ps1 取基数
+            MapBoard.UI.Diagnostics.BindingDiagnostics.Attach(FolderPaths.LogsPath);
 
             //设置日期时间格式
             Model.FeatureAttribute.DateFormat = Parameters.DateFormat;

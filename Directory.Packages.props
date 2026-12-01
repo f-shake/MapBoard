@@ -16,20 +16,26 @@
     <PackageVersion Include="Microsoft.AspNetCore.Authorization" Version="10.0.7" />
     <PackageVersion Include="Microsoft.CSharp" Version="4.7.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.7" />
+    <!-- 传递固定：EF Core 自带的 SQLitePCLRaw 2.1.11 有一个高危漏洞（GHSA-2m69-gcr7-jv3q），
+         用中央包管理的传递固定升到 2.1.14，不改各 csproj。 -->
+    <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.7" />
+    <!-- ImageSharp 3.2 起要求许可证密钥（无密钥时 Release 构建直接 error），本项目没有密钥，
+         暂时停在最后一个不要求密钥的 3.1.12；它仍带 6 条已知漏洞，处置方案待裁决（B1 偏差记录 / 闸门2）。 -->
     <PackageVersion Include="SixLabors.ImageSharp" Version="3.1.12" />
     <PackageVersion Include="System.Drawing.Common" Version="10.0.7" />
     <PackageVersion Include="AutoMapper" Version="16.1.1" />
     <PackageVersion Include="CsvHelper" Version="33.1.0" />
-    <PackageVersion Include="Esri.ArcGISRuntime" Version="200.8.0" />
-    <PackageVersion Include="Esri.ArcGISRuntime.Maui" Version="200.8.0" />
-    <PackageVersion Include="Esri.ArcGISRuntime.Toolkit.Maui" Version="200.8.0" />
-    <PackageVersion Include="Esri.ArcGISRuntime.WPF" Version="200.8.0" />
+    <PackageVersion Include="Esri.ArcGISRuntime" Version="200.8.3" />
+    <PackageVersion Include="Esri.ArcGISRuntime.Maui" Version="200.8.3" />
+    <PackageVersion Include="Esri.ArcGISRuntime.Toolkit.Maui" Version="200.8.3" />
+    <PackageVersion Include="Esri.ArcGISRuntime.WPF" Version="200.8.3" />
     <PackageVersion Include="Fody" Version="6.9.3">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageVersion>
-    <PackageVersion Include="Magick.NET-Q8-AnyCPU" Version="14.13.0" />
+    <PackageVersion Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
     <PackageVersion Include="MetadataExtractor" Version="2.9.3" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="PropertyChanged.Fody" Version="4.1.0" />

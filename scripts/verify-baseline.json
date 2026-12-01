@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T14:01:53.5445849+08:00",
+  "generatedAt": "2026-12-01T15:53:10.6403032+08:00",
   "sdkVersion": "10.0.400",
   "configuration": "Debug",
   "note": "各工程允许的警告数上限（相等即通过，超过即失败）。有意增减时用 -UpdateBaseline 重写。",
@@ -12,8 +12,9 @@
     "MapBoard.GeoShare.Core": 0,
     "MapBoard.GeoShare.Test": 0,
     "MapBoard.GeoShare.WebAPI": 0,
+    "MapBoard.MAUI": 170,
     "MapBoard.Model": 0,
-    "MapBoard.Tests": 4,
+    "MapBoard.Tests": 0,
     "MapBoard.UI": 10,
     "MapBoard.UiTests": 0
   }

@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using FzLib.Collection;
 using ImageMagick;
@@ -306,7 +306,7 @@ namespace MapBoard.Mapping
             {
                 return imageBytes;
             }
-            if (false || OperatingSystem.IsWindows())
+            if (OperatingSystem.IsWindows())
             {
                 using var image = new MagickImage(imageBytes);
                 if (image.Format is MagickFormat.Jpg or MagickFormat.Png or MagickFormat.Png

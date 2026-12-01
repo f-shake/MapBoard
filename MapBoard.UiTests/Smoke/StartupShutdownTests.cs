@@ -11,7 +11,7 @@ namespace MapBoard.UiTests;
 public sealed class StartupShutdownTests
 {
     [Fact]
-    public void 启动_应显示主窗口且标题为地图画板()
+    public void Startup_ShouldShowMainWindowWithTitle()
     {
         using AppSession session = AppSession.Start();
 
@@ -21,7 +21,7 @@ public sealed class StartupShutdownTests
     }
 
     [Fact]
-    public void 启动_不应出现未捕获异常或初始化失败提示()
+    public void Startup_ShouldNotShowFatalDialog()
     {
         using AppSession session = AppSession.Start();
 
@@ -47,7 +47,7 @@ public sealed class StartupShutdownTests
     }
 
     [Fact]
-    public void 启动_日志应记录便携副本路径与性能锚点()
+    public void Startup_ShouldLogPortablePathAndPerfAnchor()
     {
         using AppSession session = AppSession.Start();
 
@@ -62,7 +62,7 @@ public sealed class StartupShutdownTests
     }
 
     [Fact]
-    public void 启动_就绪时间应小于二十秒()
+    public void Startup_ShouldBeReadyWithin20Seconds()
     {
         using AppSession session = AppSession.Start();
 
@@ -72,7 +72,7 @@ public sealed class StartupShutdownTests
     }
 
     [Fact]
-    public void 关闭_进程应在十秒内正常退出()
+    public void Close_ShouldExitWithin10Seconds()
     {
         AppSession session = AppSession.Start();
 

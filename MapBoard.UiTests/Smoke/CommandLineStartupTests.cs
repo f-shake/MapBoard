@@ -13,7 +13,7 @@ namespace MapBoard.UiTests;
 public sealed class CommandLineStartupTests
 {
     [Fact]
-    public void 命令行传入不存在的工程包_应提示找不到文件且程序可继续使用()
+    public void MissingPackageArgument_ShouldWarnAndKeepAppUsable()
     {
         TestData.ResetFromSeed();
 

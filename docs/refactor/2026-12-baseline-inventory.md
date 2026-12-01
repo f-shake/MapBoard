@@ -4,7 +4,7 @@
 > 来源：2026-12-01 对 `origin/dev @ 6359ac6` 的只读审计（6 个子代理 + 人工复核），每条带文件与行号。
 > 状态列口径：`本轮修` / `本轮不修（理由）` / `随批处理（批次号）`。
 
-## A. 缺陷台账（50 条，其中 D43 与 D15 重复，唯一 49 条；B0 新登记 D52；UI 自动化批次新登记 D53）
+## A. 缺陷台账（50 条，其中 D43 与 D15 重复，唯一 49 条；B0 新登记 D52；UI 自动化批次新登记 D53；B1 新登记 D54）
 
 > **B0 进展（2026-12-01）**：D01~D06、D23、D24、D37 已关闭；自动化覆盖范围：D01（包校验侧）、D02/D03（文件级回滚与隔离）、D04、D23（解析与损坏兜底）、D37；D05/D06/D24/D52 与导入编排层为手测（见 B0 计划 §11、§12）。新发现并登记 D52，同批修复。
 
@@ -85,6 +85,9 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D50 | GPX 图表每点一个 Geometry + 每点一次 Dispatcher.Invoke | `TimeBasedChartHelper.cs:809-826` | 随精简重写（B2） |
 | D52 | GeoJSON 两档导出的样式开关接反：带样式入口反而走了无样式实现、无样式入口写入了 `style` | `MapBoard.Core/IO/Formats/GeoJson.cs`（`ExportFeatureTableAsync`） | 已修（B0） |
 | D53 | 启动期提示框全部弹不出来：`ShowLoadErrorsAsync` 在窗口渲染完成前调用 `CommonDialog.ShowErrorDialogAsync`，ContentDialog 拿不到窗口宿主而永久挂起；`CommonDialog.ShowAsync` 的静态 `CurrentDialog` 串行队列还会把后续提示（底图/图层加载错误）一起堵死，用户看不到任何数据隔离或加载失败提示。同类问题还存在于构造函数里的扩展加载失败提示、以及 `.mbmpkg` 文件关联启动时的“是否加载地图包”询问与“找不到文件”报错 | `MapBoard.UI/UI/MainWindow.xaml.cs`（`InitializeAsync` 调用点、构造函数、`LoadFile` 分支）、`libs/ModernWpf.FzExtension.dll`（`CommonDialog.ShowAsync`） | 已修（UI 自动化批次：三处全部改到 `ContentRendered` 之后显示，并补异常记录；文件关联启动路径新增命令行用例覆盖） |
+| D54 | 中国坐标系转换不判境外：`WGS84ToGCJ02` / `WGS84ToBD09` 没有调用 `OutOfChina`，境外坐标同样被加偏移（量级数百米）；`ChineseCoordinateTransformation.OutOfChina` 已存在但全仓无人调用 | `MapBoard.Core/Util/ChineseCoordinateTransformation.cs:34-56` | 本轮修（B6，与 GPX/坐标类缺陷同批）；B1 先加特征测试锁定当前行为 |
+| D55 | GPX 解析丢字段：① `LoadFromString` 用 `gpxNode["trk"]` 只取第一条 `trk`（写出侧是完整的），导入多轨 GPX 会丢轨迹；② trk 的子元素（`name`/`desc`）不解析，只读属性（`LoadTrack` 只遍历 `trackNode.Attributes`）；③ 文档级 `Description` 既不写出也不解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:170-221`（解析）、`:264-274`（trk 解析）、`:299-359`（写出） | 本轮修（B2，GPX 工具箱精简时）；B1 用特征测试 `MultipleTracks_OnlyFirstTrackIsLoaded_D55` 锁定当前行为 |
+| D56 | 启动期 6 条绑定错误：`ColorPicker.xaml` 的 `Background="{Binding Path=CurrentColor, Mode=TwoWay}"` 在 `SolidColorBrush`（源）与 `Brush`（目标）之间做 TwoWay 转换，没有默认转换器，运行期报 “Cannot create default converter to perform 'two-way' conversions” ×6（由 B1 的绑定诊断机制测得，见 `docs/refactor/baseline-bindings.json`）。功能上颜色仍显示，但 TwoWay 回写无效且刷错误日志 | `MapBoard.UI/UI/Component/ColorPicker.xaml:296` | 本轮修（B2 删改自绘控件时一并处理；优先把 `Mode=TwoWay` 去掉或补转换器） |
 
 ## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的 4 个 = 38，其中 35 个迁移【B6 8 + B8 20 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
 

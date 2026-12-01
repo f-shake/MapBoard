@@ -13,7 +13,7 @@ namespace MapBoard.UiTests;
 public sealed class DataQuarantineTests
 {
     [Fact]
-    public void 损坏图层配置_应提示并隔离原文件_二次启动不再提示()
+    public void CorruptLayerConfig_ShouldWarnQuarantineAndStayQuietOnSecondStart()
     {
         TestData.ResetFromSeed();
         File.WriteAllText(TestData.LayersJsonPath, "{");
@@ -44,7 +44,7 @@ public sealed class DataQuarantineTests
     }
 
     [Fact]
-    public void 损坏工程数据库_应隔离并重建空库_二次启动不再提示()
+    public void CorruptGeodatabase_ShouldQuarantineAndRebuild()
     {
         TestData.ResetFromSeed();
         byte[] garbage = Enumerable.Range(1, 64).Select(i => (byte)(i % 256)).ToArray();

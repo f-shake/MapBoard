@@ -13,7 +13,7 @@ namespace MapBoard.Tests.IO
     public class DirectoryPreparationTests
     {
         [Fact]
-        public void 目录不存在时_自动创建()
+        public void EnsureExportDirectory_CreatesMissingDirectory()
         {
             using var directory = new TestDirectory();
             string target = directory.GetPath("不存在的子目录/导出");
@@ -24,7 +24,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 目录已存在且非空_内容保持原样()
+        public void EnsureExportDirectory_KeepsExistingContent()
         {
             using var directory = new TestDirectory();
             string target = directory.CreateDirectory("已有目录");
@@ -39,7 +39,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 路径被同名文件占用时_抛异常且不删文件()
+        public void EnsureExportDirectory_WhenPathIsFile_ThrowsAndKeepsFile()
         {
             using var directory = new TestDirectory();
             string target = directory.CreateFile("其实是文件", "文件内容");
@@ -52,7 +52,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 空路径_抛参数异常()
+        public void EnsureExportDirectory_EmptyPath_ThrowsArgumentException()
         {
             _ = Assert.Throws<ArgumentException>(() => DirectoryPreparation.EnsureExportDirectory(" "));
         }
@@ -70,13 +70,13 @@ namespace MapBoard.Tests.IO
         [InlineData(double.NaN)]
         [InlineData(double.PositiveInfinity)]
         [InlineData(double.NegativeInfinity)]
-        public void 非法宽度_返回默认级别(double width)
+        public void ZoomFromWidth_InvalidWidth_ReturnsDefault(double width)
         {
             Assert.Equal(OpenLayersViewport.DefaultZoom, OpenLayersViewport.ZoomFromWidth(width));
         }
 
         [Fact]
-        public void 正常宽度_按对数换算()
+        public void ZoomFromWidth_NormalWidth_UsesLogScale()
         {
             // 1e8 宽 → log2(1) = 0 → 夹到最小级别 1
             Assert.Equal(OpenLayersViewport.MinZoom, OpenLayersViewport.ZoomFromWidth(1e8));
@@ -85,13 +85,13 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 极宽范围_夹到最小级别()
+        public void ZoomFromWidth_VeryWide_ClampsToMinZoom()
         {
             Assert.Equal(OpenLayersViewport.MinZoom, OpenLayersViewport.ZoomFromWidth(1e12));
         }
 
         [Fact]
-        public void 极窄范围_夹到最大级别()
+        public void ZoomFromWidth_VeryNarrow_ClampsToMaxZoom()
         {
             Assert.Equal(OpenLayersViewport.MaxZoom, OpenLayersViewport.ZoomFromWidth(1e-9));
         }
@@ -101,7 +101,7 @@ namespace MapBoard.Tests.IO
         [InlineData(1e5)]
         [InlineData(1e8)]
         [InlineData(1e-5)]
-        public void 任意合法宽度_结果都在合法区间(double width)
+        public void ZoomFromWidth_AnyValidWidth_StaysInRange(double width)
         {
             int zoom = OpenLayersViewport.ZoomFromWidth(width);
             Assert.InRange(zoom, OpenLayersViewport.MinZoom, OpenLayersViewport.MaxZoom);

@@ -14,7 +14,7 @@ namespace MapBoard.Tests.IO
     public class PackageInspectionTests
     {
         [Fact]
-        public async Task 合法的数据库包_返回图层与数据库路径()
+        public async Task ValidGeodatabasePackage_ReturnsLayersAndMgdbPath()
         {
             using var directory = new TestDirectory();
             string packagePath = PackageFixtures.CreateValidMgdbPackage(directory.Path);
@@ -29,7 +29,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task 合法的旧版Shapefile包_返回每个图层的shp路径()
+        public async Task ValidLegacyShapefilePackage_ReturnsShpPathPerLayer()
         {
             using var directory = new TestDirectory();
             string packagePath = PackageFixtures.CreateValidShapefilePackage(directory.Path);
@@ -44,7 +44,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task 校验失败时_不改动原包文件()
+        public async Task FailedInspection_DoesNotModifyPackageFile()
         {
             using var directory = new TestDirectory();
             string packagePath = PackageFixtures.CreatePackageWithCorruptLayersJson(directory.Path);
@@ -72,7 +72,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task 缺图层配置文件的包_报错并给出明确提示()
+        public async Task PackageWithoutLayersJson_ThrowsWithClearMessage()
         {
             using var directory = new TestDirectory();
             string packagePath = PackageFixtures.CreatePackageWithoutLayersJson(directory.Path);
@@ -85,7 +85,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task 截断的包_报错提示压缩包已损坏()
+        public async Task TruncatedPackage_ThrowsCorruptedArchiveMessage()
         {
             using var directory = new TestDirectory();
             string packagePath = PackageFixtures.CreateTruncatedPackage(directory.Path);
@@ -98,7 +98,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task 图层配置损坏的包_报错并保留内层原因()
+        public async Task CorruptLayersJsonPackage_ThrowsWithInnerReason()
         {
             using var directory = new TestDirectory();
             string packagePath = PackageFixtures.CreatePackageWithCorruptLayersJson(directory.Path);
@@ -111,7 +111,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task 图层缺数据源的包_报错指出图层名()
+        public async Task LayerWithoutDataSourcePackage_ThrowsWithLayerName()
         {
             using var directory = new TestDirectory();
             string packagePath = PackageFixtures.CreatePackageMissingDataSource(directory.Path);
@@ -124,7 +124,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task 包内出现路径穿越条目_拒绝解压()
+        public async Task PackageWithPathTraversalEntry_IsRejected()
         {
             using var directory = new TestDirectory();
             string packagePath = PackageFixtures.CreatePackageWithTraversalEntry(directory.Path);
@@ -138,7 +138,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task 文件不存在_报错()
+        public async Task MissingPackageFile_Throws()
         {
             using var directory = new TestDirectory();
             string missingPath = directory.GetPath("missing.mbmpkg");
@@ -150,7 +150,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task 零字节文件_报错()
+        public async Task ZeroBytePackage_Throws()
         {
             using var directory = new TestDirectory();
             string packagePath = PackageFixtures.CreateEmptyPackage(directory.Path);
@@ -162,7 +162,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task 图层名重复的包_报错()
+        public async Task DuplicateLayerNamePackage_Throws()
         {
             using var directory = new TestDirectory();
             string layersJson = """

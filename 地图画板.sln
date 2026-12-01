@@ -11,7 +11,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "#", "#", "{79FD6694-47B7-4E
 		.gitignore = .gitignore
 		build.ps1 = build.ps1
 		build_apk.ps1 = build_apk.ps1
-		copyRuntimes.ps1 = copyRuntimes.ps1
 		Directory.Packages.props = Directory.Packages.props
 		README.md = README.md
 		日志.md = 日志.md

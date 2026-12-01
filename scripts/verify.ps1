@@ -7,13 +7,19 @@
     - 自动发现仓库内所有非 wapproj 的 .csproj，不手工维护阶段清单；不存在的工程自然不会被发现。
     - 每个工程单独 `dotnet build -c Debug`；禁止直接构建 地图画板.sln（wapproj 需要 19041 平台工具，本机只有 26100）。
     - MapBoard.MAUI 在缺 maui-android workload 时默认跳过并列入报告；-IncludeAndroid 强制包含。
+    - MapBoard.MAUI 只构建 net10.0-android 单目标：工程在 Windows 上会自动追加
+      net10.0-windows10.0.22621.0，那个目标需要 maui-windows 工作负载，本轮不装（只做安卓）。
+    - -SkipAndroid 用于本机安卓环境临时不可用时主动跳过（报告里单列，不算通过）。
     - 警告数基线保存在 scripts/verify-baseline.json；有意变更时用 -UpdateBaseline 重写。
 
 .PARAMETER UpdateBaseline
     把本次各工程警告数写回基线文件（首次运行或有意的警告增减时使用）。
 
 .PARAMETER IncludeAndroid
-    强制构建 MapBoard.MAUI（B1 装好 workload 后默认就会包含）。
+    强制构建 MapBoard.MAUI（装了 maui-android workload 后默认就会包含）。
+
+.PARAMETER SkipAndroid
+    跳过 MapBoard.MAUI 构建（安卓环境临时不可用时用；报告中标为主动跳过，不计入通过）。
 
 .PARAMETER AllowWarnings
     警告数超过基线只报告不判失败（排查用，不作验收依据）。
@@ -29,6 +35,7 @@
 param(
     [switch]$UpdateBaseline,
     [switch]$IncludeAndroid,
+    [switch]$SkipAndroid,
     [switch]$AllowWarnings,
     [switch]$SkipGitCheck,
     [switch]$IncludeUi
@@ -92,11 +99,15 @@ function Get-ProjectWarnings {
 }
 
 function Invoke-ProjectBuild {
-    param([System.IO.FileInfo]$Project)
+    param([System.IO.FileInfo]$Project, [string]$Framework)
 
     # --no-incremental 强制真正重新编译：否则工程“已是最新”时不产生任何警告行，
     # 基线会被记成 0，之后任何一次真实编译都会误判为“警告超标”。
-    $output = & dotnet build $Project.FullName -c $configuration --nologo -v:minimal --no-incremental 2>&1 | Out-String
+    $buildArgs = @('build', $Project.FullName, '-c', $configuration, '--nologo', '-v:minimal', '--no-incremental')
+    if ($Framework) {
+        $buildArgs += @('-f', $Framework)
+    }
+    $output = & dotnet @buildArgs 2>&1 | Out-String
     $exitCode = $LASTEXITCODE
     $warnings = Get-ProjectWarnings -Output $output -ProjectDirectory $Project.DirectoryName
     $errorMatch = [regex]::Match($output, '(\d+)\s+Error\(s\)')
@@ -128,6 +139,18 @@ foreach ($project in $projects) {
     $name = $project.BaseName
     $isAndroid = $project.FullName -match '\\MapBoard\.MAUI\\'
 
+    if ($isAndroid -and $SkipAndroid) {
+        $results.Add([pscustomobject]@{
+            Name     = $name
+            Status   = '跳过（-SkipAndroid）'
+            ExitCode = $null
+            Warnings = $null
+            Delta    = $null
+            Detail   = '安卓环境临时不可用时主动跳过，不算通过'
+        })
+        continue
+    }
+
     if ($isAndroid -and -not $IncludeAndroid -and -not $mauiAvailable) {
         $results.Add([pscustomobject]@{
             Name     = $name
@@ -141,7 +164,9 @@ foreach ($project in $projects) {
     }
 
     Write-Host "==> 构建 $name ..." -ForegroundColor Cyan
-    $build = Invoke-ProjectBuild -Project $project
+    # MAUI 只构建安卓单目标：工程会自动追加 net10.0-windows 目标，那需要 maui-windows
+    $framework = if ($isAndroid) { 'net10.0-android' } else { $null }
+    $build = Invoke-ProjectBuild -Project $project -Framework $framework
 
     $baselineWarnings = $null
     if ($baseline -and $baseline.projects.PSObject.Properties.Name -contains $name) {
@@ -176,7 +201,14 @@ $failed = @($results | Where-Object { $_.Status -eq '失败' -or $_.Status -eq '
 $skipped = @($results | Where-Object { $_.Status -like '跳过*' })
 
 if ($UpdateBaseline) {
+    # 先继承旧基线：被跳过的工程（如安卓环境缺失时的 MapBoard.MAUI）Warnings 为 $null，
+    # 不能因为它们没参与本轮构建就把已有条目删掉——删掉之后该工程就再也没人管警告了。
     $map = [ordered]@{}
+    if ($baseline) {
+        foreach ($property in $baseline.projects.PSObject.Properties) {
+            $map[$property.Name] = [int]$property.Value
+        }
+    }
     foreach ($r in $results) {
         if ($null -ne $r.Warnings) { $map[$r.Name] = $r.Warnings }
     }

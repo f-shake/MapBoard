@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T11:07:43.1655420+08:00",
+  "generatedAt": "2026-12-01T15:13:39.3550190+08:00",
   "note": "B0 建立的性能基线：三项各 3 次取中位数；后续批次复测不劣于本值（±10% 抖动）。由 scripts\\measure-baseline.ps1 生成。",
   "anchor": "性能锚点:主窗口就绪",
   "runsPerScenario": 3,
@@ -10,27 +10,39 @@
         {
           "run": 1,
           "ok": true,
-          "startMs": 1633,
-          "shutdownMs": 779,
+          "shutdownOk": true,
+          "startMs": 1647,
+          "shutdownMs": 783,
+          "memoryMb": 187.8,
+          "handleCount": 704,
+          "threadCount": 23,
           "detail": ""
         },
         {
           "run": 2,
           "ok": true,
-          "startMs": 1578,
-          "shutdownMs": 780,
+          "shutdownOk": true,
+          "startMs": 1532,
+          "shutdownMs": 793,
+          "memoryMb": 189.5,
+          "handleCount": 704,
+          "threadCount": 23,
           "detail": ""
         },
         {
           "run": 3,
           "ok": true,
-          "startMs": 1559,
-          "shutdownMs": 770,
+          "shutdownOk": true,
+          "startMs": 1562,
+          "shutdownMs": 791,
+          "memoryMb": 190.2,
+          "handleCount": 707,
+          "threadCount": 24,
           "detail": ""
         }
       ],
-      "medianStartMs": 1578.0,
-      "medianShutdownMs": 779.0,
+      "medianStartMs": 1562.0,
+      "medianShutdownMs": 791.0,
       "failedRuns": 0
     },
     "loadProject": {
@@ -38,27 +50,39 @@
         {
           "run": 1,
           "ok": true,
-          "startMs": 1867,
-          "shutdownMs": 1034,
+          "shutdownOk": true,
+          "startMs": 1751,
+          "shutdownMs": 1043,
+          "memoryMb": 201.9,
+          "handleCount": 714,
+          "threadCount": 23,
           "detail": ""
         },
         {
           "run": 2,
           "ok": true,
-          "startMs": 1695,
-          "shutdownMs": 1026,
+          "shutdownOk": true,
+          "startMs": 1795,
+          "shutdownMs": 1056,
+          "memoryMb": 203.6,
+          "handleCount": 723,
+          "threadCount": 23,
           "detail": ""
         },
         {
           "run": 3,
           "ok": true,
-          "startMs": 1702,
-          "shutdownMs": 1023,
+          "shutdownOk": true,
+          "startMs": 1974,
+          "shutdownMs": 3951,
+          "memoryMb": 206.1,
+          "handleCount": 727,
+          "threadCount": 23,
           "detail": ""
         }
       ],
-      "medianStartMs": 1702.0,
-      "medianShutdownMs": 1026.0,
+      "medianStartMs": 1795.0,
+      "medianShutdownMs": 1056.0,
       "failedRuns": 0
     }
   }

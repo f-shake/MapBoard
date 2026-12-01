@@ -10,7 +10,7 @@ namespace MapBoard.Tests.Esri
     public class EsriHostSmokeTests
     {
         [Fact]
-        public void 构造几何并投影_在测试宿主中可用()
+        public void GeometryConstructionAndProjection_WorksInTestHost()
         {
             var point = new MapPoint(120, 30, SpatialReferences.Wgs84);
             var projected = (MapPoint)GeometryEngine.Project(point, SpatialReferences.WebMercator);

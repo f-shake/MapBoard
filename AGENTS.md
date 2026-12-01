@@ -23,7 +23,7 @@
 | master | `5f19ba1`（2025-11-14），保持不动；重构完成后由 B12 决定合并方式 |
 | 远端 dev | 已包含 .NET 10 + NuGet 大升级（`68056d9` 修了 C# 14 的 `field` 构建错误） |
 | 最新 tag | `v20251002`（2025-10-02），2026 年的 dev 线没有 tag |
-| CI / 仓库规范 | 无 `.github`；`global.json` 计划在 B1 加（锁 SDK 10.0.400） |
+| CI / 仓库规范 | 无 `.github`；`global.json` 已在 B1 落地（锁 SDK `10.0.400`，`rollForward=latestPatch`） |
 | 版本号 | 五处不一致：UI AssemblyInfo `3.2.0.0`、UI.csproj `2.0.0.0`、MAUI `1.0`、MSIX `1.0.38.0`、NSIS `2023.7.25`（B12 统一） |
 | 测试 | `MapBoard.Tests`（xUnit 2.9.3，net10.0，单线程）B0 新增；`MapBoard.UiTests`（FlaUI/UIA3，黑盒 UI 自动化）B0 后新增；`scripts/verify.ps1` 是唯一验收入口，`scripts/verify-ui.ps1` 是 UI 冒烟入口 |
 | 死分支 | `origin/maui_track_db`、`origin/persistent_track`（2024 年实验，已废弃） |
@@ -45,8 +45,8 @@
 | `libs/` | — | — | 5 个**闭源托管 DLL**（FzStandardLib、FzCoreLib.Windows、ModernWpf.FzExtension 等），无源码，93 个 .cs 引用 |
 | `Generation/` | — | — | 所有构建产物，被 `.gitignore` 忽略（`/Generation/`）。不在仓库里 |
 
-脚本：`build.ps1`（桌面端一键发布）、`build_apk.ps1`（安卓）、`installer.nsi`（NSIS 安装包）、`copyRuntimes.ps1`（硬编码 Esri 运行时路径，已与 200.8 不符，慎用）。
-注意 README 写的是 `.build.ps1`，实际文件是 `build.ps1`（无点）。
+脚本：`build.ps1`（桌面端一键发布）、`build_apk.ps1`（安卓）、`installer.nsi`（NSIS 安装包）、`scripts\install-android-deps.ps1`（安卓工具链安装/自检）。
+注意 README 写的是 `.build.ps1`，实际文件是 `build.ps1`（无点）；`copyRuntimes.ps1` 已在 B1 删除（硬编码 200.4.0、全仓无引用，Esri 运行时由构建自动复制）。
 
 ### libs/ 里的 5 个 DLL（结论：3 个在用，2 个是死文件）
 
@@ -62,7 +62,14 @@
 
 ## 4. 构建与运行
 
-本机实测环境：Windows 10 19045，.NET SDK **8.0.403 / 10.0.400**，无 `global.json`（默认由 SDK 10.0.400 接管构建），`dotnet workload list` 为空（MAUI workload 尚未安装）。
+本机实测环境（B1 之后）：Windows 10 19045，.NET SDK **8.0.403 / 10.0.400**，根 `global.json` 锁 `10.0.400`（`rollForward: latestPatch`），仓库内 `dotnet --version` 恒为 `10.0.400`。
+
+**安卓工具链（B1 装好）**
+
+- `dotnet workload list` 含 `maui-android`（清单 `10.0.110/10.0.100`）；装它不需要提权，命令是 `dotnet workload install maui-android`。
+- Android SDK 在 `C:\Android\sdk`（platform-tools 37.0.3、platforms/android-36、build-tools/36.0.0、cmdline-tools/latest），JDK 在 `C:\Android\jdk`（Microsoft OpenJDK 21）；用户环境变量 `ANDROID_HOME` / `JAVA_HOME` 指向它们。
+- **`dl.google.com` 的 .NET TLS 握手会失败**（`XAIAD7000`/`SSL connection could not be established`），所以 `dotnet build -t:InstallAndroidDependencies` 在本机不可用；本机是用 `curl` 直连 `https://dl.google.com/android/repository/*.zip` 手工解压安装的。要复现/升级 SDK 时同样走这条路（`scripts\install-android-deps.ps1` 里记了流程）。
+- 构建安卓只跑 `-f net10.0-android` 单目标：工程在 Windows 上会自动追加 `net10.0-windows10.0.22621.0`，那个目标需要 `maui-windows`，本轮不装。
 
 **桌面端（当前 refactor/v2 基线可直接构建）**
 
@@ -71,7 +78,7 @@ dotnet build MapBoard.UI -c Debug      # 产物：Generation/Debug/
 .\Generation\Debug\MapBoard.exe        # 直接运行（Debug 输出目录不按 TFM 分层）
 ```
 
-**坑**：在 master 上不加 `-p:LangVersion=12` 会因 C# 14 的 `field` 关键字报 `CS9273` 构建失败；**dev 线已由 `68056d9` 修掉，当前分支不需要该参数**。`Generation/Debug` 输出约 730 MB（Esri 运行时 + GDAL 原生库占大头），首次 restore 约 3 分钟。B1 计划加根 `global.json` 锁 `10.0.400`。
+**坑**：在 master 上不加 `-p:LangVersion=12` 会因 C# 14 的 `field` 关键字报 `CS9273` 构建失败；**dev 线已由 `68056d9` 修掉，当前分支不需要该参数**。`Generation/Debug` 输出约 730 MB（Esri 运行时 + GDAL 原生库占大头），首次 restore 约 3 分钟。根 `global.json` 已锁 `10.0.400`。
 
 **单元测试（B0 新增）**
 
@@ -126,7 +133,7 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 
 `ReleaseWithoutGDAL` 是 **MSBuild Configuration 名**，靠自动生成的 `RELEASEWITHOUTGDAL` 宏切掉 Gdb 相关代码——**改配置名会静默把 GDAL 带回来**。
 
-**安卓端（本机构建不了）**：当前 `build_apk.ps1` 用 `-f net10.0-android -r android-arm64`，需要 .NET 10 SDK + `maui-android` workload + Android SDK/JDK；本机尚无 workload（B1 安装并验证）。签名配置（keystore 路径、别名、口令）明文写在 `MapBoard.MAUI.csproj:314-317`（B12 处理）。
+**安卓端（B1 起本机可构建）**：`build_apk.ps1` 用 `-f net10.0-android -r android-arm64`，需要 .NET 10 SDK + `maui-android` workload + `C:\Android\sdk` + `C:\Android\jdk`（B1 已装好，见本节开头）。日常构建验证用 `dotnet build MapBoard.MAUI -f net10.0-android -c Debug`。签名配置（keystore 路径、别名、口令）明文写在 `MapBoard.MAUI.csproj:314-317`（B12 处理）。
 
 **MSIX**：需要 Windows 10.0.19041 平台工具（本机 Windows Kits 只有 26100），当前不可打包。
 
@@ -142,7 +149,7 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 
 **扩展**：程序目录下的 `Extension.*.dll` 被反射加载，按 `MapBoard.Extension` 里的接口筛选、`Activator.CreateInstance`。**无版本、无签名校验，加载失败被 `catch{}` 吞掉且界面无提示**——改接口签名等于静默废掉第三方扩展。
 
-**坐标**：WGS84 / GCJ02 / CGCS2000 互转；GPX（WGS84）导入 GCJ02 底图会自动纠偏；非 ASCII 字段名转拼音后入库。
+**坐标**：WGS84 / GCJ02 / BD09 互转（枚举实际只有这三个，没有 CGCS2000）；GPX（WGS84）导入 GCJ02 底图会自动纠偏；非 ASCII 字段名转拼音后入库。已知缺陷 **D54**：`WGS84ToGCJ02` 没调用 `OutOfChina`，境外坐标也会被偏移。
 
 **导入**：Shapefile、MGDB、mbmpkg、mblpkg、KML/KMZ、GeoJSON、GPX、CSV（含 X/Y 列）、CSVXY、照片位置、FileGDB/GDB（需 GDAL）、MMPK、WMS、瓦片源。
 **导出**：mbmpkg、KMZ、GeoJSON（带样式/不带样式）、OpenLayers 目录、Shapefile、属性表 CSV、顶点坐标 CSV。
@@ -210,12 +217,18 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 - **2026-12-01（UI 自动化批次，B0 之后）**：新增 `MapBoard.UiTests`（FlaUI.UIA3 5.0.0 / `net10.0-windows10.0.19041` / 串行）与 `scripts\verify-ui.ps1`、`verify.ps1 -IncludeUi`。9 条用例全绿（连续两轮，各约 1~1.5 分钟，无残留进程）：启动主窗口与标题、无致命提示框、便携路径与性能锚点日志、就绪 <20 s、关闭 <10 s、单实例、D02/D23 的隔离提示与文件（含二次启动）、命令行 `.mbmpkg` 缺失时的报错路径。真实数据目录按整棵树（文件数 + 最大写入时间 + 总字节）前后比对，未变化。
 - **2026-12-01（UI 自动化批次）**：实测确认 ① UIA 能完整驱动该程序（主窗口 215 个子元素，工具栏/图层树/设置窗口均可读可点）；② `MapBoard.exe` 的提示框是 ModernWpf `ContentDialog`，渲染在**主窗口内部**，不是独立顶层窗口——从顶层窗口枚举永远看不到；③ 发现并修复 **D53**：`ShowLoadErrorsAsync` 在 `InitializeAsync` 里调用 `CommonDialog.ShowErrorDialogAsync` 会永久挂起（`ContentDialog` 尚无宿主），且 `CommonDialog.ShowAsync` 的静态 `CurrentDialog` 串行队列会把后续提示全堵死。三处同类调用点（启动加载错误、构造函数里的扩展加载失败、`.mbmpkg` 文件关联的询问与报错）全部改到 `ContentRendered` 之后显示，提示恢复正常。
 - **2026-12-01（UI 自动化批次）**：UI 自动化的能力边界——地图渲染内容（ArcGIS 原生渲染）、鼠标拖拽绘制/捕捉、像素级外观均不可断言，保留手测；B0 遗留的 5 项手测里，D02/D23 的提示部分已转自动化，剩 4 项仍需手测。
+- **2026-12-01（B1）**：加根 `global.json` 锁 SDK `10.0.400`（`latestPatch`），仓库内 `dotnet --version` 恒为 10.0.400；`dotnet workload install maui-android` 成功（清单 10.0.110），实测**不弹 UAC**。
+- **2026-12-01（B1）**：本机 `.NET` 到 `dl.google.com` 的 TLS 握手失败（`XAIAD7000`），`-t:InstallAndroidDependencies` 用不了；改 `curl` 直连下官方 zip 手工装 Android SDK（`C:\Android\sdk`），构建时 `Xamarin.Build.Download` 缺的 `.aar` 同样用 curl 补到 `%LocalAppData%\XamarinBuildDownloadCache\`。补齐后 `dotnet build MapBoard.MAUI -f net10.0-android -c Debug` **通过**；`verify.ps1` 13 个工程全部通过、0 跳过（MAUI 170 警告已入基线）。
+- **2026-12-01（B1）**：Esri 四个包升 `200.8.3`——`MapBoard.UI` Debug 构建 0 错误，`verify-ui.ps1` 9/9 通过（1 分 23 秒），真实数据目录未变。依赖：`Magick.NET 15.1.1`、`SQLitePCLRaw 2.1.14` 升级，UI 项目 vulnerable 扫描除 `ImageSharp 3.1.12` 外无高危项；**ImageSharp 停在 3.1.12**（3.2+ 无许可证密钥时 Release 构建直接 error），6 条漏洞登记理由，B2 换 SkiaSharp。
+- **2026-12-01（B1）**：绑定错误基线落盘（`docs\refactor\baseline-bindings.json`）：启动+主窗口路径 `Warning=0 / Error=6`，6 条全来自 `ColorPicker.xaml:296` 的 Brush 双向绑定（已登记 D56）。性能基线复测（Esri 200.8.3 后）：冷启动 1562 ms / 关闭 791 ms、带 129 MB 工程 1795 ms / 1056 ms，均在 B0 值 ±10% 内。
+- **2026-12-01（B1）**：`MapBoard.Tests` 补特征测试（坐标转换、GPX 序列化、瓦片换算、字段类型兼容、SQL 拼接等），测试代码标识符统一改英文；过程中登记 D54（境外坐标仍纠偏）、D55（多轨 GPX 只读第一条）、D56（ColorPicker 绑定错误）。
 
 ## 10. 工作约定与文档
 
 - 分支：`refactor/v2` 上按批次重构（每批独立 commit、标题 `B<N>: ...`）；历史惯例是 `dev` 开发 → PR 合并 `master`，本轮结束由 B12 决定合并方式。提交信息中文，描述“改了什么/为什么”。
 - 注释、文档、提交用中文；中文引号用 “”，不用直角引号。
+- **测试代码的标识符用英文**（方法名、变量名、字段名、类名）；注释、断言消息与测试数据里的中文字面量不受影响。B1 起统一按这个口径，历史测试已批量改名。
 - `.editorconfig` 目前只关了两个诊断（CS0168、CA1416），没有代码风格约束；不要在没有约定的情况下大规模引入格式化提交。
 - 文档索引：`README.md`（简介 + 作者自述的现状）、`日志.md`（2018–2025 的开发日记，307 个日期，**不是 changelog**）、`操作说明文档.docx`（用户手册，严重滞后，别当功能清单）、`docs/refactor/`（本轮重构规划与底账）、`docs/refactor/checklists/`（每批手测清单）。
-- 脚本索引：`scripts\verify.ps1`（验收唯一入口）、`scripts\verify-ui.ps1`（UI 自动化冒烟，独立跑）、`scripts\prepare-testenv.ps1` / `scripts\restore-testdata.ps1`（手测副本）、`scripts\measure-baseline.ps1`（性能基线）。本机所有 `.ps1` 必须存成 **UTF-8 带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 文件）。
+- 脚本索引：`scripts\verify.ps1`（验收唯一入口，`-SkipAndroid` 可跳过安卓、`-UpdateBaseline` 重建警告基线、`-IncludeUi` 追加 UI 冒烟）、`scripts\verify-ui.ps1`（UI 自动化冒烟，独立跑）、`scripts\verify-smoke.ps1`（五步冒烟自动化）、`scripts\prepare-testenv.ps1` / `scripts\restore-testdata.ps1`（手测副本）、`scripts\measure-baseline.ps1`（性能基线）、`scripts\collect-bindings.ps1`（绑定错误基数）、`scripts\install-android-deps.ps1`（安卓工具链）。本机所有 `.ps1` 必须存成 **UTF-8 带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 文件）。
 - 本文件随事实更新：改了构建方式、分支策略、数据格式，请同步改这里并留下日期。

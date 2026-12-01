@@ -13,7 +13,7 @@ namespace MapBoard.Tests.Model
     public class LayerCollectionTests
     {
         [Fact]
-        public void 合法配置_图层数与顺序正确()
+        public void ValidConfig_LoadsLayersInOrder()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json", LayersJsonFixtures.TwoLayers);
@@ -26,29 +26,29 @@ namespace MapBoard.Tests.Model
         }
 
         [Fact]
-        public void 空图层数组_合法且没有图层()
+        public void EmptyLayerArray_IsValidAndYieldsNoLayers()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json", LayersJsonFixtures.EmptyLayers);
 
             LayerCollection layers = LayerCollection.FromFile(path);
 
-            Assert.Equal(0, layers.Count);
+            Assert.Empty(layers);
         }
 
         [Fact]
-        public void 没有Layers字段_合法且没有图层()
+        public void MissingLayersField_IsValidAndYieldsNoLayers()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json", LayersJsonFixtures.NoLayersField);
 
             LayerCollection layers = LayerCollection.FromFile(path);
 
-            Assert.Equal(0, layers.Count);
+            Assert.Empty(layers);
         }
 
         [Fact]
-        public void 空文件_抛InvalidDataException且带路径()
+        public void EmptyFile_ThrowsInvalidDataExceptionWithPath()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json", "");
@@ -56,7 +56,7 @@ namespace MapBoard.Tests.Model
         }
 
         [Fact]
-        public void 截断的JSON_抛InvalidDataException()
+        public void TruncatedJson_ThrowsInvalidDataException()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json", LayersJsonFixtures.Truncated);
@@ -64,7 +64,7 @@ namespace MapBoard.Tests.Model
         }
 
         [Fact]
-        public void 完全不是JSON_抛InvalidDataException()
+        public void NonJsonContent_ThrowsInvalidDataException()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json", LayersJsonFixtures.NotJson);
@@ -80,7 +80,7 @@ namespace MapBoard.Tests.Model
         }
 
         [Fact]
-        public void 文件不存在_抛InvalidDataException()
+        public void MissingFile_ThrowsInvalidDataException()
         {
             using var directory = new TestDirectory();
             AssertInvalidData(directory.GetPath("不存在的目录/layers.json"));

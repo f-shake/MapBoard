@@ -14,7 +14,7 @@ namespace MapBoard.UiTests;
 public sealed class SingleInstanceTests
 {
     [Fact]
-    public void 已有实例运行时_第二个进程应立即退出且不新增窗口()
+    public void SecondInstance_ShouldExitImmediatelyWithoutNewWindow()
     {
         using AppSession session = AppSession.Start();
 

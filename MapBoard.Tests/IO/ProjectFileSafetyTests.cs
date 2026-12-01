@@ -12,7 +12,7 @@ namespace MapBoard.Tests.IO
     public class ProjectFileSafetyTests
     {
         [Fact]
-        public void 隔离损坏文件_保留内容并改名()
+        public void Quarantine_KeepsContentAndRenamesFile()
         {
             using var directory = new TestDirectory();
             string originalPath = directory.CreateFile("layers.geodatabase", "坏掉的数据库内容");
@@ -27,7 +27,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 连续隔离同名文件_文件名不冲突()
+        public void Quarantine_RepeatedCalls_ProducesUniqueNames()
         {
             using var directory = new TestDirectory();
             string firstOriginal = directory.CreateFile("layers.json", "第一次");
@@ -43,7 +43,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 隔离不存在的文件_抛异常()
+        public void Quarantine_MissingFile_Throws()
         {
             using var directory = new TestDirectory();
             _ = Assert.Throws<FileNotFoundException>(
@@ -51,7 +51,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 原文件不存在时_不创建回滚点()
+        public void CreateRollbackPoint_MissingSource_DoesNotCreatePoint()
         {
             using var directory = new TestDirectory();
             string rollbackPath = ProjectFileSafety.CreateRollbackPoint(directory.GetPath("layers.geodatabase"));
@@ -59,7 +59,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 创建回滚点_原文件被改名且内容不变()
+        public void CreateRollbackPoint_RenamesFileAndKeepsContent()
         {
             using var directory = new TestDirectory();
             string originalPath = directory.CreateFile("layers.geodatabase", "原始内容");
@@ -74,7 +74,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 替换失败后回滚_恢复原始字节()
+        public void RestoreAfterFailedReplace_RecoversOriginalBytes()
         {
             using var directory = new TestDirectory();
             string originalPath = directory.CreateFile("layers.geodatabase", "导入前的原始内容");
@@ -90,7 +90,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 回滚时覆盖目标处已有的坏文件()
+        public void Restore_OverwritesBrokenTargetFile()
         {
             using var directory = new TestDirectory();
             string originalPath = directory.CreateFile("layers.geodatabase", "原始内容");
@@ -104,7 +104,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 提交回滚点_删除备份文件()
+        public void CommitRollbackPoint_DeletesBackupFile()
         {
             using var directory = new TestDirectory();
             string originalPath = directory.CreateFile("layers.geodatabase", "原始内容");
@@ -118,7 +118,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void 回滚点不存在时_回滚抛异常()
+        public void Restore_MissingRollbackPoint_Throws()
         {
             using var directory = new TestDirectory();
             _ = Assert.Throws<FileNotFoundException>(() =>
