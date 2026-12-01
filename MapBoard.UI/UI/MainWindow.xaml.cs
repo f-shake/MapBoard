@@ -78,6 +78,11 @@ namespace MapBoard.UI
         /// </summary>
         public string LoadFile { get; set; } = null;
 
+        /// <summary>
+        /// 加载扩展插件时发生的异常，等窗口渲染完成后再提示（见 ContentRendered 的说明）
+        /// </summary>
+        private Exception extensionLoadError;
+
         #endregion 属性和字段
 
         #region 基本方法
@@ -103,7 +108,8 @@ namespace MapBoard.UI
             mapInfo.Initialize(arcMap);
             if (extensionEx != null)
             {
-                CommonDialog.ShowErrorDialogAsync(extensionEx, "加载扩展插件失败");
+                // 此时窗口还没渲染，弹 ContentDialog 会永久挂起，交给 ContentRendered 处理
+                extensionLoadError = extensionEx;
             }
         }
 
@@ -153,13 +159,34 @@ namespace MapBoard.UI
                 (bdMapInfo.RenderTransform as TranslateTransform).X = (s as TranslateTransform).X - attributesBar.Width;
             };
             ResetDrawAndSelectButton();
-            ShowLoadErrorsAsync();//不可await，因为要让主窗口显示出来
-            if (LoadFile != null)
-            {
-                LoadMbmpkg(LoadFile);
-            }
+            // 提示框必须等窗口首次渲染完成后再弹：ContentDialog 需要窗口宿主，
+            // 在初始化过程中弹会永久挂起（CommonDialog 的静态串行队列还会把后续提示一起堵死）。
+            // 同理，构造函数里的扩展加载失败提示、LoadFile（.mbmpkg 文件关联启动）的询问与报错
+            // 也不能在这里调用，全部并入 MainWindow_ContentRendered。
+            ContentRendered += MainWindow_ContentRendered;
             // 性能基线锚点：measure-baseline.ps1 依赖这一行的固定前缀与 ISO 时间，改动需同步脚本与基线记录
             App.Log.Info("性能锚点:主窗口就绪 " + DateTime.Now.ToString("O"));
+        }
+
+        private async void MainWindow_ContentRendered(object sender, EventArgs e)
+        {
+            ContentRendered -= MainWindow_ContentRendered;
+            try
+            {
+                if (extensionLoadError != null)
+                {
+                    await CommonDialog.ShowErrorDialogAsync(extensionLoadError, "加载扩展插件失败");
+                }
+                await ShowLoadErrorsAsync();
+                if (LoadFile != null)
+                {
+                    LoadMbmpkg(LoadFile);
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log.Error("显示启动加载错误提示失败", ex);
+            }
         }
 
         /// <summary>

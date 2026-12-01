@@ -20,13 +20,18 @@
 
 .PARAMETER SkipGitCheck
     跳过工作区干净检查（开发中自测用）。
+
+.PARAMETER IncludeUi
+    构建通过后追加运行 UI 自动化冒烟（scripts/verify-ui.ps1，约 1 分钟，
+    需要已登录未锁屏的桌面会话）。默认不跑：它要起 GUI，不适合每次构建都跑。
 #>
 [CmdletBinding()]
 param(
     [switch]$UpdateBaseline,
     [switch]$IncludeAndroid,
     [switch]$AllowWarnings,
-    [switch]$SkipGitCheck
+    [switch]$SkipGitCheck,
+    [switch]$IncludeUi
 )
 
 $ErrorActionPreference = 'Stop'
@@ -205,6 +210,17 @@ if (-not $SkipGitCheck) {
 if ($failed.Count -gt 0) {
     Write-Host "验收失败：$($failed.Count) 个工程未通过" -ForegroundColor Red
     exit 1
+}
+
+if ($IncludeUi) {
+    Write-Host ''
+    Write-Host '====== 追加：UI 自动化冒烟 ======' -ForegroundColor Yellow
+    # 本脚本已经构建过 UiTests 工程，直接复用产物
+    & (Join-Path $PSScriptRoot 'verify-ui.ps1') -SkipBuild
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "UI 自动化未通过（退出码 $LASTEXITCODE）" -ForegroundColor Red
+        exit 1
+    }
 }
 
 Write-Host ("验收通过（通过 {0} 个，跳过 {1} 个）" -f ($results.Count - $skipped.Count), $skipped.Count) -ForegroundColor Green

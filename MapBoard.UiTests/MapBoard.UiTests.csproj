@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    UI 自动化测试（FlaUI + UIA3），黑盒驱动 Generation\Debug 的程序便携副本，不引用 MapBoard.UI。
+    只覆盖“窗口层”可自动化的部分：主窗口出现、模态框文案、菜单可点通、退出时长、单实例。
+    地图渲染内容（ArcGIS 原生渲染）与鼠标拖拽绘制不在 UIA 可见范围内，保留手测：
+    见 docs/refactor/checklists。
+    运行入口是 scripts\verify-ui.ps1，不并入 verify.ps1 默认路径（需要已登录且未锁屏的桌面会话）。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>MapBoard.UiTests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <Platforms>AnyCPU</Platforms>
+    <NoWarn>CS0067;CS0168;CS4014;CA1416;1701;1702</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FlaUI.UIA3" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

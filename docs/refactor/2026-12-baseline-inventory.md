@@ -4,9 +4,11 @@
 > 来源：2026-12-01 对 `origin/dev @ 6359ac6` 的只读审计（6 个子代理 + 人工复核），每条带文件与行号。
 > 状态列口径：`本轮修` / `本轮不修（理由）` / `随批处理（批次号）`。
 
-## A. 缺陷台账（50 条，其中 D43 与 D15 重复，唯一 49 条；B0 新登记 D52）
+## A. 缺陷台账（50 条，其中 D43 与 D15 重复，唯一 49 条；B0 新登记 D52；UI 自动化批次新登记 D53）
 
 > **B0 进展（2026-12-01）**：D01~D06、D23、D24、D37 已关闭；自动化覆盖范围：D01（包校验侧）、D02/D03（文件级回滚与隔离）、D04、D23（解析与损坏兜底）、D37；D05/D06/D24/D52 与导入编排层为手测（见 B0 计划 §11、§12）。新发现并登记 D52，同批修复。
+
+> **UI 自动化批次（2026-12-01，B0 之后）**：建立 `MapBoard.UiTests`（FlaUI/UIA3）与 `scripts/verify-ui.ps1`；随之发现并修复 **D53**（启动期提示框永久挂起，并把后续提示一起堵死）。自动化覆盖扩展到：D02/D23 的**用户可见提示**、启动/关闭、单实例。原“手测未覆盖”清单只剩 4 项（D01 导入零变更、D04 非空目录导出、D05/D52 两档样式、D06 5000+ 要素简化），见 B0 清单 §记录表。
 
 ### P0 数据丢失 / 崩溃（8）
 
@@ -82,6 +84,7 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D49 | 查询前强制显示图层不恢复 | `QueryFeaturesDialog.xaml.cs:169` | 本轮修（B8） |
 | D50 | GPX 图表每点一个 Geometry + 每点一次 Dispatcher.Invoke | `TimeBasedChartHelper.cs:809-826` | 随精简重写（B2） |
 | D52 | GeoJSON 两档导出的样式开关接反：带样式入口反而走了无样式实现、无样式入口写入了 `style` | `MapBoard.Core/IO/Formats/GeoJson.cs`（`ExportFeatureTableAsync`） | 已修（B0） |
+| D53 | 启动期提示框全部弹不出来：`ShowLoadErrorsAsync` 在窗口渲染完成前调用 `CommonDialog.ShowErrorDialogAsync`，ContentDialog 拿不到窗口宿主而永久挂起；`CommonDialog.ShowAsync` 的静态 `CurrentDialog` 串行队列还会把后续提示（底图/图层加载错误）一起堵死，用户看不到任何数据隔离或加载失败提示。同类问题还存在于构造函数里的扩展加载失败提示、以及 `.mbmpkg` 文件关联启动时的“是否加载地图包”询问与“找不到文件”报错 | `MapBoard.UI/UI/MainWindow.xaml.cs`（`InitializeAsync` 调用点、构造函数、`LoadFile` 分支）、`libs/ModernWpf.FzExtension.dll`（`CommonDialog.ShowAsync`） | 已修（UI 自动化批次：三处全部改到 `ContentRendered` 之后显示，并补异常记录；文件关联启动路径新增命令行用例覆盖） |
 
 ## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的 4 个 = 38，其中 35 个迁移【B6 8 + B8 20 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
 

@@ -25,7 +25,7 @@
 | 最新 tag | `v20251002`（2025-10-02），2026 年的 dev 线没有 tag |
 | CI / 仓库规范 | 无 `.github`；`global.json` 计划在 B1 加（锁 SDK 10.0.400） |
 | 版本号 | 五处不一致：UI AssemblyInfo `3.2.0.0`、UI.csproj `2.0.0.0`、MAUI `1.0`、MSIX `1.0.38.0`、NSIS `2023.7.25`（B12 统一） |
-| 测试 | `MapBoard.Tests`（xUnit 2.9.3，net10.0，单线程）B0 新增；`scripts/verify.ps1` 是唯一验收入口 |
+| 测试 | `MapBoard.Tests`（xUnit 2.9.3，net10.0，单线程）B0 新增；`MapBoard.UiTests`（FlaUI/UIA3，黑盒 UI 自动化）B0 后新增；`scripts/verify.ps1` 是唯一验收入口，`scripts/verify-ui.ps1` 是 UI 冒烟入口 |
 | 死分支 | `origin/maui_track_db`、`origin/persistent_track`（2024 年实验，已废弃） |
 
 ## 3. 仓库地图
@@ -35,6 +35,7 @@
 | `MapBoard.UI` | 18.4k | net10.0-windows10.0.19041 | WPF 桌面端主程序，程序集名 `MapBoard`。101 个 .cs / 46 个 .xaml |
 | `MapBoard.Core` | 10.4k | net10.0 | IO（导入导出）、图层模型、瓦片缓存、工程包。**被桌面端与安卓端共用** |
 | `MapBoard.Model` | 2.0k | net10.0 | 纯 DTO（样式、图层信息、工程信息、TrackInfo 等） |
+| `MapBoard.UiTests` | 0.8k | net10.0-windows10.0.19041 | UI 自动化（FlaUI + UIA3），**不引用 `MapBoard.UI`**，黑盒驱动便携副本；不含业务代码 |
 | `MapBoard.MAUI` | 6.7k | net10.0-android | 安卓轻量版，Esri MAUI SDK，minSdk 26 |
 | `EGIS.ShapeFileLib` | 21.5k | net10.0 | Easy GIS .NET 的私有 fork（2008–2020），unsafe + P/Invoke，LGPL3。**实际只有桌面端建空 shapefile 骨架在用**；B3 将内化并删除 |
 | `EGIS.Projections` | 1.3k | net10.0 | PROJ 绑定，硬编码 `proj_6_1.dll`，仓库里没有对应 DLL，**MapBoard 侧零引用**；B3 删除 |
@@ -89,6 +90,19 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 - `MapBoard.MAUI` 在缺 `maui-android` workload 时显示“跳过”，属预期；`-IncludeAndroid` 可强制包含。
 - 警告基线只统计“属于该工程”的编译/MSBuild 警告，不计依赖工程重复输出、也不计 `NU*` 漏洞告警（漏洞依赖用 `dotnet list package --vulnerable` 单独跟踪）；所以它是个上限，增量构建更少不会误报。
 - 全量单测只在阶段四跑；开发中只跑相关测试文件。
+
+**UI 自动化（B0 后新增）**
+
+```powershell
+.\scripts\verify-ui.ps1                                        # 同步/还原副本 → 跑全部 UI 用例（约 1 分钟）
+.\scripts\verify-ui.ps1 -Filter "FullyQualifiedName~DataQuarantineTests"
+.\scripts\verify.ps1 -IncludeUi                                # 构建验收通过后追加 UI 冒烟
+```
+
+- 只覆盖**窗口层**：主窗口出现、启动期提示框文案、数据损坏隔离提示、关闭时长、单实例、命令行启动的报错路径。地图渲染内容（ArcGIS 原生渲染，UIA 里只有一个控件）与鼠标拖拽绘制**不在可见范围**，仍归手测；有效 `.mbmpkg` 的导入流程因缺样本未覆盖（只覆盖了“文件不存在”的报错分支）。
+- 需要已登录且**未锁屏**的交互式桌面会话；锁屏 / RDP 断开时 UIA 不可靠，所以不放进 `verify.ps1` 默认路径，也无 CI。
+- 提示框是 ModernWpf 的 `ContentDialog`，渲染在**主窗口内部**（不是独立顶层窗口）；识别靠主窗口 UIA 子树里 `AutomationId=PrimaryButton` 且文案为 确定/关闭 的按钮（工具栏的“导入/导出/目录/绘制”也占用同名 id，必须按文案过滤）。
+- 用例串行（`xunit.runner.json` + `[CollectionBehavior(DisableTestParallelization)]`）：共用一个副本、一套单实例 IPC（TCP 23456）和一份日志。脚本只在副本目录内按 **exe 全路径** 清理残留进程，不会杀用户自己开着的画板。
 
 **手测与性能基线（B0 新增）**
 
@@ -161,6 +175,7 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 6. **跨端**：改 `MapBoard.Core` 时记住它同时被安卓端引用，且安卓上不走 EGIS/GDAL 路径。
 7. **私有 DLL**：`libs/` 里 5 个是闭源二进制，没有源码，改不了；**12 个对话框**（8 个 XAML 根为 `commondialog:CommonDialog`，另 4 个经 `AddLayerDialogBase` 间接继承）的基类在这几个 DLL 里。B4/B5 会内化这两个界面库并删 `libs/`。
 8. **数据迁移脚本**：`PackageMigration.cs` 里有一段条件疑似写反（`oldFields == null` 就抛，导致后续分支不可达）；`MobileGeodatabase.cs` 有空 catch 让 `Current` 可能为 null。改这里之前先补测试。
+9. **启动期弹框（D53）**：`CommonDialog.ShowErrorDialogAsync` 用的是 ModernWpf `ContentDialog`，必须等窗口**首次渲染完成**（`ContentRendered`）之后才能弹；在 `InitializeAsync` 里直接调用会永久挂起，而且它内部的静态 `CurrentDialog` 串行队列会把后续所有提示一起堵死（用户什么提示都看不到）。已有的三处（加载错误、构造函数里的扩展加载失败、`LoadFile` 的 `.mbmpkg` 询问/报错）都挂在 `MainWindow_ContentRendered` 里；新增启动期提示也必须挂到那之后。
 
 ## 8. 重构已定决策（**已拍板，不要再重新讨论**）
 
@@ -177,7 +192,7 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 - 新增 `MapBoard.Presentation`（net10.0 共享层：服务接口 + ViewModelBase + 共享 VM）。
 - 功能收缩：删全部三维、删瓦片下载拼接器、GPX 工具箱改二维并精简（保留清单见底账 C 节）。
 - 本轮不做性能专项；只修台账里属正确性/生命周期的缺陷，并保证不退化。
-- 测试：新增 `MapBoard.Tests`（xUnit，net10.0，单线程），按底账清单补全。
+- 测试：新增 `MapBoard.Tests`（xUnit，net10.0，单线程），按底账清单补全；`MapBoard.UiTests`（FlaUI/UIA3）覆盖窗口层冒烟，地图渲染与拖拽交互仍靠手测。
 - 流程：每批一次完整五阶段 + 独立 commit，提交标题 `B<N>: ...`；不打每批 tag、不 push（发布 tag 由 B12 打）。
 
 ## 9. 实测记录
@@ -192,6 +207,9 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 - **2026-12-01（B0）**：单元测试 47 条全绿（含 ArcGIS 宿主探针：`MapPoint` 构造与 `GeometryEngine.Project` 在普通 net10.0 测试宿主可用，因此后续批次可以给几何相关逻辑写自动化测试）。当时的 Low 完整性标签问题与解决见下一条。
 - **2026-12-01（B0）**：本机环境缺陷与修复——`C:\Users\autod\Documents\GitHub` 及仓库根目录曾带 Low 完整性标签（S-1-16-4096），其下新建文件继承 Low，导致 ① `dotnet test` 的 testhost 打开父进程句柄失败、报 `Win32Exception (5): 拒绝访问`；② 从工作区直接启动的 exe 是 Low 进程（历史上 Tauri/边缘场景因此崩过）。**已用管理员权限执行 `icacls <目录> /setintegritylevel (OI)(CI)medium` 修复**（GitHub 与 MapBoard 两个根各一次；注意自写 P/Invoke `SetNamedSecurityInfoW` 会返回成功但静默无效，别用那套）。修复后 `dotnet test MapBoard.Tests` 原地 47 条全绿。若复发：重复同样 icacls 命令、删掉 `bin/obj/Generation` 让产物重新生成；应急跑法是把测试输出复制到 `C:\Running\` 再 `dotnet vstest`。
 - **2026-12-01（B0）**：性能基线首次落盘（`docs\refactor\baseline-perf.json`，每项 3 次取中位数）：冷启动到就绪 **1578 ms**、带 129 MB 工程启动到就绪 **1702 ms**、关闭到进程退出 **779 / 1026 ms**（分别对应空工程 / 带工程）。测法见 `scripts\measure-baseline.ps1`：进程创建 → 日志出现锚点；关闭走 WM_CLOSE（主窗口上可能有“部分底图加载失败”模态框，需给所有顶层窗口发关闭消息）。真实 `%LocalAppData%\MapBoard` 时间戳未变。
+- **2026-12-01（UI 自动化批次，B0 之后）**：新增 `MapBoard.UiTests`（FlaUI.UIA3 5.0.0 / `net10.0-windows10.0.19041` / 串行）与 `scripts\verify-ui.ps1`、`verify.ps1 -IncludeUi`。9 条用例全绿（连续两轮，各约 1~1.5 分钟，无残留进程）：启动主窗口与标题、无致命提示框、便携路径与性能锚点日志、就绪 <20 s、关闭 <10 s、单实例、D02/D23 的隔离提示与文件（含二次启动）、命令行 `.mbmpkg` 缺失时的报错路径。真实数据目录按整棵树（文件数 + 最大写入时间 + 总字节）前后比对，未变化。
+- **2026-12-01（UI 自动化批次）**：实测确认 ① UIA 能完整驱动该程序（主窗口 215 个子元素，工具栏/图层树/设置窗口均可读可点）；② `MapBoard.exe` 的提示框是 ModernWpf `ContentDialog`，渲染在**主窗口内部**，不是独立顶层窗口——从顶层窗口枚举永远看不到；③ 发现并修复 **D53**：`ShowLoadErrorsAsync` 在 `InitializeAsync` 里调用 `CommonDialog.ShowErrorDialogAsync` 会永久挂起（`ContentDialog` 尚无宿主），且 `CommonDialog.ShowAsync` 的静态 `CurrentDialog` 串行队列会把后续提示全堵死。三处同类调用点（启动加载错误、构造函数里的扩展加载失败、`.mbmpkg` 文件关联的询问与报错）全部改到 `ContentRendered` 之后显示，提示恢复正常。
+- **2026-12-01（UI 自动化批次）**：UI 自动化的能力边界——地图渲染内容（ArcGIS 原生渲染）、鼠标拖拽绘制/捕捉、像素级外观均不可断言，保留手测；B0 遗留的 5 项手测里，D02/D23 的提示部分已转自动化，剩 4 项仍需手测。
 
 ## 10. 工作约定与文档
 
@@ -199,5 +217,5 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 - 注释、文档、提交用中文；中文引号用 “”，不用直角引号。
 - `.editorconfig` 目前只关了两个诊断（CS0168、CA1416），没有代码风格约束；不要在没有约定的情况下大规模引入格式化提交。
 - 文档索引：`README.md`（简介 + 作者自述的现状）、`日志.md`（2018–2025 的开发日记，307 个日期，**不是 changelog**）、`操作说明文档.docx`（用户手册，严重滞后，别当功能清单）、`docs/refactor/`（本轮重构规划与底账）、`docs/refactor/checklists/`（每批手测清单）。
-- 脚本索引：`scripts\verify.ps1`（验收唯一入口）、`scripts\prepare-testenv.ps1` / `scripts\restore-testdata.ps1`（手测副本）、`scripts\measure-baseline.ps1`（性能基线）。本机所有 `.ps1` 必须存成 **UTF-8 带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 文件）。
+- 脚本索引：`scripts\verify.ps1`（验收唯一入口）、`scripts\verify-ui.ps1`（UI 自动化冒烟，独立跑）、`scripts\prepare-testenv.ps1` / `scripts\restore-testdata.ps1`（手测副本）、`scripts\measure-baseline.ps1`（性能基线）。本机所有 `.ps1` 必须存成 **UTF-8 带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 文件）。
 - 本文件随事实更新：改了构建方式、分支策略、数据格式，请同步改这里并留下日期。

@@ -121,6 +121,7 @@ ViewModel 持有状态、命令、校验与编排；保留 code-behind 的五类
 - **提交点**：每批独立 commit（按你的决定，不打 tag、不做 git bundle），提交标题以 `B<N>: ` 开头便于定位与 revert；回退用 `git revert` 或从上一提交切出新分支。
 - **校验脚本**：`scripts/verify.ps1` 是验收/闸门判定的唯一入口：**自动发现仓库内所有非 wapproj 的 `.csproj`**（不存在的直接跳过并在报告列出，不手工维护阶段清单），逐个构建、警告数对比、`git status` 干净检查。开发中允许单工程 `dotnet build <proj>` 增量编译；禁止直接构建 `地图画板.sln`（wapproj 需要 19041 平台工具，本机只有 26100）。全量单测只在阶段四执行。
 - **底账维护**：`docs/refactor/2026-12-baseline-inventory.md` 是缺陷/白名单/删除面/泄漏链/手测清单的唯一来源；每批关掉的条目在台账里改状态。
+- **UI 自动化**：`MapBoard.UiTests`（FlaUI + UIA3 5.0.0，不引用 `MapBoard.UI`，纯黑盒驱动便携副本）+ `scripts/verify-ui.ps1` 独立入口；`scripts/verify.ps1 -IncludeUi` 追加运行。只覆盖**窗口层**：主窗口出现、启动期提示框文案、数据隔离提示、关闭时长、单实例；地图渲染内容（ArcGIS 原生渲染）与鼠标拖拽绘制不在 UIA 可见范围，仍归手测。需要已登录且未锁屏的交互式桌面会话，无 CI 环境下只能本机跑；提示框是 ModernWpf ContentDialog，渲染在**主窗口内部**（不是独立顶层窗口），且启动期必须在 `ContentRendered` 之后弹（见 D53）。
 
 ---
 
