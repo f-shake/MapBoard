@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Ogc;
 using Esri.ArcGISRuntime.Symbology;
@@ -147,10 +147,6 @@ namespace MapBoard.Util
                         await Exporter.ExportGeoJsonAsync(path, layer);
                         break;
 
-                    case ExportLayerType.GeoJSONWithStyle:
-                        await Exporter.ExportGeoJsonWithStylesAsync(path, layer);
-                        break;
-
                     case ExportLayerType.Shapefile:
                         await Exporter.ExportShapefileAsync(path, layer);
                         break;
@@ -258,11 +254,8 @@ namespace MapBoard.Util
             {
                 SaveFileDialog dialog = new SaveFileDialog()
                         .AddFilterIf(type == ExportLayerType.LayerPackge, "地图画板图层包", "mblpkg")
-                        //.AddFilterIf(type == ExportLayerType.LayerPackgeRebuild, "图层包", "mblpkg")
-                        //.AddFilterIf(type == ExportLayerType.GISToolBoxZip, "GIS工具箱图层包", "zip")
                         .AddFilterIf(type == ExportLayerType.KML, "KML打包文件", "kmz")
                         .AddFilterIf(type == ExportLayerType.GeoJSON, "GeoJSON文件", "geojson")
-                        .AddFilterIf(type == ExportLayerType.GeoJSONWithStyle, "带样式GeoJSON文件", "geojson")
                         .AddFilterIf(type == ExportLayerType.Shapefile, "Shapefile", "shp")
                         .AddFilterIf(type == ExportLayerType.Csv, "CSV属性表", "csv")
                         .AddFilterIf(type == ExportLayerType.CsvXY, "CSV坐标表", "csv");
@@ -289,7 +282,6 @@ namespace MapBoard.Util
                 SaveFileDialog dialog = new SaveFileDialog()
                 .AddFilterIf(type == ExportMapType.MapPackage, "地图画板地图包", "mbmpkg")
                 .AddFilterIf(type == ExportMapType.MapPackageRebuild, "地图画板地图包", "mbmpkg")
-                //.AddFilterIf(type == ExportMapType.GISToolBoxZip, "GIS工具箱图层包", "zip")
                 .AddFilterIf(type == ExportMapType.KML, "KML打包文件", "kmz")
                 .AddFilterIf(type == ExportMapType.Screenshot, "截图", "png");
                 dialog.FileName = "地图画板 - " + DateTime.Now.ToString("yyyyMMdd-HHmmss");
@@ -306,8 +298,7 @@ namespace MapBoard.Util
         public static string GetImportFeaturePath(ImportLayerType type, Window parentWindow)
         {
             OpenFileDialog dialog = new OpenFileDialog()
-                .AddFilterIf(type == ImportLayerType.Gpx, "GPS轨迹文件", "gpx")
-                .AddFilterIf(type == ImportLayerType.Csv, "CSV表格", "csv");
+                .AddFilterIf(type == ImportLayerType.Gpx, "GPS轨迹文件", "gpx");
             return dialog.GetPath(parentWindow);
         }
 
@@ -323,7 +314,6 @@ namespace MapBoard.Util
             {
                 OpenFileDialog dialog = new OpenFileDialog()
                     .AddFilterIf(type == ImportMapType.MapPackageOverwrite, "地图画板地图包", "mbmpkg")
-                    //.AddFilterIf(type == ImportMapType.MapPackgeAppend, "地图画板地图包", "mbmpkg")
                     .AddFilterIf(type == ImportMapType.LayerPackge, "mblpkg地图画板图层包", "mblpkg")
                     .AddFilterIf(type == ImportMapType.Gpx, "GPS轨迹文件", "gpx")
                     .AddFilterIf(type == ImportMapType.Shapefile, "Shapefile", "shp")
@@ -435,8 +425,6 @@ namespace MapBoard.Util
                         args.SetMessage("正在导入新的地图");
                         await Package.ImportMapAsync(path, layers);
                         break;
-
-                    //case ImportMapType.MapPackgeAppend:
                     //    await Package.ImportMapAsync(path, layers, false);
                     //    break;
 
@@ -502,7 +490,8 @@ namespace MapBoard.Util
                 ip = ip["ftp://".Length..];
             }
             ip = ip.Trim('/').Trim('\\').Replace("：", ":");
-            int port = 21;
+            // 与安卓端内置 FTP 服务的端口保持一致（此前桌面默认 21、安卓监听 2222，导致“一键导出”默认不可用）
+            int port = 2222;
             if (ip.Contains(':'))
             {
                 var parts = ip.Split(':');

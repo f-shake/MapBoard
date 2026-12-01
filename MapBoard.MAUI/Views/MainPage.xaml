@@ -10,51 +10,16 @@
     Loaded="ContentPage_Loaded">
     <ContentPage.Resources>
         <Thickness x:Key="SidePanelPadding">4</Thickness>
-        <Thickness x:Key="MeterBarPadding">4</Thickness>
     </ContentPage.Resources>
     <Grid
         x:Name="grdMain"
         IsClippedToBounds="True"
         RowDefinitions="Auto,*,Auto">
         <Grid
-            x:Name="grdMeter"
-            Padding="{DynamicResource MeterBarPadding}"
-            Background="{AppThemeBinding Light=White,
-                                         Dark=Black,
-                                         Default=Black}"
-            HeightRequest="0">
-            <v:MeterBar x:Name="meterBar" />
-        </Grid>
-        <Grid
             Grid.Row="1"
             IsClippedToBounds="true">
 
             <v:MapPage x:Name="map" />
-
-            <Border
-                x:Name="bdGeoShareError"
-                Margin="0,32,8,0"
-                Padding="6,2"
-                Background="Red"
-                HorizontalOptions="End"
-                IsVisible="False"
-                StrokeThickness="0"
-                VerticalOptions="Start">
-                <Border.StrokeShape>
-                    <RoundRectangle CornerRadius="6" />
-                </Border.StrokeShape>
-                <HorizontalStackLayout Spacing="4">
-                    <Image
-                        Margin="0,1,0,0"
-                        HeightRequest="12"
-                        Source="icon_error.png" />
-                    <Label TextColor="White">位置共享出现错误</Label>
-                </HorizontalStackLayout>
-                <Border.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="GeoShareError_Tapped" />
-                </Border.GestureRecognizers>
-            </Border>
-
             <Grid
                 x:Name="cTrack"
                 Padding="{DynamicResource SidePanelPadding}"

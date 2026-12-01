@@ -253,7 +253,6 @@ namespace MapBoard.Services
             {
                 TotalDistance += distance;
                 TrackOverlay.AddPoint(location.Longitude, location.Latitude, location.Timestamp.LocalDateTime, location.Speed ?? 0d, location.Altitude);
-                await MainMapView.Current.GeoShareService.ReportLocationAsync(location);
                 UpdateGpx(location);
                 lastRecordLocation = location;
                 PointsCount++;

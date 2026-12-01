@@ -1,4 +1,4 @@
-﻿using FzLib;
+using FzLib;
 using FzLib.WPF.Dialog;
 using MapBoard.Model;
 using MapBoard.Mapping;
@@ -70,13 +70,6 @@ namespace MapBoard.UI.Dialog
                 grpFilePath.Visibility = Visibility.Collapsed;
             }
         }
-
-
-        /// <summary>
-        /// 底图类型
-        /// </summary>
-        public IEnumerable<BaseLayerType> BaseLayerTypes { get; } = Enum.GetValues(typeof(BaseLayerType)).Cast<BaseLayerType>().ToList();
-
         /// <summary>
         /// 配置
         /// </summary>
@@ -472,10 +465,6 @@ namespace MapBoard.UI.Dialog
                 map.SetHideWatermark();
             }
             foreach (var map in GpxMapView.Instances)
-            {
-                map.SetHideWatermark();
-            }
-            foreach (var map in TileDownloaderMapView.Instances)
             {
                 map.SetHideWatermark();
             }

@@ -217,7 +217,17 @@ namespace MapBoard.Model
             {
                 Directory.CreateDirectory(dir);
             }
-            File.WriteAllText(path, jsonStr);
+            // 先写临时文件再替换，避免写到一半崩溃把整个图层配置写坏
+            string tempPath = path + ".tmp";
+            File.WriteAllText(tempPath, jsonStr);
+            if (File.Exists(path))
+            {
+                File.Replace(tempPath, path, null);
+            }
+            else
+            {
+                File.Move(tempPath, path);
+            }
         }
 
         /// <summary>

@@ -1,5 +1,6 @@
 using MapBoard.IO.Formats.Gps;
 using System;
+using System.Linq;
 using Xunit;
 
 namespace MapBoard.Tests.IO
@@ -24,7 +25,7 @@ namespace MapBoard.Tests.IO
             segment.Points.Add(new GpxPoint(116.4013, 39.9175, 47.5, new DateTime(2026, 12, 1, 10, 1, 0)));
 
             string xml = document.ToXmlString();
-            // 写出侧含轨迹名（解析侧不读 trk 的子元素，见 D55）
+            // 写出侧含轨迹名；解析侧在 B2 修复 D55 后也会读 trk 的 name/desc 子元素
             Assert.Contains("轨迹一", xml);
             var loaded = GpxSerializer.LoadFromString(xml, "test.gpx");
 
@@ -39,10 +40,9 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public void MultipleTracks_OnlyFirstTrackIsLoaded_D55()
+        public void MultipleTracks_AllTracksAreLoaded_D55()
         {
-            // D55：LoadFromString 用 gpxNode["trk"] 只取第一条 trk，多轨 GPX 会丢轨迹。
-            // 本用例锁定当前行为；修 D55 时改成断言 2 条。
+            // D55：此前 LoadFromString 只取第一条 trk，多轨 GPX 会丢轨迹；现在应当全部读入
             var document = new GpxDocument { Name = "多条" };
             for (int i = 0; i < 2; i++)
             {
@@ -56,13 +56,32 @@ namespace MapBoard.Tests.IO
             }
 
             string xml = document.ToXmlString();
-            // 写出是完整的：两条 trk 都在 XML 里
             int trkCount = System.Text.RegularExpressions.Regex.Matches(xml, "<trk[ >]").Count;
             Assert.Equal(2, trkCount);
 
             var loaded = GpxSerializer.LoadFromString(xml, "multi.gpx");
-            var first = Assert.Single(loaded.Tracks);
-            Assert.Equal(2, first.Segments.Count);
+
+            Assert.Equal(2, loaded.Tracks.Count);
+            Assert.All(loaded.Tracks, t => Assert.Equal(2, t.Segments.Count));
+            Assert.Equal(["轨迹0", "轨迹1"], loaded.Tracks.Select(t => t.Name));
+        }
+
+        [Fact]
+        public void TrackNameAndDescription_RoundTrip_D55()
+        {
+            // D55：name/desc 在 GPX 1.1 里是 trk 的子元素，此前只解析属性导致读不回来
+            var document = new GpxDocument { Name = "文档", Description = "文档说明" };
+            var track = document.CreateTrack();
+            track.Name = "轨迹名";
+            track.Description = "轨迹说明";
+            track.CreateSegment().Points.Add(new GpxPoint(116.4, 39.9, null, null));
+
+            var loaded = GpxSerializer.LoadFromString(document.ToXmlString(), "meta.gpx");
+
+            Assert.Equal("文档说明", loaded.Description);
+            var loadedTrack = Assert.Single(loaded.Tracks);
+            Assert.Equal("轨迹名", loadedTrack.Name);
+            Assert.Equal("轨迹说明", loadedTrack.Description);
         }
 
         [Fact]

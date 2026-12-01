@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -164,10 +164,6 @@ namespace MapBoard.UI.Menu
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.GeoJSON, MainWindow),
                         p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.GeoJSON),
                         "正在导出GeoJSON文件");
-                    AddToMenu(menuExport, "CesiumGeoJSON文件（*.geojson）",
-                        () => IOUtility.GetExportLayerPath(layer, ExportLayerType.GeoJSONWithStyle, MainWindow),
-                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.GeoJSONWithStyle),
-                        "正在导出带样式的GeoJSON文件");
                     AddToMenu(menuExport, "OpenLayers网络地图（文件夹）",
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.OpenLayers, MainWindow),
                         p => ExportOpenLayersLayer(layer, p),
@@ -343,11 +339,53 @@ namespace MapBoard.UI.Menu
                 SnakeBar.ShowError("没有选择任何图层");
                 return;
             }
-            foreach (MapLayerInfo layer in layers)
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            // 两阶段：先把所有图层的数据删完并提交，全部成功之后才动内存与界面。
+            // 这样中途失败时数据库回滚、界面保持原样，“已回滚”才名副其实（D16/D57）
+            Geodatabase geodatabase = MobileGeodatabase.Current;
+            bool ownTransaction = geodatabase != null && !geodatabase.IsInTransaction;
+            if (ownTransaction)
             {
-                await layer.DeleteLayerAsync(MapView.Layers);
+                geodatabase.BeginTransaction();
             }
-            MapView.Layers.Save();
+            try
+            {
+                // 第一阶段：只删数据
+                foreach (IMapLayerInfo layer in layers)
+                {
+                    await layer.DeleteAsync();
+                }
+                if (ownTransaction)
+                {
+                    geodatabase.CommitTransaction();
+                }
+            }
+            catch (Exception ex)
+            {
+                if (ownTransaction && geodatabase.IsInTransaction)
+                {
+                    geodatabase.RollbackTransaction();
+                }
+                App.Log.Error("删除图层失败", ex);
+                await CommonDialog.ShowErrorDialogAsync(ex, "删除图层失败，未做任何更改");
+                return;
+            }
+            // 第二阶段：数据已删，同步内存与视图
+            try
+            {
+                foreach (IMapLayerInfo layer in layers)
+                {
+                    MapView.Layers.RemoveFromMemory(layer);
+                }
+                MapView.Layers.Save();
+            }
+            catch (Exception ex)
+            {
+                App.Log.Error("删除图层后刷新界面失败", ex);
+                await CommonDialog.ShowErrorDialogAsync(ex, "图层数据已删除，但界面刷新失败，请重启程序");
+                return;
+            }
+            App.Log.Info($"删除图层耗时：图层={layers.Count}，总计={watch.ElapsedMilliseconds}ms");
         }
 
         /// <summary>

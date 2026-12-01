@@ -65,26 +65,14 @@ namespace MapBoard.Mapping
             firstPoint = null;
         }
 
-        public string GpxFile { get; private set; }
-
         public async Task<Envelope> LoadColoredGpxAsync(GpxDocument gpx)
         {
             Clear();
-            GpxFile = gpx.FilePath;
             await Task.Run(() =>
             {
                 GpxUtility.LoadColoredGpx(gpx.Tracks[0].GetPoints(), Overlay.Graphics);
             });
             return Overlay.Extent;
         }
-
-        public Polyline LoadLine(IEnumerable<MapPoint> points)
-        {
-            Clear();
-            Polyline line = new Polyline(points, SpatialReferences.Wgs84);
-            Overlay.Graphics.Add(new Graphic(line));
-            return line;
-        }
-
     }
 }

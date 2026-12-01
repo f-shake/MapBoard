@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Mapping;
+using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI.Controls;
 using FzLib;
 using MapBoard.Mapping;
@@ -132,22 +132,17 @@ namespace MapBoard.UI
         /// <param name="layerAction"></param>
         private void ChangeLayerProperty(BaseLayerInfo baseLayer, Action<Layer, BaseLayerInfo> layerAction)
         {
-            List<GeoView> views = [.. MainMapView.Instances, .. BrowseSceneView.Instances, .. GpxMapView.Instances];
+            List<GeoView> views = [.. MainMapView.Instances, .. GpxMapView.Instances];
             foreach (var map in views)
             {
-                Basemap basemap = null;
                 if (map is MapView m)
                 {
-                    basemap = m.Map.Basemap;
-                }
-                else if (map is SceneView s)
-                {
-                    basemap = s.Scene.Basemap;
-                }
-                var arcBaseLayer = basemap.BaseLayers.FirstOrDefault(p => p.Id == baseLayer.TempID.ToString());
-                if (arcBaseLayer != null)
-                {
-                    layerAction(arcBaseLayer, baseLayer);
+                    var basemap = m.Map.Basemap;
+                    var arcBaseLayer = basemap.BaseLayers.FirstOrDefault(p => p.Id == baseLayer.TempID.ToString());
+                    if (arcBaseLayer != null)
+                    {
+                        layerAction(arcBaseLayer, baseLayer);
+                    }
                 }
             }
         }

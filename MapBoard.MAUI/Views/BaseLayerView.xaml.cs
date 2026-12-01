@@ -16,7 +16,6 @@ using Application = Microsoft.Maui.Controls.Application;
 using Switch = Microsoft.Maui.Controls.Switch;
 using MapBoard.Util;
 using System.Reflection.Metadata;
-using static MapBoard.Mapping.CacheableWebTiledLayer;
 using Microsoft.EntityFrameworkCore;
 
 namespace MapBoard.Views;

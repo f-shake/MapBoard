@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Controls;
 using MapBoard.Mapping;
 using System;
@@ -24,10 +24,6 @@ namespace MapBoard.UI.Extension
             if (MapView is MainMapView m)
             {
                 return await m.Editor.GetPointAsync();
-            }
-            else if (MapView is BrowseSceneView s)
-            {
-                return await s.GetPointAsync();
             }
             else
             {

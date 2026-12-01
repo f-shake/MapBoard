@@ -124,7 +124,10 @@ namespace MapBoard.UI.Dialog
             }
             finally
             {
-                for (int i = 0; i < count; i++)
+                // 只把本次被撤销的条目（index 及之后的）标记为不可撤销，
+                // 且用实时数量而不是进入方法时捕获的旧 count
+                int currentCount = layer.Histories.Count;
+                for (int i = index; i < currentCount; i++)
                 {
                     layer.Histories[i].CanUndo = false;
                 }

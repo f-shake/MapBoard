@@ -125,6 +125,38 @@ namespace MapBoard.Tests.Model
             Assert.Equal("图层A", layers[0].Name);
         }
 
+        [Fact]
+        public void Save_ThenLoad_RoundTrips()
+        {
+            using var directory = new TestDirectory();
+            string sourcePath = directory.CreateFile("layers.json", LayersJsonFixtures.TwoLayers);
+            LayerCollection layers = LayerCollection.FromFile(sourcePath);
+            string savedPath = directory.GetPath("saved/layers.json");
+
+            layers.Save(savedPath);
+
+            Assert.True(File.Exists(savedPath));
+            LayerCollection reloaded = LayerCollection.FromFile(savedPath);
+            Assert.Equal(2, reloaded.Count);
+            Assert.Equal(["图层A", "图层B"], reloaded.Select(p => p.Name));
+        }
+
+        [Fact]
+        public void Save_ReplacesExistingFileAndLeavesNoTempFile()
+        {
+            using var directory = new TestDirectory();
+            string sourcePath = directory.CreateFile("layers.json", LayersJsonFixtures.TwoLayers);
+            LayerCollection layers = LayerCollection.FromFile(sourcePath);
+            directory.CreateFile("existing/layers.json", LayersJsonFixtures.EmptyLayers);
+            string targetPath = directory.GetPath("existing/layers.json");
+
+            layers.Save(targetPath);
+
+            Assert.Equal(2, LayerCollection.FromFile(targetPath).Count);
+            // 原子写用的临时文件必须清理干净
+            Assert.False(File.Exists(targetPath + ".tmp"));
+        }
+
         private static void AssertInvalidData(string path)
         {
             var exception = Assert.Throws<InvalidDataException>(() => LayerCollection.FromFile(path));

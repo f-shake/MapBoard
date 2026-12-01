@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Mapping;
+using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Symbology;
 using Esri.ArcGISRuntime.UI;
 using MapBoard.IO.Formats.Gps;
@@ -108,12 +108,6 @@ namespace MapBoard.Mapping.Model
         {
             GraphicsOverlay overlay = GetOverlay(display);
             return overlay.Graphics;
-        }
-
-        public LayerSceneProperties GetSceneProperties(TrackSelectionDisplay display)
-        {
-            GraphicsOverlay overlay = GetOverlay(display);
-            return overlay.SceneProperties;
         }
 
         public void Initialize()

@@ -1,4 +1,4 @@
-﻿<u:DialogWindowBase
+<u:DialogWindowBase
     x:Class="MapBoard.UI.Dialog.SettingDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -17,11 +17,7 @@
     Loaded="Window_Loaded"
     ResizeMode="CanResize"
     mc:Ignorable="d">
-    <u:DialogWindowBase.Resources>
-        <CollectionViewSource
-            x:Key="baseLayerTypes"
-            Source="{Binding BaseLayerTypes}" />
-    </u:DialogWindowBase.Resources>
+    
 
     <TabControl
         x:Name="tab"
@@ -134,50 +130,6 @@
                         </Style>
                     </ComboBox.Style>
                 </ComboBox>
-                <ComboBox
-                    HorizontalAlignment="Stretch"
-                    ui:ControlHelper.Header="用户代理（瓦片下载）"
-                    IsEditable="True"
-                    Text="{Binding Config.Tile_DownloadUserAgent}">
-                    <ComboBox.ItemsSource>
-                        <x:Array Type="{x:Type system:String}">
-                            <system:String>Mozilla/5.0 (Windows NT 6.2; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) QQ/3.3.8.22043 TIM2.0/3.3.8.22043 Chrome/43.0.2357.134 Safari/537.36 QBCore/3.43.1298.400 QQBrowser/9.0.2524.400</system:String>
-                            <system:String>Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.1; Trident/4.0; QQWubi 133; SLCC2; .NET CLR 2.0.50727; .NET CLR 3.5.30729; .NET CLR 3.0.30729; Media Center PC 6.0; CIBA; InfoPath.2)</system:String>
-                            <system:String>ArcGISRuntime-NET/100.13 (Windows 10.0.19044; Win64; WOW64; .NET6.0.2; devmode)</system:String>
-                        </x:Array>
-                    </ComboBox.ItemsSource>
-                    <ComboBox.Resources>
-                        <Style
-                            x:Key="TxtStyle"
-                            BasedOn="{StaticResource ComboBoxTextBoxStyle}"
-                            TargetType="TextBox">
-                            <Setter Property="MaxLines" Value="5" />
-                            <Setter Property="TextWrapping" Value="Wrap" />
-                            <Setter Property="TextAlignment" Value="Left" />
-                        </Style>
-                    </ComboBox.Resources>
-                    <ComboBox.Style>
-                        <Style
-                            BasedOn="{StaticResource DefaultComboBoxStyle}"
-                            TargetType="{x:Type ComboBox}">
-                            <Setter Property="ui:ComboBoxHelper.TextBoxStyle" Value="{StaticResource TxtStyle}" />
-                        </Style>
-                    </ComboBox.Style>
-                </ComboBox>
-                <TextBox
-                    ui:ControlHelper.Header="代理服务器地址（瓦片下载）"
-                    Text="{Binding Config.HttpProxy}" />
-                <ui:NumberBox
-                    ui:ControlHelper.Header="下载并发量（瓦片下载）"
-                    LargeChange="1"
-                    Maximum="10"
-                    Minimum="1"
-                    SmallChange="1"
-                    SpinButtonPlacementMode="Compact"
-                    Text="{Binding Config.Tile_SemaphoreSlim}" />
-                <CheckBox
-                    Content="下载时若文件已存在则覆盖"
-                    IsChecked="{Binding Config.Tile_CoverFile}" />
                 <ui:NumberBox
                     ui:ControlHelper.Header="请求超时（毫秒）"
                     LargeChange="100"
@@ -392,40 +344,6 @@
                             Content="在绘制下一个图形时，保留之前的属性"
                             IsChecked="{Binding Config.RemainAttribute}" />
                     </GroupBox>
-                    <GroupBox Header="捕捉">
-                        <ui:SimpleStackPanel
-                            Orientation="Vertical"
-                            Spacing="8">
-
-                            <CheckBox
-                                Content="绘制时，显示最近的节点和任意点位置"
-                                IsChecked="{Binding Config.ShowNearestPointSymbol}" />
-                            <CheckBox
-                                Content="自动捕捉到最近的节点"
-                                IsChecked="{Binding Config.AutoCatchToNearestVertex}" />
-                            <TextBlock
-                                Opacity="0.7"
-                                Visibility="{Binding Config.AutoCatchToNearestVertex, Converter={StaticResource Bool2VisibilityConverter}, ConverterParameter=i}">
-                                绘制时，按住Ctrl+左键可捕捉最近节点，Shift+左键可捕捉最近任意点。
-                            </TextBlock>
-                            <TextBlock
-                                Opacity="0.7"
-                                Visibility="{Binding Config.AutoCatchToNearestVertex, Converter={StaticResource Bool2VisibilityConverter}}">
-                                <Run>绘制时，直接点击即可捕捉最近节点。此时无法捕捉正在编辑的图形。</Run>
-                                <LineBreak />
-                                <Run>按住Ctrl+左键暂时取消捕捉，Shift+左键可捕捉最近任意点。</Run>
-                            </TextBlock>
-                            <ui:NumberBox
-                                ui:ControlHelper.Header="捕捉范围（像素）"
-                                LargeChange="10"
-                                Maximum="100"
-                                Minimum="2"
-                                SmallChange="5"
-                                SpinButtonPlacementMode="Compact"
-                                Value="{Binding Config.CatchDistance}" />
-                        </ui:SimpleStackPanel>
-                    </GroupBox>
-
                     <GroupBox Header="选择">
                         <ui:SimpleStackPanel
                             Orientation="Vertical"
@@ -435,7 +353,7 @@
                                 IsChecked="{Binding Config.TapToSelect}" />
                             <CheckBox
                                 Content="可以选择全部图层"
-                                IsChecked="{Binding Config.TapToSelect}"
+                                IsChecked="{Binding Config.TapToSelectAllLayers}"
                                 Visibility="{Binding Config.TapToSelect, Converter={StaticResource Bool2VisibilityConverter}}" />
                         </ui:SimpleStackPanel>
                     </GroupBox>
@@ -451,7 +369,7 @@
                                 OnContent="对于较新的格式，将进行转换后显示" />
                             <TextBlock
                                 Opacity="0.7"
-                                Visibility="{Binding Config.AutoCatchToNearestVertex, Converter={StaticResource Bool2VisibilityConverter}}">
+                                Visibility="{Binding Config.ThumbnailCompatibilityMode, Converter={StaticResource Bool2VisibilityConverter}}">
                                 <Run>开启后，若图像为HEIF或AVIF格式，则会生成小尺寸的JPG进行显示</Run>
                                 <LineBreak />
                                 <Run>这能够在没有安装相关插件的计算机中正常显示缩略图，但会稍慢</Run>
@@ -462,85 +380,6 @@
             </ScrollViewer>
         </TabItem>
 
-        <TabItem Header="GPX工具箱">
-            <ScrollViewer
-                Padding="0,0,24,0"
-                HorizontalScrollBarVisibility="Disabled"
-                VerticalScrollBarVisibility="Auto">
-                <ui:SimpleStackPanel Spacing="8">
-                    <GroupBox Header="高程">
-                        <ui:SimpleStackPanel Spacing="8">
-                            <CheckBox
-                                x:Name="chkGpxHeight"
-                                Content="展示高度"
-                                IsChecked="{Binding Config.Gpx_Height}" />
-                            <ui:SimpleStackPanel
-                                x:Name="stkGpxHeight"
-                                IsEnabled="{Binding ElementName=chkGpxHeight, Path=IsChecked}"
-                                Spacing="8">
-                                <CheckBox
-                                    Content="最低高度与地面平齐"
-                                    IsChecked="{Binding Config.Gpx_RelativeHeight}" />
-                                <TextBox
-                                    Width="120"
-                                    HorizontalAlignment="Left"
-                                    ui:ControlHelper.Header="夸大倍率"
-                                    Text="{Binding Config.Gpx_HeightExaggeratedMagnification}" />
-                            </ui:SimpleStackPanel>
-                        </ui:SimpleStackPanel>
-                    </GroupBox>
-                    <GroupBox Header="平滑">
-                        <ui:SimpleStackPanel Spacing="8">
-                            <CheckBox
-                                x:Name="chkGpxAutoSmooth"
-                                Content="自动进行平滑"
-                                IsChecked="{Binding Config.Gpx_AutoSmooth}" />
-                            <CheckBox
-                                Content="仅平滑垂直方向"
-                                IsChecked="{Binding Config.Gpx_AutoSmoothOnlyZ}"
-                                IsEnabled="{Binding ElementName=chkGpxAutoSmooth, Path=IsChecked}" />
-                            <ui:NumberBox
-                                Width="120"
-                                HorizontalAlignment="Left"
-                                ui:ControlHelper.Header="平滑度"
-                                IsEnabled="{Binding ElementName=chkGpxAutoSmooth, Path=IsChecked}"
-                                LargeChange="1"
-                                SmallChange="1"
-                                SpinButtonPlacementMode="Compact"
-                                Value="{Binding Config.Gpx_AutoSmoothLevel}" />
-                        </ui:SimpleStackPanel>
-                    </GroupBox>
-                    <GroupBox Header="异常点筛选">
-                        <ui:SimpleStackPanel
-                            Orientation="Vertical"
-                            Spacing="8">
-                            <ui:NumberBox
-                                ui:ControlHelper.Header="最大可接受点距（m）"
-                                Value="{Binding Config.Gpx_MaxAcceptablePointDistance}" />
-                            <TextBlock
-                                VerticalAlignment="Center"
-                                Opacity="0.7">
-                                当前后两个记录点距离超过该值后，该段被认为是异常数据，将不会显示
-                            </TextBlock>
-                        </ui:SimpleStackPanel>
-                    </GroupBox>
-                    <GroupBox Header="图表">
-                        <ui:SimpleStackPanel
-                            Orientation="Vertical"
-                            Spacing="8">
-                            <CheckBox
-                                Content="在图表中绘制速度点"
-                                IsChecked="{Binding Config.Gpx_DrawPoints}" />
-                            <TextBlock
-                                VerticalAlignment="Center"
-                                Opacity="0.7">
-                                在数据量很大的情况下，绘制点将明显影响程序流畅度
-                            </TextBlock>
-                        </ui:SimpleStackPanel>
-                    </GroupBox>
-                </ui:SimpleStackPanel>
-            </ScrollViewer>
-        </TabItem>
         <TabItem Header="API">
             <ScrollViewer
                 Padding="0,0,24,0"

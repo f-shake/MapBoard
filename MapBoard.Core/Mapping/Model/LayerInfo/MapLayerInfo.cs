@@ -12,7 +12,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
+using MapBoard.Logging;
 using System.Reflection;
 using System.Threading.Tasks;
 using FieldInfo = MapBoard.Model.FieldInfo;
@@ -389,8 +391,34 @@ namespace MapBoard.Mapping.Model
         public async Task DeleteFeaturesAsync(IEnumerable<Feature> features, FeaturesChangedSource source)
         {
             ThrowIfNotEditable(source);
-            await table.DeleteFeaturesAsync(features);
-            NotifyFeaturesChanged(null, features, null, source);
+            var list = features as IList<Feature> ?? features.ToList();
+            // 一批要素放在同一个地理数据库事务内提交，避免出现“删了一半”的中间状态
+            Geodatabase geodatabase = (table as GeodatabaseFeatureTable)?.Geodatabase;
+            bool ownTransaction = geodatabase != null && !geodatabase.IsInTransaction;
+            var watch = Stopwatch.StartNew();
+            if (ownTransaction)
+            {
+                geodatabase.BeginTransaction();
+            }
+            try
+            {
+                await table.DeleteFeaturesAsync(list);
+                if (ownTransaction)
+                {
+                    geodatabase.CommitTransaction();
+                }
+            }
+            catch
+            {
+                if (ownTransaction && geodatabase.IsInTransaction)
+                {
+                    geodatabase.RollbackTransaction();
+                }
+                throw;
+            }
+            long dbMilliseconds = watch.ElapsedMilliseconds;
+            NotifyFeaturesChanged(null, list, null, source);
+            AppLogging.LogInfo($"删除要素耗时：要素={list.Count}，数据库={dbMilliseconds}ms，通知与保存={watch.ElapsedMilliseconds - dbMilliseconds}ms");
         }
 
         /// <summary>
@@ -461,7 +489,7 @@ namespace MapBoard.Mapping.Model
             this.Notify(nameof(NumberOfFeatures));
             var h = new FeaturesChangedEventArgs(this, added, deleted, updated, source);
             FeaturesChanged?.Invoke(this, h);
-            Histories.Add(h);
+            MappingHistory.Add(Histories, h);
         }
 
         /// <summary>

@@ -50,7 +50,6 @@ namespace MapBoard.Views
     public partial class MainPage : ContentPage
     {
         public const int AnimationDurationMs = 250;
-        private Exception lastGeoShareException = null;
         private SidePanelInfo[] sidePanels;
 
         private Dictionary<Type, SidePanelInfo> type2SidePanels;
@@ -83,36 +82,6 @@ namespace MapBoard.Views
 #endif
             }
 
-#if DEBUG && false
-            grdMain.RowDefinitions.Add(new RowDefinition(200));
-            ObservableCollection<string> items = new ObservableCollection<string>()
-            {
-                "调试输出"
-            };
-            CollectionView debugListView = new CollectionView()
-            {
-                ItemsSource = items,
-                ItemTemplate = new DataTemplate(() =>
-                {
-                    var label = new Label();
-                    label.SetBinding(Label.TextProperty, new Binding("."));
-                    return label;
-                }),
-            };
-            items.CollectionChanged += (s, e) =>
-            {
-                try
-                {
-                    debugListView.ScrollTo(items.Count - 1);
-                }
-                catch(Exception ex)
-                { 
-                }
-            };
-            grdMain.Children.Add(debugListView);
-            Microsoft.Maui.Controls.Grid.SetRow(debugListView, grdMain.RowDefinitions.Count - 1);
-            Trace.Listeners.Add(new DebugListener(items));
-#endif
         }
 
         public static MainPage Current { get; private set; }
@@ -180,13 +149,6 @@ namespace MapBoard.Views
         {
             return type2SidePanels.Values.Where(p => !p.Standalone).Any(p => p.IsOpened);
         }
-
-        public bool IsPanelOpened<T>()
-        {
-            var type = typeof(T);
-            return type2SidePanels[type].IsOpened;
-        }
-
         public void OpenOrClosePanel<T>()
         {
             Type type = typeof(T);
@@ -309,7 +271,6 @@ namespace MapBoard.Views
             }
             MainMapView.Current.GeoViewTapped += (s, e) => CloseAllPanel();
             MainMapView.Current.MapViewStatusChanged += MapView_BoardTaskChanged;
-            MainMapView.Current.GeoShareExceptionThrow += GeoShareExceptionThrow;
             MainMapView.Current.MapLoaded += Current_MapLoaded;
 
 #if ANDROID
@@ -352,19 +313,6 @@ namespace MapBoard.Views
         {
             OpenOrClosePanel<FtpView>();
         }
-
-        private async void GeoShareError_Tapped(object sender, TappedEventArgs e)
-        {
-            await DisplayAlert("位置共享错误", lastGeoShareException.Message, "确定");
-            bdGeoShareError.IsVisible = false;
-        }
-
-        private void GeoShareExceptionThrow(object sender, ExceptionEventArgs e)
-        {
-            lastGeoShareException = e.Exception;
-            bdGeoShareError.IsVisible = true;
-        }
-
         private void ImportButton_Clicked(object sender, EventArgs e)
         {
             OpenOrClosePanel<ImportView>();
@@ -470,7 +418,6 @@ namespace MapBoard.Views
                  [
                     new PopupMenuItem("测量长度"),
                     new PopupMenuItem("测量面积"),
-                    new PopupMenuItem("位置共享"),
                     new PopupMenuItem("设置"),
                     new PopupMenuItem("退出")
                  ]);
@@ -483,14 +430,10 @@ namespace MapBoard.Views
                     MainMapView.Current.Editor.StartMeasureArea();
                     break;
                 case 2:
-                    GeoShareConfigPopup popup = new GeoShareConfigPopup();
-                    this.ShowPopup(popup);
-                    break;
-                case 3:
                     SettingPopup popup2 = new SettingPopup();
                     this.ShowPopup(popup2);
                     break;
-                case 4:
+                case 3:
                     if (TrackService.Current != null)
                     {
                         if (!await MainPage.Current.DisplayAlert("退出", "正在进行轨迹记录，是否停止？", "是", "否") == true)
@@ -511,48 +454,23 @@ namespace MapBoard.Views
             }
         }
 
-        private void MeterButton_Clicked(object sender, EventArgs e)
+        private async void MeterButton_Clicked(object sender, EventArgs e)
         {
-            double start = 0;
-            double end = 0;
-            if (grdMeter.Bounds.Height == 0)//需要展开
+            var index = await PopupMenu.PopupMenuAsync(sender as View,
+                 [
+                    new PopupMenuItem("测量长度"),
+                    new PopupMenuItem("测量面积"),
+                 ]);
+            switch (index)
             {
-                end = Bounds.Height / 3;
-                meterBar.OnPanelOpening();
-                SetStatusBarConsidered(false);
-#if ANDROID
-                if (Application.Current.RequestedTheme == AppTheme.Light)
-                {
-                    (Platform.CurrentActivity as MainActivity).SetStatusBarColorBlack(true);
-                }
-#endif
-            }
-            else
-            {
-                start = Bounds.Height / 3;
-                meterBar.OnPanelClosed();
-                SetStatusBarConsidered(true);
-#if ANDROID
-                (Platform.CurrentActivity as MainActivity).SetStatusBarColorBlack(false);
-#endif
-            }
-            grdMeter.Animate("Expand", new Animation(x => grdMeter.HeightRequest = x, start, end, easing: Easing.CubicInOut));
-        }
-
-        private async void RefreshButton_Clicked(object sender, EventArgs e)
-        {
-            var handle = ProgressPopup.Show("正在重载");
-            await Task.Delay(TimeSpan.FromSeconds(0.2));
-            try
-            {
-                await MainMapView.Current.LoadAsync();
-            }
-            finally
-            {
-                handle.Close();
+                case 0:
+                    MainMapView.Current.Editor.StartMeasureLength();
+                    break;
+                case 1:
+                    MainMapView.Current.Editor.StartMeasureArea();
+                    break;
             }
         }
-
         private void SearchOverlay_SearchResultDisplayChanged(object sender, SearchOverlayHelper.SearchResultDisplayChangedEventArgs e)
         {
             if (e.IsVisible)
@@ -573,7 +491,6 @@ namespace MapBoard.Views
         {
 #if ANDROID       
             var statusBarHeight = (Platform.CurrentActivity as MainActivity).GetStatusBarHeight();
-            Resources["MeterBarPadding"] = new Thickness(8, statusBarHeight + 8, 8, 8);
             Resources["SidePanelPadding"] = new Thickness(4, (consider ? statusBarHeight : 0) + 4, 4, 4);
 #endif
         }

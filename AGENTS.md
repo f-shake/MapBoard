@@ -8,7 +8,7 @@
 
 ## 1. 这是什么
 
-以地图为底图的矢量画板软件：图层管理、分类着色、标签标注、查询筛选、绘制/编辑、简单分析（缓冲、相交、裁剪、擦除）、导入导出，附带 GPX 工具箱与瓦片下载拼接器两个内置小工具。
+以地图为底图的矢量画板软件：图层管理、分类着色、标签标注、查询筛选、绘制/编辑、简单分析（缓冲、相交、裁剪、擦除）、导入导出，附内置 GPX 工具箱（B2 起为二维精简版）。
 
 - 2018-11 立项（见 `日志.md`），2019-01-06 首个 git 提交，**单人维护**，master 共 652 个提交。
 - 2025-11 起停更；`origin/dev` 上留有一次 .NET 10 升级（2026-05，提交信息自述“未测试”），未合并。**2026-12 起以 dev 为基线在 `refactor/v2` 分支重构**，不再从 master 开发。
@@ -32,7 +32,7 @@
 
 | 工程 | C# 行数 | 目标框架 | 职责与备注 |
 |---|---:|---|---|
-| `MapBoard.UI` | 18.4k | net10.0-windows10.0.19041 | WPF 桌面端主程序，程序集名 `MapBoard`。101 个 .cs / 46 个 .xaml |
+| `MapBoard.UI` | 约 15k（B2 后） | net10.0-windows10.0.19041 | WPF 桌面端主程序，程序集名 `MapBoard`。约 91 个 .cs / 41 个 .xaml |
 | `MapBoard.Core` | 10.4k | net10.0 | IO（导入导出）、图层模型、瓦片缓存、工程包。**被桌面端与安卓端共用** |
 | `MapBoard.Model` | 2.0k | net10.0 | 纯 DTO（样式、图层信息、工程信息、TrackInfo 等） |
 | `MapBoard.UiTests` | 0.8k | net10.0-windows10.0.19041 | UI 自动化（FlaUI + UIA3），**不引用 `MapBoard.UI`**，黑盒驱动便携副本；不含业务代码 |
@@ -40,7 +40,6 @@
 | `EGIS.ShapeFileLib` | 21.5k | net10.0 | Easy GIS .NET 的私有 fork（2008–2020），unsafe + P/Invoke，LGPL3。**实际只有桌面端建空 shapefile 骨架在用**；B3 将内化并删除 |
 | `EGIS.Projections` | 1.3k | net10.0 | PROJ 绑定，硬编码 `proj_6_1.dll`，仓库里没有对应 DLL，**MapBoard 侧零引用**；B3 删除 |
 | `MapBoard.Extension(.AMap)` | 0.5k | net10.0 | 扩展接口 + 高德实现；程序目录 `Extension.*.dll` 运行时反射加载 |
-| `MapBoard.GeoShare.*` | 0.4k | net10.0 | 独立 ASP.NET Core WebAPI；桌面端不引用，只有 MAUI 引用其 Core |
 | `MapBoard.Package` | — | — | MSIX / `.wapproj`，商店身份 `6510autodotua.598422FC001B6` |
 | `libs/` | — | — | 5 个**闭源托管 DLL**（FzStandardLib、FzCoreLib.Windows、ModernWpf.FzExtension 等），无源码，93 个 .cs 引用 |
 | `Generation/` | — | — | 所有构建产物，被 `.gitignore` 忽略（`/Generation/`）。不在仓库里 |
@@ -133,7 +132,7 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 
 `ReleaseWithoutGDAL` 是 **MSBuild Configuration 名**，靠自动生成的 `RELEASEWITHOUTGDAL` 宏切掉 Gdb 相关代码——**改配置名会静默把 GDAL 带回来**。
 
-**安卓端（B1 起本机可构建）**：`build_apk.ps1` 用 `-f net10.0-android -r android-arm64`，需要 .NET 10 SDK + `maui-android` workload + `C:\Android\sdk` + `C:\Android\jdk`（B1 已装好，见本节开头）。日常构建验证用 `dotnet build MapBoard.MAUI -f net10.0-android -c Debug`。签名配置（keystore 路径、别名、口令）明文写在 `MapBoard.MAUI.csproj:314-317`（B12 处理）。
+**安卓端（B1 起本机可构建）**：`build_apk.ps1` 用 `-f net10.0-android -r android-arm64`，需要 .NET 10 SDK + `maui-android` workload + `C:\Android\sdk` + JDK（实际路径是 `C:\Android\jdk\jdk-21.0.2`，**不是** `C:\Android\jdk`；B2 实测）。构建前必须设置 `ANDROID_HOME` 与 `JAVA_HOME`，否则报 XA5300：`$env:ANDROID_HOME='C:\Android\sdk'; $env:JAVA_HOME='C:\Android\jdk\jdk-21.0.2'`。日常构建验证用 `dotnet build MapBoard.MAUI -f net10.0-android -c Debug`。**手工装 APK 到设备时**（非 IDE 部署）必须加 `-p:AndroidFastDeploymentType=None -p:EmbedAssembliesIntoApk=true`，否则 Debug 包缺程序集，启动即 `SIGABRT: No assemblies found in .../.__override__ ... Assuming this is part of Fast Deployment`（B2 平板手测实测）。签名配置（keystore 路径、别名、口令）明文写在 `MapBoard.MAUI.csproj:314-317`（B12 处理）。
 
 **MSIX**：需要 Windows 10.0.19041 平台工具（本机 Windows Kits 只有 26100），当前不可打包。
 
@@ -152,17 +151,17 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 **坐标**：WGS84 / GCJ02 / BD09 互转（枚举实际只有这三个，没有 CGCS2000）；GPX（WGS84）导入 GCJ02 底图会自动纠偏；非 ASCII 字段名转拼音后入库。已知缺陷 **D54**：`WGS84ToGCJ02` 没调用 `OutOfChina`，境外坐标也会被偏移。
 
 **导入**：Shapefile、MGDB、mbmpkg、mblpkg、KML/KMZ、GeoJSON、GPX、CSV（含 X/Y 列）、CSVXY、照片位置、FileGDB/GDB（需 GDAL）、MMPK、WMS、瓦片源。
-**导出**：mbmpkg、KMZ、GeoJSON（带样式/不带样式）、OpenLayers 目录、Shapefile、属性表 CSV、顶点坐标 CSV。
+**导出**：mbmpkg、KMZ、GeoJSON、OpenLayers 目录、Shapefile、属性表 CSV、顶点坐标 CSV（带样式的自有格式 GeoJSON 已在 B2 移除）。
 
-**交互承诺**：Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y 撤销重做；Enter 起止绘制、Esc 取消、Delete 删节点；Ctrl/Shift 多选、Alt 反选、Ctrl+Shift+右键捕捉；图层顺序即渲染顺序；启动参数 `tile` / `gpx`，`.gpx` / `.mbmpkg` 文件关联。
+**交互承诺**：Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y 撤销重做；Enter 起止绘制、Esc 取消、Delete 删节点；Ctrl/Shift 多选、Alt 反选；图层顺序即渲染顺序；启动参数 `gpx`，`.gpx` / `.mbmpkg` 文件关联。**吸附**由 Esri GeometryEditor 内置 SnapSettings 提供（原先自写的“Ctrl+Shift+右键捕捉”在 B2 中随死代码一并移除，见底账 D58）。
 
 ## 6. 架构现状（重构要面对的债）
 
 **MVVM 是不存在的。** 桌面端 0 个 ViewModel、1 处 `ICommand`、**331 处 XAML 事件处理器（166 个方法）**、92 个 `async void`、**589 处绑定**；基类在构造函数里 `DataContext = this`，属性变更靠 PropertyChanged.Fody 织入。典型的“code-behind + Fody 属性 + 静态单例”混法。
 
-**全局静态状态到处漏。** `Config.Instance` 被 `x:Static` 直接绑进 XAML（120 处）；四个地图视图各自维护 static `Instances` 列表（只增不减）；`BoardTask` 静态状态机；`FolderPaths` 静态构造器里直接建目录。
+**全局静态状态到处漏。** `Config.Instance` 被 `x:Static` 直接绑进 XAML（120 处）；地图视图各自维护 static `Instances` 列表（只增不减，B2 删掉三维后桌面端剩 `MainMapView` / `GpxMapView`）；`BoardTask` 静态状态机；`FolderPaths` 静态构造器里直接建目录。
 
-**ArcGIS 是硬绑定。** WPF 侧 387 处 MapView 相关引用；编辑依赖 `GeometryEditor`/`SnapSettings`；数据存 Esri 移动地理数据库；3D 编辑器是官方 sample 移植；桌面端与安卓端共用同一套 Core。换地图框架 = 换数据格式 + 重写编辑/符号/查询 + 双平台重写。
+**ArcGIS 是硬绑定。** WPF 侧大量 MapView 相关引用；编辑依赖 `GeometryEditor`/`SnapSettings`；数据存 Esri 移动地理数据库；桌面端与安卓端共用同一套 Core。换地图框架 = 换数据格式 + 重写编辑/符号/查询 + 双平台重写。（B2 已删除全部三维代码与瓦片下载拼接器，GPX 工具箱改为二维。）
 
 **生命周期与并发的经典病灶**（卡顿、卡死、内存涨的根因，不是一个 bug）：
 - 每张瓦片新建一个 EF Core `DbContext` 查 SQLite；每个瓦片图层起一个永不取消的 `PeriodicTimer` 后台任务；每张瓦片换一个 `HttpClient`。
@@ -174,13 +173,13 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 
 ## 7. 雷区清单（动手前扫一眼）
 
-1. **编码**：`installer.nsi` 是 GBK 不是 UTF-8；本机所有 `.ps1` 必须存 UTF-8 **带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 的 UTF-8）；`ColorPicker.xaml.cs` 里已有乱码字面量（`"ѡ����ɫ"`）。
+1. **编码**：`installer.nsi` 是 GBK 不是 UTF-8；本机所有 `.ps1` 必须存 UTF-8 **带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 的 UTF-8）；`ColorPicker.xaml.cs` 里已有乱码字面量（`"ѡ����ɫ"`）。B2 扫描确认全仓共 **12 个非 UTF-8 文件**：8 个 `MapBoard.MAUI/Views/*.xaml.cs`（AttributeListPopup、AttributeTablePopup、BaseLayerView、FtpView、ImportView、LayerListView、LayerQueryPopup、TrackView）、`ColorPicker.xaml.cs`、两个 EGIS 源文件、`installer.nsi`。编辑这些文件前先按 GBK 读写或先转码。
 2. **GDAL**：安装路径必须全 ASCII（`FileGeodatabase.cs` 里直接抛错）；只在首次导入 FileGDB 时 `GdalBase.ConfigureAll()`，启动不注册。
-3. **端口**：单实例 IPC 固定 TCP 23456；瓦片离线服务 EmbedIO 固定 8080。
+3. **端口**：单实例 IPC 固定 TCP 23456；安卓内置 FTP 服务固定 2222（桌面“一键导出到 FTP”的默认端口在 B2 统一为 2222）。
 4. **密钥**：APK 签名口令明文入库，`keys\key.keystore` 也在仓库里。重构时轮换，不要继续扩散。
 5. **构建产物**：只进 `Generation/`（已 gitignore）；别把 `bin/`、`obj/` 提交进来。
 6. **跨端**：改 `MapBoard.Core` 时记住它同时被安卓端引用，且安卓上不走 EGIS/GDAL 路径。
-7. **私有 DLL**：`libs/` 里 5 个是闭源二进制，没有源码，改不了；**12 个对话框**（8 个 XAML 根为 `commondialog:CommonDialog`，另 4 个经 `AddLayerDialogBase` 间接继承）的基类在这几个 DLL 里。B4/B5 会内化这两个界面库并删 `libs/`。
+7. **私有 DLL**：`libs/` 里 5 个是闭源二进制，没有源码，改不了；**12 个对话框**（8 个 XAML 根为 `commondialog:CommonDialog`，另 4 个经 `AddLayerDialogBase` 间接继承）的基类在这几个 DLL 里。B4/B5 会内化这两个界面库并删 `libs/`；B5 同时把桌面 UI 库换成 iNKORE.UI.WPF.Modern（见 §8）。
 8. **数据迁移脚本**：`PackageMigration.cs` 里有一段条件疑似写反（`oldFields == null` 就抛，导致后续分支不可达）；`MobileGeodatabase.cs` 有空 catch 让 `Current` 可能为 null。改这里之前先补测试。
 9. **启动期弹框（D53）**：`CommonDialog.ShowErrorDialogAsync` 用的是 ModernWpf `ContentDialog`，必须等窗口**首次渲染完成**（`ContentRendered`）之后才能弹；在 `InitializeAsync` 里直接调用会永久挂起，而且它内部的静态 `CurrentDialog` 串行队列会把后续所有提示一起堵死（用户什么提示都看不到）。已有的三处（加载错误、构造函数里的扩展加载失败、`LoadFile` 的 `.mbmpkg` 询问/报错）都挂在 `MainWindow_ContentRendered` 里；新增启动期提示也必须挂到那之后。
 
@@ -192,12 +191,14 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 - **全部工程 .NET 10**（共享库 net10.0、桌面 net10.0-windows10.0.19041、安卓 net10.0-android）；不做 .NET 11、不做双 SDK。
 - 地图引擎保留 **Esri ArcGIS Runtime 200.8.3**（只升补丁，不升 300.x）；授权/水印问题本轮不处理。
 - **数据格式不改**：`layers.geodatabase`、`layers.json`、`.mbmpkg/.mblpkg` 结构原样，只增强校验与迁移测试。
-- UI 框架不换：桌面 WPF + ModernWpf，安卓 MAUI。
+- UI 框架不换：桌面 WPF，安卓 MAUI；**桌面 UI 库 `ModernWpf 0.9.6` → `iNKORE.UI.WPF.Modern 0.10.2.1`**（2026-12-01 追加决策：随 B5 的 FzLib 界面层内化一起换；`ModernWpf.FzExtension` 绑定 ModernWpf 程序集，不源码化就删不掉 ModernWpf，故两件事必须同批。迁移面 36/46 个 XAML 的 `ui:` xmlns、21 处手写 `using ModernWpf*`，详见 [总规划](docs/refactor/2026-12-refactor-plan.md) §3.1 与风险 R15）。
 - **MVVM 全覆盖**：CommunityToolkit.Mvvm，去掉全仓 PropertyChanged.Fody；仅 5 类保留 code-behind（地图控件、自绘控件、拖拽适配、12 个 CommonDialog 薄壳、窗口生命周期）。
-- **FzLib**：核心只引 NuGet `FzLib 3.3.6`；`FzCoreLib.Windows`/`ModernWpf.FzExtension` 源码内化为新工程 `MapBoard.Wpf`（命名空间 `MapBoard.Wpf.*`），删 `libs/`。
+- **FzLib**：核心只引 NuGet `FzLib 3.3.6`；`FzCoreLib.Windows`/`ModernWpf.FzExtension` 源码内化为新工程 `MapBoard.Wpf`（命名空间 `MapBoard.Wpf.*`），删 `libs/`；界面层内化的同时把 UI 库换成 iNKORE（`ModernWpf.FzExtension` 源码里的 ModernWpf 类型重定向到 `iNKORE.UI.WPF.Modern`），同在 B5 完成。
 - **EGIS**：只取“建空 shapefile 骨架”这一条链路，**自写约 300~400 行 writer**（4 种几何类型空模板 + 按字段表生成 dbf 头），不搬 LGPL 源码；删两个 EGIS 工程与 `geomutil_lib*.dll`。
 - 新增 `MapBoard.Presentation`（net10.0 共享层：服务接口 + ViewModelBase + 共享 VM）。
-- 功能收缩：删全部三维、删瓦片下载拼接器、GPX 工具箱改二维并精简（保留清单见底账 C 节）。
+- 功能收缩：删全部三维、删瓦片下载拼接器、GPX 工具箱改二维并精简（B2 已完成）。放弃带样式的自有格式 GeoJSON 导出、安卓位置共享（GeoShare，含三个工程）与安卓码表；保留扩展机制/高德三件套、FileGDB/GDAL、安卓 FTP、安卓属性表、Esri Toolkit.Maui（2026-12-01 用户裁决）。
+- 依赖：`ImageSharp` 已移除，非通用格式瓦片转 PNG 改由平台钩子 `MapBoard.Mapping.TileImageConverter` 实现（桌面 Magick、安卓系统 Bitmap）；`EmbedIO`、`akgul.Maui.DataGrid`、`Microsoft.CSharp`、UI 三条冗余直引已移除。
+- 撤销历史：保留应用级 Histories，不持久化，最多 20 条，撤销操作不再写入历史（B2）。
 - 本轮不做性能专项；只修台账里属正确性/生命周期的缺陷，并保证不退化。
 - 测试：新增 `MapBoard.Tests`（xUnit，net10.0，单线程），按底账清单补全；`MapBoard.UiTests`（FlaUI/UIA3）覆盖窗口层冒烟，地图渲染与拖拽交互仍靠手测。
 - 流程：每批一次完整五阶段 + 独立 commit，提交标题 `B<N>: ...`；不打每批 tag、不 push（发布 tag 由 B12 打）。
@@ -222,6 +223,7 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0，单线
 - **2026-12-01（B1）**：Esri 四个包升 `200.8.3`——`MapBoard.UI` Debug 构建 0 错误，`verify-ui.ps1` 9/9 通过（1 分 23 秒），真实数据目录未变。依赖：`Magick.NET 15.1.1`、`SQLitePCLRaw 2.1.14` 升级，UI 项目 vulnerable 扫描除 `ImageSharp 3.1.12` 外无高危项；**ImageSharp 停在 3.1.12**（3.2+ 无许可证密钥时 Release 构建直接 error），6 条漏洞登记理由，B2 换 SkiaSharp。
 - **2026-12-01（B1）**：绑定错误基线落盘（`docs\refactor\baseline-bindings.json`）：启动+主窗口路径 `Warning=0 / Error=6`，6 条全来自 `ColorPicker.xaml:296` 的 Brush 双向绑定（已登记 D56）。性能基线复测（Esri 200.8.3 后）：冷启动 1562 ms / 关闭 791 ms、带 129 MB 工程 1795 ms / 1056 ms，均在 B0 值 ±10% 内。
 - **2026-12-01（B1）**：`MapBoard.Tests` 补特征测试（坐标转换、GPX 序列化、瓦片换算、字段类型兼容、SQL 拼接等），测试代码标识符统一改英文；过程中登记 D54（境外坐标仍纠偏）、D55（多轨 GPX 只读第一条）、D56（ColorPicker 绑定错误）。
+- **2026-12-01（B2）**：功能裁剪与清理。删三维（7 文件 1,515 行 + 约 17 处引用）、瓦片下载拼接器（15 文件 + 测试 + README 截图）、GPX 工具箱二维化（删 5 文件 1,710 行，`GpxMapView : MapView`）；死代码/死资源/死配置清理约 1,100 行（`CacheableWebTiledLayer` 删除后 D15/D32/D43 销号）；功能级裁剪：带样式 GeoJSON、安卓 GeoShare（含三个工程）、安卓码表、`Platforms/iOS|MacCatalyst|Tizen`；`ImageSharp → 平台钩子`、移除 `EmbedIO`/`akgul.Maui.DataGrid`/`Microsoft.CSharp` 与 UI 三条冗余直引；Histories 加 20 条上限并修“撤销会写回历史”；要素批量删除外包地理数据库事务、`layers.json` 只对持久化属性落盘并改原子写（D33/D57）；`layers.json` 写盘不再被 `NumberOfFeatures` 触发。缺陷：D19（GPX 缺时间/点数不足降级为 NaN）、D55（多轨与 trk 子元素）、D56（ColorPicker 双向绑定）、D46 修复；新增 D57、D58（自定义捕捉死代码与承诺变更）。构建：桌面 0 错误，MAUI 安卓 0 错误（需 `JAVA_HOME=C:\Android\jdk\jdk-21.0.2`），`MapBoard.Tests` 相关用例 44 条通过。**未做**：1/100/1000 要素删除的实际耗时基线（需要在副本里手测，未在本次跑）；安卓真机手测（无真机，记待验）。
 
 ## 10. 工作约定与文档
 

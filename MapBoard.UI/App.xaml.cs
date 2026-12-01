@@ -1,4 +1,4 @@
-﻿//#define PipeTest
+//#define PipeTest
 using FzLib.Program.Runtime;
 using FzLib.WPF.Dialog;
 using ModernWpf.Controls;
@@ -16,7 +16,6 @@ using System.Windows.Media.Imaging;
 using ModernWpf.Controls.Primitives;
 using System.Windows.Media;
 using MapBoard.UI.GpxToolbox;
-using MapBoard.UI.TileDownloader;
 using log4net.Appender;
 using MapBoard.Util;
 using System.Xml;
@@ -131,7 +130,6 @@ namespace MapBoard
                     string arg = e.Args[0];
                     MainWindow = arg switch
                     {
-                        "tile" => await MainWindowBase.CreateAndShowAsync<TileDownloaderWindow>(),
                         "gpx" => await MainWindowBase.CreateAndShowAsync<GpxWindow>(),
                         string s when s.EndsWith(".mbmpkg") => await MainWindowBase.CreateAndShowAsync<MainWindow>(w => w.LoadFile = arg),
                         string s when s.EndsWith(".gpx") => await MainWindowBase.CreateAndShowAsync<GpxWindow>(w => w.LoadFiles = e.Args),

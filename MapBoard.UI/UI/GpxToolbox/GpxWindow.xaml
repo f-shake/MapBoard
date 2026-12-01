@@ -1,4 +1,4 @@
-﻿<u:MainWindowBase
+<u:MainWindowBase
     x:Class="MapBoard.UI.GpxToolbox.GpxWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -315,7 +315,7 @@
                             <DataGridTextColumn
                                 Binding="{Binding Z, StringFormat={}{0:0.000m}}"
                                 Header="海拔"
-                                IsReadOnly="False" />
+                                IsReadOnly="True" />
                             <DataGridTextColumn
                                 Binding="{Binding Speed, Converter={StaticResource SpeedValueConverter}}"
                                 Header="速度"
@@ -351,47 +351,6 @@
                         Click="IdentifyAllButton_Click"
                         Content="识别轨迹" />
                     <Button
-                        x:Name="btnReset"
-                        Grid.Column="4"
-                        HorizontalAlignment="Stretch"
-                        Content="刷新">
-                        <ui:FlyoutService.Flyout>
-                            <ui:Flyout>
-                                <ui:SimpleStackPanel
-                                    Orientation="Vertical"
-                                    Spacing="8">
-                                    <CheckBox
-                                        Content="自动平滑"
-                                        IsChecked="{Binding Config.Gpx_AutoSmooth}" />
-                                    <CheckBox
-                                        Content="仅平滑高程"
-                                        IsChecked="{Binding Config.Gpx_AutoSmoothOnlyZ}" />
-                                    <ui:NumberBox
-                                        Header="平滑级别"
-                                        Value="{Binding Config.Gpx_AutoSmoothLevel}" />
-                                    <CheckBox
-                                        Content="显示高程"
-                                        IsChecked="{Binding Config.Gpx_Height}" />
-                                    <CheckBox
-                                        Content="显示相对高程"
-                                        IsChecked="{Binding Config.Gpx_HeightExaggeratedMagnification}" />
-                                    <ui:NumberBox
-                                        Header="高程夸大倍率"
-                                        Value="{Binding Config.Gpx_HeightExaggeratedMagnification}" />
-                                    <Button
-                                        HorizontalAlignment="Stretch"
-                                        Click="ResetTrackButton_Click"
-                                        Content="刷新" />
-                                </ui:SimpleStackPanel>
-                            </ui:Flyout>
-                        </ui:FlyoutService.Flyout>
-                    </Button>
-                    <Button
-                        Grid.Row="2"
-                        HorizontalAlignment="Stretch"
-                        Click="RecoverCameraButton_Click"
-                        Content="恢复视角" />
-                    <Button
                         Grid.Row="2"
                         Grid.Column="2"
                         HorizontalAlignment="Stretch"
@@ -410,11 +369,6 @@
             x:Name="grd"
             Grid.Column="2"
             ClipToBounds="True">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="3*" />
-                <RowDefinition Height="0" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
             <Border ClipToBounds="True">
                 <Grid>
                     <mapping:GpxMapView
@@ -425,12 +379,6 @@
 
                 </Grid>
             </Border>
-            <Canvas
-                x:Name="speedChart"
-                Grid.Row="2"
-                ClipToBounds="True"
-                MouseLeave="SpeedChartMouseLeave" />
-            <!--<local:SpeedChart x:Name="speed" Grid.Row="2" />-->
         </Grid>
         <u:MapViewSidePanel
             x:Name="mapInfo"

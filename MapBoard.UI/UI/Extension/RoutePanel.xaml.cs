@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Input;
 using Esri.ArcGISRuntime.Geometry;
@@ -105,10 +105,6 @@ namespace MapBoard.UI.Extension
             if (MapView is MainMapView m)
             {
                 point = await m.Editor.GetPointAsync();
-            }
-            else if (MapView is BrowseSceneView s)
-            {
-                point = await s.GetPointAsync();
             }
             else
             {

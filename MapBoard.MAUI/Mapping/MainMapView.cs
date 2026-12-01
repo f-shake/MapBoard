@@ -25,7 +25,6 @@ using MapBoard.Views;
 using System.Reflection;
 using MapBoard.Models;
 using MapBoard.Services;
-using MapBoard.GeoShare.Core.Dto;
 
 namespace MapBoard.Mapping
 {
@@ -85,9 +84,6 @@ namespace MapBoard.Mapping
             SelectedFeatureChanged += (s, e) => UpdateBoardTask();
             Editor.EditStatusChanged += (s, e) => UpdateBoardTask();
         }
-
-        public event EventHandler<ExceptionEventArgs> GeoShareExceptionThrow;
-
         public event EventHandler MapLoaded;
 
         /// <summary>
@@ -128,9 +124,6 @@ namespace MapBoard.Mapping
         }
 
         public EditHelper Editor { get; private set; }
-
-        public GeoShareService GeoShareService { get; private set; }
-
         /// <summary>
         /// 图层
         /// </summary>
@@ -239,19 +232,6 @@ namespace MapBoard.Mapping
                 GraphicsOverlays.Add(overlay);
                 SearchOverlay = new SearchOverlayHelper(overlay);
             }
-
-            if (GeoShareService == null)
-            {
-                var overlay = new GraphicsOverlay()
-                {
-                    Renderer = new SimpleRenderer(new SimpleMarkerSymbol(SimpleMarkerSymbolStyle.Circle, System.Drawing.Color.Orange, 10)
-                    { Outline = new SimpleLineSymbol(SimpleLineSymbolStyle.Solid, System.Drawing.Color.White, 2) })
-                };
-                GraphicsOverlays.Add(overlay);
-                GeoShareService = new GeoShareService(overlay);
-                GeoShareService.GeoShareExceptionThrow += GeoShareService_GeoShareExceptionThrow;
-                GeoShareService.Start();
-            }
             MapLoaded?.Invoke(this, EventArgs.Empty);
         }
 
@@ -338,12 +318,6 @@ namespace MapBoard.Mapping
                     break;
             }
         }
-
-        private void GeoShareService_GeoShareExceptionThrow(object sender, ExceptionEventArgs e)
-        {
-            GeoShareExceptionThrow?.Invoke(sender, e);
-        }
-
         private async void MainMapView_GeoViewTapped(object sender, GeoViewInputEventArgs e)
         {
             if (Editor.Status is not EditorStatus.NotRunning)
@@ -396,27 +370,6 @@ namespace MapBoard.Mapping
             }
             ShowCalloutForGeoElement(graphic, point, cd);
         }
-
-        private async Task<bool> TapGeoShareOverlay(GeoViewInputEventArgs e)
-        {
-            var result = await IdentifyGraphicsOverlayAsync(GeoShareService.Overlay, e.Position, 10, false, 1);
-            if (result != null && result.Graphics.Count > 0)
-            {
-                var graphic = result.Graphics[0];
-                if (graphic.Attributes.Count == 0)
-                {
-                    return false;
-                }
-                var username = graphic.Attributes[nameof(UserLocationDto.UserName)] as string;
-                var timeString = ((DateTime)graphic.Attributes[nameof(UserLocationDto.Location.Time)]).ToString("yyyy-MM-dd HH:mm:ss");
-                var altitude = (double)graphic.Attributes[nameof(UserLocationDto.Location.Altitude)];
-                var detailString = $"时间：{timeString}{Environment.NewLine}海拔：{altitude:0.0} m";
-                ShowCallout(e.Position, graphic, username, detailString, true);
-                return true;
-            }
-            return false;
-        }
-
         private async Task<bool> TapToSelectFeatureAsync(GeoViewInputEventArgs e)
         {
             IEnumerable<IdentifyLayerResult> results = await IdentifyLayersAsync(e.Position, 10, false, 1);
@@ -446,7 +399,7 @@ namespace MapBoard.Mapping
 
         private async Task<bool> TapToSelectOverlayAsync(GeoViewInputEventArgs e)
         {
-            return await TapTrackOverlay(e) || await TapGeoShareOverlay(e);
+            return await TapTrackOverlay(e);
         }
 
         private async Task<bool> TapTrackOverlay(GeoViewInputEventArgs e)

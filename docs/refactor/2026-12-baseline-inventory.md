@@ -8,6 +8,7 @@
 
 > **B0 进展（2026-12-01）**：D01~D06、D23、D24、D37 已关闭；自动化覆盖范围：D01（包校验侧）、D02/D03（文件级回滚与隔离）、D04、D23（解析与损坏兜底）、D37；D05/D06/D24/D52 与导入编排层为手测（见 B0 计划 §11、§12）。新发现并登记 D52，同批修复。
 
+> **B2 进展（2026-12-01）**：关闭 D07/D15/D16/D19/D21/D26/D30/D31/D32/D33/D43/D44/D46/D50/D55/D56 与 L7；新增并修复 D57（批量删除慢）、D58（自定义捕捉死代码与承诺变更）。D07/D26/D30/D31/D44/D50/D21 属“随功能删除”。平板手测新增 **D59**（MAUI 弹窗/提示投机写法），按用户裁决本轮不修，排到 B10/B11。
 > **UI 自动化批次（2026-12-01，B0 之后）**：建立 `MapBoard.UiTests`（FlaUI/UIA3）与 `scripts/verify-ui.ps1`；随之发现并修复 **D53**（启动期提示框永久挂起，并把后续提示一起堵死）。自动化覆盖扩展到：D02/D23 的**用户可见提示**、启动/关闭、单实例。原“手测未覆盖”清单只剩 4 项（D01 导入零变更、D04 非空目录导出、D05/D52 两档样式、D06 5000+ 要素简化），见 B0 清单 §记录表。
 
 ### P0 数据丢失 / 崩溃（8）
@@ -20,7 +21,7 @@
 | D04 | 导出 OpenLayers 递归删除用户选中目录 | `MapBoard.Core/IO/Formats/OpenLayers.cs:141-145` | 已修（B0） |
 | D05 | GeoJSON 导出对空几何直接 `.IsEmpty` 抛 NRE | `MapBoard.Core/IO/Formats/GeoJson.cs:103-104` | 已修（B0） |
 | D06 | 简化用 `Parallel.ForEach` 并发写普通 `List` | `MapBoard.Core/Util/FeatureUtility.cs:383-391` | 已修（B0） |
-| D07 | 瓦片下载线程直接改 ArcGIS Graphic/Overlay | `MapBoard.UI/Mapping/TileDownloaderMapView.cs:200-203` | 随功能删除（B2，功能整删） |
+| D07 | 瓦片下载线程直接改 ArcGIS Graphic/Overlay | `MapBoard.UI/Mapping/TileDownloaderMapView.cs:200-203` | **已随功能删除（B2）** |
 | D08 | `ConfigureAwait(false)` 后在后台线程操作 GeometryEditor | `MapBoard.UI/Mapping/SelectionHelper.cs:367` | 本轮修（B7 顺带） |
 
 ### P1 功能错误 / 静默失败（16）
@@ -33,13 +34,13 @@
 | D12 | 照片 EXIF 不读 Lat/Lon Ref，南/西半球坐标变正 | `MapBoard.Core/IO/Formats/Photo.cs:146-159` | 本轮修（B6） |
 | D13 | 导入 GPX 返回值被丢弃，`features` 恒 null | `MapBoard.UI/Util/IOUtility.cs:391-399` | 本轮修（B8） |
 | D14 | `ClearSelection` 空选择提前 return，`isClearing` 不复位 | `MapBoard.UI/Mapping/SelectionHelper.cs:207-214` | 本轮修（B7） |
-| D15 | 瓦片缓存层静态单例 DbContext 服务并发请求 | `MapBoard.Core/Mapping/CacheableWebTiledLayer.cs:33,41,97-99` | 本轮修（B7） |
-| D16 | 删除图层吞异常仍从列表移除 | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:323-336` | 本轮修（B6） |
+| D15 | 瓦片缓存层静态单例 DbContext 服务并发请求 | `MapBoard.Core/Mapping/CacheableWebTiledLayer.cs:33,41,97-99` | **已修（B2，随 CacheableWebTiledLayer 删除）** |
+| D16 | 删除图层吞异常仍从列表移除 | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:323-336` | **已修（B2，不再吞异常，改为回滚并提示）** |
 | D17 | 图层加载失败只进 `LoadErrors`，图层消失不可操作 | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:221-229` | 本轮修（B6） |
 | D18 | GPX 坐标/高程用当前区域格式解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:238-239,251,393-394` | 本轮修（B6） |
-| D19 | 无时间戳 GPX 访问 `Time.Value`，空轨迹 `new double[-1]` | `MapBoard.Core/Util/GpxUtility.cs:84-85,102` | 本轮修（B2 GPX 精简时） |
+| D19 | 无时间戳 GPX 访问 `Time.Value`，空轨迹 `new double[-1]` | `MapBoard.Core/Util/GpxUtility.cs:84-85,102` | **已修（B2）** |
 | D20 | GeoJSON 跳过空几何要素但不统计 | `MapBoard.Core/IO/Formats/GeoJson.cs:76-80` | 本轮修（B6） |
-| D21 | 安卓 GeoShare `DispatcherTimer` 创建后从未 Start | `MapBoard.MAUI/Services/GeoShareService.cs:94-95` | 本轮修（B10） |
+| D21 | 安卓 GeoShare `DispatcherTimer` 创建后从未 Start | `MapBoard.MAUI/Services/GeoShareService.cs:94-95` | **随功能删除（B2：GeoShare 已整删）** |
 | D22 | 安卓轨迹保存异常被空 catch 吞 | `MapBoard.MAUI/Services/TrackService.cs:219-231` | 本轮修（B10） |
 | D23 | `layers.json` 被 Newtonsoft 直接解析，无损坏兜底 | `MapBoard.Model/LayerCollection.cs:65` | 已修（B0） |
 | D24 | OpenLayers 失败被内层 catch 后仍提示“导出成功” | `MapBoard.UI/Util/IOUtility.cs:194-207,240` | 已修（B0） |
@@ -49,14 +50,14 @@
 | ID | 问题 | 桶 | 处理 |
 |---|---|---|---|
 | D25 | 侧栏 50ms PeriodicTimer + while 永不停 | UI 生命周期 | 随 MVVM（B9） |
-| D26 | GPX 图表 Timer 从不 Dispose | UI 生命周期 | 随功能精简（B2/B8） |
+| D26 | GPX 图表 Timer 从不 Dispose | UI 生命周期 | **已随图表整删（B2）** |
 | D27 | 瓦片缓存任务/PeriodicTimer 永不取消 | Core | 随门面化（B7） |
 | D28 | 每张瓦片 new HttpClient + 同步读流 | Core | 随门面化（B7） |
 | D29 | 截图 AllocHGlobal 不释放 | UI 导出 | 随修（B9） |
-| D30 | 拼接 Bitmap/Graphics 不 Dispose | 下载器 | 随功能删除（B2） |
-| D31 | 下载断点逻辑错误（暂停后重来） | 下载器 | 随功能删除（B2） |
-| D32 | 导入瓦片缓存与静态 DbContext 同时写 | Core | 本轮修（B7） |
-| D33 | 图层属性变化同步整写 layers.json | Core | 本轮修（B7） |
+| D30 | 拼接 Bitmap/Graphics 不 Dispose | 下载器 | **已随功能删除（B2）** |
+| D31 | 下载断点逻辑错误（暂停后重来） | 下载器 | **已随功能删除（B2）** |
+| D32 | 导入瓦片缓存与静态 DbContext 同时写 | Core | **已修（B2，随 CacheableWebTiledLayer 删除）** |
+| D33 | 图层属性变化同步整写 layers.json | Core | **已修（B2，只对会写盘的属性保存）** |
 | D34 | Load/Reload 重复订阅事件 | Core | 本轮修（B7） |
 | D35 | 四个地图视图 static Instances 只增不减 | UI | 本轮修（B7） |
 | D36 | 右键图层菜单全量查询要素 | UI | 本轮修（B9） |
@@ -66,45 +67,48 @@
 | D40 | `if (true \|\| rebuildFeature)` 强行跳过时间字段 | Core | 本轮修（B6） |
 | D41 | CSV 表头用 DisplayName、时间丢毫秒 | Core | 本轮修（B6） |
 | D42 | Shapefile `UpdateExtentAsync` 未 await | Core | 本轮修（B6） |
-| D43 | 单例 DbContext（CacheableWebTiledLayer）——**与 D15 同一处，本条不单独计数** | Core | 同 D15 |
+| D43 | 单例 DbContext（CacheableWebTiledLayer）——**与 D15 同一处，本条不单独计数** | Core | **已修（B2，随 CacheableWebTiledLayer 删除）** |
 
 D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/生命周期缺陷，顺手在对应批次修，不另设性能优化目标。
 
-> 待补条目：**D51 MAUI Popup 已知问题**（你此前提到“Popup 要修复掉”），B10 批次计划里补复现步骤、期望行为与修复方案后登记。
+> 待补条目：**D51 MAUI Popup 已知问题**（你此前提到“Popup 要修复掉”）——2026-12-01 平板手测已补现象与根因，见下方 **D59**；B10 计划阶段补预期行为与修复方案后正式登记。
 
 ### P3 小问题（7）
 
 | ID | 问题 | 位置 | 处理 |
 |---|---|---|---|
-| D44 | 停止下载后确认关闭要点两次 | `TileDownloaderWindow.xaml.cs:806-820` | 随功能删除（B2） |
+| D44 | 停止下载后确认关闭要点两次 | `TileDownloaderWindow.xaml.cs:806-820` | **已随功能删除（B2）** |
 | D45 | 照片预览临时文件泄漏 | `MapBoard.Core/IO/Formats/Photo.cs:55` | 本轮修（B6） |
-| D46 | GPX 导出 PNG 的 Graphics/Bitmap 不 Dispose | `GpxWindow.xaml.cs:313-322` | 本轮修（B8） |
+| D46 | GPX 导出 PNG 的 Graphics/Bitmap 不 Dispose | `GpxWindow.xaml.cs:313-322` | **已修（B2，截图改用 ArcGIS 导出并释放资源）** |
 | D47 | `MapScalePercent` 越界校验查错字段 | `MapViewSidePanel.xaml.cs:248-254` | 本轮修（B9） |
 | D48 | `IsSelected` 改值不发 PropertyChanged | `FeatureAttributeCollection.cs:37-48` | 本轮修（B6） |
 | D49 | 查询前强制显示图层不恢复 | `QueryFeaturesDialog.xaml.cs:169` | 本轮修（B8） |
-| D50 | GPX 图表每点一个 Geometry + 每点一次 Dispatcher.Invoke | `TimeBasedChartHelper.cs:809-826` | 随精简重写（B2） |
+| D50 | GPX 图表每点一个 Geometry + 每点一次 Dispatcher.Invoke | `TimeBasedChartHelper.cs:809-826` | **已随图表整删（B2）** |
 | D52 | GeoJSON 两档导出的样式开关接反：带样式入口反而走了无样式实现、无样式入口写入了 `style` | `MapBoard.Core/IO/Formats/GeoJson.cs`（`ExportFeatureTableAsync`） | 已修（B0） |
 | D53 | 启动期提示框全部弹不出来：`ShowLoadErrorsAsync` 在窗口渲染完成前调用 `CommonDialog.ShowErrorDialogAsync`，ContentDialog 拿不到窗口宿主而永久挂起；`CommonDialog.ShowAsync` 的静态 `CurrentDialog` 串行队列还会把后续提示（底图/图层加载错误）一起堵死，用户看不到任何数据隔离或加载失败提示。同类问题还存在于构造函数里的扩展加载失败提示、以及 `.mbmpkg` 文件关联启动时的“是否加载地图包”询问与“找不到文件”报错 | `MapBoard.UI/UI/MainWindow.xaml.cs`（`InitializeAsync` 调用点、构造函数、`LoadFile` 分支）、`libs/ModernWpf.FzExtension.dll`（`CommonDialog.ShowAsync`） | 已修（UI 自动化批次：三处全部改到 `ContentRendered` 之后显示，并补异常记录；文件关联启动路径新增命令行用例覆盖） |
 | D54 | 中国坐标系转换不判境外：`WGS84ToGCJ02` / `WGS84ToBD09` 没有调用 `OutOfChina`，境外坐标同样被加偏移（量级数百米）；`ChineseCoordinateTransformation.OutOfChina` 已存在但全仓无人调用 | `MapBoard.Core/Util/ChineseCoordinateTransformation.cs:34-56` | 本轮修（B6，与 GPX/坐标类缺陷同批）；B1 先加特征测试锁定当前行为 |
-| D55 | GPX 解析丢字段：① `LoadFromString` 用 `gpxNode["trk"]` 只取第一条 `trk`（写出侧是完整的），导入多轨 GPX 会丢轨迹；② trk 的子元素（`name`/`desc`）不解析，只读属性（`LoadTrack` 只遍历 `trackNode.Attributes`）；③ 文档级 `Description` 既不写出也不解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:170-221`（解析）、`:264-274`（trk 解析）、`:299-359`（写出） | 本轮修（B2，GPX 工具箱精简时）；B1 用特征测试 `MultipleTracks_OnlyFirstTrackIsLoaded_D55` 锁定当前行为 |
-| D56 | 启动期 6 条绑定错误：`ColorPicker.xaml` 的 `Background="{Binding Path=CurrentColor, Mode=TwoWay}"` 在 `SolidColorBrush`（源）与 `Brush`（目标）之间做 TwoWay 转换，没有默认转换器，运行期报 “Cannot create default converter to perform 'two-way' conversions” ×6（由 B1 的绑定诊断机制测得，见 `docs/refactor/baseline-bindings.json`）。功能上颜色仍显示，但 TwoWay 回写无效且刷错误日志 | `MapBoard.UI/UI/Component/ColorPicker.xaml:296` | 本轮修（B2 删改自绘控件时一并处理；优先把 `Mode=TwoWay` 去掉或补转换器） |
+| D55 | GPX 解析丢字段：① `LoadFromString` 用 `gpxNode["trk"]` 只取第一条 `trk`（写出侧是完整的），导入多轨 GPX 会丢轨迹；② trk 的子元素（`name`/`desc`）不解析，只读属性（`LoadTrack` 只遍历 `trackNode.Attributes`）；③ 文档级 `Description` 既不写出也不解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:170-221`（解析）、`:264-274`（trk 解析）、`:299-359`（写出） | **已修（B2：多轨全部读取、trk 子元素与文档 desc 解析/写出）** |
+| D56 | 启动期 6 条绑定错误：`ColorPicker.xaml` 的 `Background="{Binding Path=CurrentColor, Mode=TwoWay}"` 在 `SolidColorBrush`（源）与 `Brush`（目标）之间做 TwoWay 转换，没有默认转换器，运行期报 “Cannot create default converter to perform 'two-way' conversions” ×6（由 B1 的绑定诊断机制测得，见 `docs/refactor/baseline-bindings.json`）。功能上颜色仍显示，但 TwoWay 回写无效且刷错误日志 | `MapBoard.UI/UI/Component/ColorPicker.xaml:296` | **已修（B2，去掉 TwoWay）** |
+| D57 | 批量删除慢：每次删除都整写 463 KB 的 `layers.json`（UI 线程，且触发它的是 `[JsonIgnore]` 的 `NumberOfFeatures`）、要素删除没有地理数据库事务、图层多选删除是 N 次串行 DDL、删除无重入抑制（连点 Delete 会并发） | `MapLayerInfo.cs`、`MapLayerCollection.cs`、`LayerCollection.cs`、`LayerListPanelHelper.cs` | **已修（B2）**：删除外包事务、写盘只对持久化属性、原子写、图层批删事务化、加删除闸；1/100/1000 耗时基线待手测（见 B2 计划） |
+| D59 | MAUI 弹窗与提示的投机写法（B2 平板手测发现）：`PopupMenu` 用 `ListView + TextCell` 拼菜单、用 `Popup<int?>` + `TryClose` + 吞 `ObjectDisposedException` 处理关闭竞态、靠 `GetVisualTreeDescendants` 反查视觉树定位上下文、固定宽度 200，且 Popup 容器背景未透明导致**深色主题下白框套黑块**；全仓还有 **30 处**直接 `DisplayAlert`、**26 处**散落的 `ShowPopupAsync/ShowPopup/TryClose`、**119 处** `MainPage.Current`/`MainMapView.Current` 静态单例、**38 处** `async void`。属既有技术债，非 B2 引入（`PopupMenu.cs` 自 `2281b14` 未改动）。**根因已定位（2026-12-01 平板手测 + git 对比）**：dev 线 .NET 10 升级 `2281b14` 把 `CommunityToolkit.Maui` 从 11.2 升到 14.1，旧代码的 `Popup { Color = Transparent, Anchor = view }` 被删改成 `Popup<int?>` + `ShowPopupAsync(ppp, PopupOptions{PageOverlayColor})`——v2 版 API 移除了 `Anchor` 与容器 `Color`，于是弹窗**从“锚定在点击的控件旁”变成“屏幕正中”**，同时容器背景失去透明（深色主题白框）。用户 2026-12-01 明确要求把“居中”也作为待修点 | `MapBoard.MAUI/Views/PopupMenu.cs`、各 `Views/*.xaml.cs`、`Mapping/MainMapView.cs` | **本轮不修（2026-12-01 用户裁决）**：视觉缺陷最小修复与写法重写都推迟——B10 升 `CommunityToolkit.Maui` 16 后按新 API 重写 `PopupMenu`（去掉 ListView/TextCell、去反查、抽 `IPopupMenuService`）；30 处 `DisplayAlert`/38 处 `async void`/119 处静态单例随 B11 的 MVVM 迁移收敛到 `IDialogService`/`INavigator` |
+| D58 | 自定义捕捉死代码与失效设置：`EditorHelper.cs:506` 无条件 `return` 使其后 43 行与两个辅助方法成为死代码，三个相关设置项实际永不生效；`AGENTS.md` 里“Ctrl+Shift+右键捕捉”的交互承诺随之失效 | `MapBoard.UI/Mapping/EditorHelper.cs`、`SettingDialog.xaml`、`Config.cs` | **已修（B2）**：删死链与三个设置项，吸附改由 Esri `GeometryEditor.SnapSettings` 内置能力提供，并同步改 AGENTS 的交互承诺；内置吸附的实际手感待手测 |
 
-## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的 4 个 = 38，其中 35 个迁移【B6 8 + B8 20 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
+## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的视图后 37 个，其中 34 个迁移【B6 8 + B8 19 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
 
 | 批次 | View | 迁移类型 |
 |---|---|---|
 | B6 样板 | BufferDialog、CoordinateTransformationDialog、CopyAttributesDialog、SelectLayerDialog、SmoothDialog、ItemsOperaionErrorsDialog、QuerySqlBuilderDialog、OverlayAnalysisDialog（8 个） | Dialog VM + IDialogService |
-| B8 | AddWmsLayerDialog、CreateLayerDialog、ExportLayerDialog、ImportTableDialog、AttributeTableDialog、DefinitionExpressionDialog、FeatureHistoryDialog、SelectFeatureDialog、ShowImageDialog、QueryFeaturesDialog、SearchPanel、ReGeoCodePanel、RoutePanel、SettingDialog、AttributesBar、EditionBar、GetGeometryBar、MeasureBar、SelectionBar、GpxWindow 外壳（20 个） | Dialog/Panel VM + 服务 |
+| B8 | AddWmsLayerDialog、CreateLayerDialog、ExportLayerDialog、AttributeTableDialog、DefinitionExpressionDialog、FeatureHistoryDialog、SelectFeatureDialog、ShowImageDialog、QueryFeaturesDialog、SearchPanel、ReGeoCodePanel、RoutePanel、SettingDialog、AttributesBar、EditionBar、GetGeometryBar、MeasureBar、SelectionBar、GpxWindow 外壳（20 个） | Dialog/Panel VM + 服务 |
 | B9 | BaseLayersPanel、LayerListPanel、LayerSettingPanel、MapViewSidePanel、MainWindow、SplashWindow、App（7 个） | Panel/Main VM + INavigator |
-| B2 删除 | BrowseSceneWindow、GpxBrowseWindow、TileDownloaderWindow、BoundaryInputTable（4 个） | 功能整删 |
+| B2 删除 | BrowseSceneWindow、GpxBrowseWindow、TileDownloaderWindow、BoundaryInputTable、ImportTableDialog（5 个；`ImportTableDialog` 是零调用死窗口，原误列入 B8） | 功能整删 |
 | B10/B11 | MAUI 18 个 XAML（现有 11 个 VM 并层或规范化） | 安卓 VM |
-| 不迁移 | ColorPicker、ColorPickerTextBox、AdvancedColorPickerDialog（3 个；另有 TimeBasedChartHelper 绘制部分同样保留 code-behind） | 保留 code-behind（边界见计划 §3.3） |
+| 不迁移 | ColorPicker、ColorPickerTextBox、AdvancedColorPickerDialog（3 个；`TimeBasedChartHelper` 已在 B2 整文件删除） | 保留 code-behind（边界见计划 §3.3） |
 
 ## C. 功能删除面（B2）
 
-- **三维（7 删 / 12 改）**：删 `BrowseSceneView.cs`(61)、`BrowseSceneWindow.xaml(.cs)`(30/48)、`SceneDrawHelper.cs`(755)、`GpxBrowseWindow.xaml(.cs)`(188/348)、`Model/BrowseInfo.cs`(85)；改 `BaseLayersPanel.xaml.cs:135,143`、`RoutePanel.xaml.cs:107-113`、`ExtensionPanelBase.cs:26-33`、`MainWindow.xaml:78-85`、`MainWindow.xaml.cs:464-474`、`GpxMapView`/`GpxWindow` 的 3D 分支。
+- **三维（7 删 / 约 17 改，B2 实际清单）**：删 `BrowseSceneView.cs`(61)、`BrowseSceneWindow.xaml(.cs)`(30/48)、`SceneDrawHelper.cs`(755)、`GpxBrowseWindow.xaml(.cs)`(188/348)、`Model/BrowseInfo.cs`(85)；改 `BaseLayersPanel.xaml.cs`、`RoutePanel.xaml.cs`、`ExtensionPanelBase.cs`、`MainWindow.xaml(.cs)`、`MapViewSidePanel.xaml.cs`（5 处 `is SceneView` 分支）、`GeoViewHelper.cs`（3 处）、`Config.cs`（4 个字段）、`SettingDialog.xaml`（高程组）、`Core/TrackInfo.cs`（`GetSceneProperties`）、`IMapBoardGeoView.cs`（注释）。
 - **瓦片下载拼接器（15 删 / 10 改）**：删 `TileDownloaderWindow`、`BoundaryInputTable`、`TileDownloaderMapView`、`DownloadStatus`、`TileDownloaderTitleConverter`、`Core/Util/NetUtility.cs`、`Core/Util/TileLocationUtility.cs`、`ProjectInfo/DownloadInfoExtension/TileInfoExtension`、`DownloadInfo/TileInfo/TileSourceCollection`；改 `App.xaml.cs:19,127`、`MainWindow.xaml(.cs)`、`SettingDialog`、`Converters.xaml:15`、`Config.cs:320-368`、`FolderPaths.cs:49-52,85,96,108`、包引用与中央包（EmbedIO）。
-- **不可删**：`XYZTiledLayer`、`TileCacheDbContext/Entity`、`CacheableWebTiledLayer`、`GeoViewHelper` 底图链路。
+- **不可删**：`XYZTiledLayer`、`TileCacheDbContext/Entity`、`GeoViewHelper` 底图链路。（`CacheableWebTiledLayer` 原列为“不可删”，B2 实测确认是死代码并已删除。）
 - **GPX 工具箱**：保留 识别点/轨迹、点表格增删改、连接轨迹、导出 GPX、导出截图；去掉 3D 游览/录制、多轴图表（速度+高程+联动）、XY 平滑与高程编辑、图表装饰；`GpxMapView` 由 `SceneView` 改 `MapView`（`ScreenToLocationAsync`→`ScreenToLocation`，`Camera.Z`→`UnitsPerPixel`）。
 
 ## D. 内存泄漏链（8 条，B7/B9 收口）
@@ -114,10 +118,10 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | L1 | `MainMapView.instances` static → MainMapView → ArcGIS 图层 → 原生 MGDB 句柄 | `MapBoard.UI/Mapping/MainMapView.cs:43,62` |
 | L2 | `Config.Instance.PropertyChanged` 订阅不退订 → 地图/面板/窗口 | `MainView.cs:73`、`MapViewSidePanel.xaml.cs:51`、`LayerListPanel.xaml.cs:50`、`TileDownloaderMapView.cs:82` |
 | L3 | 20Hz `PeriodicTimer` 在 `async void` 死循环，Dispose 永不执行 | `MapViewSidePanel.xaml.cs:209-230` |
-| L4 | GPX 图表 `System.Threading.Timer` 无 Dispose | `TimeBasedChartHelper.cs:36,78-93` |
+| L4 | GPX 图表 `System.Threading.Timer` 无 Dispose | `TimeBasedChartHelper.cs:36,78-93` | **已随图表整删销号（B2）** |
 | L5 | 已关闭对话框被图层反向引用（`Unattached` 不退订） | `LayerDialogBase.cs:35-39,73-78` |
 | L6 | 瓦片图层被永不取消的后台任务钉住 | `XYZTiledLayer.cs:148-151,185` |
-| L7 | 编辑历史 `Histories` 无上限 | `MapLayerInfo.cs:256,461-465` |
+| L7 | 编辑历史 `Histories` 无上限 | `MapLayerInfo.cs:256,461-465` | **已修（B2，上限 20 条）** |
 | L8 | 扩展 `Assembly.LoadFile` 重复加载、静态列表只增 | `ExtensionUtility.cs:24-27,57-101` |
 
 ## E. 测试样本与数据隔离
@@ -134,7 +138,7 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 
 - 启动与关闭：冷启动、加载旧工程、编辑保存、退出备份、重启主窗口。
 - 图层：增删改排序、样式、标签、定义查询、属性表、批量操作。
-- 地图交互：12 条快捷键（Enter/Esc/Delete/Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y/Ctrl 多选/Shift 多选/Alt 反选/Ctrl+Shift+右键捕捉/绘制起止/取消）。
+- 地图交互：快捷键（Enter/Esc/Delete/Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y/Ctrl 多选/Shift 多选/Alt 反选/绘制起止/取消；原“Ctrl+Shift+右键捕捉”已在 B2 随死代码移除，吸附由 Esri 内置 SnapSettings 提供）。
 - 导入导出：SHP/MGDB/mbmpkg/KML/GeoJSON/CSV/GPX 各一次 round-trip。
 - 扩展：`Extension.*.dll` 存在与缺失两种情况都能启动、失败有可见提示。
 - 安卓：安装启动、轨迹记录、地图浏览、Popup 交互。

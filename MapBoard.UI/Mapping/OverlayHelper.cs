@@ -344,34 +344,6 @@ namespace MapBoard.Mapping
         }
         #endregion 地理逆编码
 
-        #region 最近结点
-        public void SetNearestPointPoint(MapPoint point)
-        {
-            if (drawOverlay.Graphics.Any(p => p.Attributes["Type"].Equals(2)))
-            {
-                drawOverlay.Graphics.Remove(drawOverlay.Graphics.First(p => p.Attributes["Type"].Equals(2)));
-            }
-            if (point != null)
-            {
-                var g = new Graphic(point, new SimpleMarkerSymbol(SimpleMarkerSymbolStyle.Square, Color.Yellow, 6));
-                g.Attributes.Add("Type", 2);
-                drawOverlay.Graphics.Add(g);
-            }
-        }
 
-        public void SetNearestVertexPoint(MapPoint point)
-        {
-            if (drawOverlay.Graphics.Any(p => p.Attributes["Type"].Equals(1)))
-            {
-                drawOverlay.Graphics.Remove(drawOverlay.Graphics.First(p => p.Attributes["Type"].Equals(1)));
-            }
-            if (point != null)
-            {
-                var g = new Graphic(point, new SimpleMarkerSymbol(SimpleMarkerSymbolStyle.Square, Color.Red, 6));
-                g.Attributes.Add("Type", 1);
-                drawOverlay.Graphics.Add(g);
-            }
-        }
-        #endregion
     }
 }

@@ -203,7 +203,6 @@ public partial class TrackView : ContentView, ISidePanel
     {
         try
         {
-            Config.Instance.IsTracking = true;
             StartTrack();
             //UpdateButtonsVisible(true);
         }

@@ -1,4 +1,3 @@
-﻿//#define CHECK_TOTAL_POINTS_COUNT_AND_DISTANCE
 
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
@@ -17,7 +16,6 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
-using static MapBoard.UI.GpxToolbox.GpxSymbolResources;
 using Envelope = Esri.ArcGISRuntime.Geometry.Envelope;
 using Esri.ArcGISRuntime.Symbology;
 using System.Diagnostics;
@@ -49,13 +47,10 @@ namespace MapBoard.UI.GpxToolbox
     /// </summary>
     public partial class GpxWindow : MainWindowBase
     {
-        private TimeBasedChartHelper<GpxPoint, GpxPoint, GpxPoint> chartHelper;
-
         public GpxWindow()
         {
             InitializeComponent();
             arcMap.Tracks = Tracks;
-            InitializeChart();
             ListViewHelper<TrackInfo> lvwHelper = new ListViewHelper<TrackInfo>(lvwFiles);
             lvwHelper.EnableDragAndDropItem();
             mapInfo.Initialize(arcMap);
@@ -114,10 +109,11 @@ namespace MapBoard.UI.GpxToolbox
         }
 
         /// <summary>
-        /// 刷新轨迹的信息、表格和图表
+        /// 刷新点表格中的速度列。
+        /// 图表已经移除，但速度仍会写入<see cref="GpxPoint.Speed"/>供表格显示，因此这里的两次平滑计算必须保留。
         /// </summary>
         /// <returns></returns>
-        private async Task UpdateUI()
+        private async Task UpdateSpeedsAsync()
         {
             try
             {
@@ -129,14 +125,10 @@ namespace MapBoard.UI.GpxToolbox
                     GpxUtility.GetMeanFilteredSpeeds(pointPoints, 3, true);
                     GpxUtility.GetMeanFilteredSpeeds(linePoints, 19, true);
                 });
-                chartHelper.DrawActionAsync = () =>
-                    DrawChartAsync(pointPoints, linePoints);
-
-                chartHelper.BeginDraw();
             }
             catch (Exception ex)
             {
-                App.Log.Error("绘制GPX图表失败", ex);
+                App.Log.Error("计算GPX速度失败", ex);
             }
         }
         private async void Window_Closing(object sender, CancelEventArgs e)
@@ -170,20 +162,6 @@ namespace MapBoard.UI.GpxToolbox
         #endregion
 
         #region 轨迹操作
-
-        /// <summary>
-        /// 单击高程偏移按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void ElevationOffsetMenu_Click(object sender, RoutedEventArgs e)
-        {
-            double? num = await CommonDialog.ShowDoubleInputDialogAsync("请选择整体移动高度，向上为正（m）");
-            if (num.HasValue)
-            {
-                GpxTrack.Points.ForEach(p => p.Z += num.Value);
-            }
-        }
 
         /// <summary>
         /// 单击识别所有轨迹按钮
@@ -230,61 +208,22 @@ namespace MapBoard.UI.GpxToolbox
         /// <param name="e"></param>
         private void OperationButton_Click(object sender, RoutedEventArgs e)
         {
-            MenuItem menuHeightSmooth = new MenuItem() { Header = "高度平滑" };
-            menuHeightSmooth.Click += (p1, p2) => SmoothAsync(false, true);
-            MenuItem menuSmooth = new MenuItem() { Header = "平滑" };
-            menuSmooth.Click += (p1, p2) => SmoothAsync(true, true);
-            MenuItem menuHeightOffset = new MenuItem() { Header = "高度整体偏移" };
-            menuHeightOffset.Click += ElevationOffsetMenu_Click;
             MenuItem menuSpeed = new MenuItem() { Header = "计算速度" };
             menuSpeed.Click += SpeedButton_Click;
-
-            //MenuItem menuDeletePoints = new MenuItem() { "删除一个区域的所有点" };
-            //menuDeletePoints.Click += DeletePointsMenu_Click;
 
             ContextMenu menu = new ContextMenu()
             {
                 PlacementTarget = sender as FrameworkElement,
                 Placement = System.Windows.Controls.Primitives.PlacementMode.Top,
-                Items = { menuSmooth, menuHeightSmooth, menuHeightOffset, menuSpeed },
+                Items = { menuSpeed },
                 IsOpen = true,
             };
         }
 
-        /// <summary>
-        /// 单击恢复相机视角按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void RecoverCameraButton_Click(object sender, RoutedEventArgs e)
-        {
-            MapPoint centerPoint = arcMap.ScreenToBaseSurface(new System.Windows.Point(arcMap.ActualWidth / 2, arcMap.ActualWidth / 2));
-            Camera camera = new Camera(new MapPoint(centerPoint.X, centerPoint.Y, arcMap.Camera.Location.Z), 0, 0, 0);
-            await arcMap.SetViewpointCameraAsync(camera);
-        }
-
-        /// <summary>
-        /// 单击重置轨迹按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void ResetTrackButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (GpxTrack == null)
-            {
-                return;
-            }
-
-            IsEnabled = false;
-            ReloadTrack();
-            FlyoutService.GetFlyout(btnReset).Hide();
-            IsEnabled = true;
-        }
-
-        private void ReloadTrack()
+        private async void ReloadTrack()
         {
             arcMap.LoadTrack(GpxTrack, true);
-            UpdateUI();
+            await UpdateSpeedsAsync();
         }
 
         /// <summary>
@@ -310,14 +249,8 @@ namespace MapBoard.UI.GpxToolbox
                     }
                     else if (path.EndsWith(".png"))
                     {
-                        PanelExport export = new PanelExport(grd, 0, VisualTreeHelper.GetDpi(this).DpiScaleX, VisualTreeHelper.GetDpi(this).DpiScaleX);
-                        var bitmap = export.GetBitmap().ToBitmap();
-
-                        Graphics g = Graphics.FromImage(bitmap);
-                        Bitmap image = await arcMap.GetImageAsync(GeoViewHelper.GetWatermarkThickness());
-
-                        g.DrawImage(image, 0, 0, image.Width, image.Height);
-                        g.Flush();
+                        //只导出地图本身（图表已移除），水印裁切由运行时统一处理
+                        using Bitmap bitmap = await arcMap.GetImageAsync(GeoViewHelper.GetWatermarkThickness());
                         bitmap.Save(path);
                     }
                     else
@@ -331,44 +264,6 @@ namespace MapBoard.UI.GpxToolbox
                     App.Log.Error("导出失败", ex);
                     await CommonDialog.ShowErrorDialogAsync(ex, "导出失败");
                 }
-            }
-        }
-
-        /// <summary>
-        /// 平滑轨迹
-        /// </summary>
-        /// <param name="xy"></param>
-        /// <param name="z"></param>
-        /// <returns></returns>
-        private async Task SmoothAsync(bool xy, bool z)
-        {
-            if (lvwFiles.SelectedItem == null)
-            {
-                SnakeBar.ShowError("请先选择一段轨迹！");
-                return;
-            }
-            TrackInfo track = lvwFiles.SelectedItem as TrackInfo;
-            var points = track.Track.GetPoints();
-            int count = points.Count;
-            int? result = await CommonDialog.ShowIntInputDialogAsync($"请输入平滑度（0~{count}）");
-            if (result.HasValue)
-            {
-                int num = result.Value;
-                if (num < 2 || num >= count)
-                {
-                    await CommonDialog.ShowErrorDialogAsync("输入的数值超出范围");
-                    return;
-                }
-                if (z && points.All(p => p.Z.HasValue))
-                {
-                    GpxUtility.Smooth(points, num, p => p.Z.Value, (p, v) => p.Z = v);
-                }
-                if (xy)
-                {
-                    GpxUtility.Smooth(points, num, p => p.X, (p, v) => p.X = v);
-                    GpxUtility.Smooth(points, num, p => p.Y, (p, v) => p.Y = v);
-                }
-                arcMap.LoadTrack(GpxTrack, true);
             }
         }
 
@@ -410,10 +305,6 @@ namespace MapBoard.UI.GpxToolbox
         #endregion 左下角按钮
 
         #region 文件操作
-        /// <summary>
-        /// 选择的GPX文件是否全部点都提供了高度和时间信息
-        /// </summary>
-        private bool hasZAndTimeInfo;
 
         /// <summary>
         /// 文件拖放，加载文件
@@ -426,34 +317,6 @@ namespace MapBoard.UI.GpxToolbox
             {
                 return;
             }
-
-#if CHECK_TOTAL_POINTS_COUNT_AND_DISTANCE
-            int points = 0;
-            double total = 0;
-            foreach (var file in files)
-            {
-                try
-                {
-                    var gpx = GpxSerializer.LoadFromString(File.ReadAllText(file), file);
-                    foreach (var track in gpx.Tracks)
-                    {
-                        foreach (var seg in track.Segments)
-                        {
-                            points += seg.Points.Count;
-                            total += seg.Points.GetDistance();
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-
-                }
-            }
-
-            await CommonDialog.ShowOkDialogAsync("提示", $"共检测到{points / 10000.0:F1}万个点，约{total / 1000.0:F0}千米长度的轨迹文件。");
-            return;
-
-#endif
 
             List<string> fileList = new List<string>();
             foreach (var file in files)
@@ -502,7 +365,6 @@ namespace MapBoard.UI.GpxToolbox
                 {
                     GpxTrack = null;
                     this.Notify(nameof(GpxTrack));
-                    chartHelper.Initialize();
                     return;
                 }
 
@@ -510,7 +372,6 @@ namespace MapBoard.UI.GpxToolbox
                 {
                     GpxTrack = null;
                     this.Notify(nameof(GpxTrack));
-                    chartHelper.Initialize();
                 }
                 else
                 {
@@ -521,16 +382,7 @@ namespace MapBoard.UI.GpxToolbox
 
                     this.Notify(nameof(GpxTrack));
 
-                    hasZAndTimeInfo = GpxTrack.Points.All(p => p.Z.HasValue && p.Time.HasValue);
-
-                    if (hasZAndTimeInfo)
-                    {
-                        await Task.WhenAll(ZoomToTrackAsync(), UpdateUI());
-                    }
-                    else
-                    {
-                        await ZoomToTrackAsync();
-                    }
+                    await Task.WhenAll(ZoomToTrackAsync(), UpdateSpeedsAsync());
                 }
             }
             catch (Exception ex)
@@ -568,10 +420,6 @@ namespace MapBoard.UI.GpxToolbox
                     var menuZoom = new MenuItem() { Header = "缩放到轨迹" };
                     menuZoom.Click += async (s, e) => await ZoomToTrackAsync();
                     menu.Items.Add(menuZoom);
-
-                    var menuBrowse = new MenuItem() { Header = "游览" };
-                    menuBrowse.Click += (s, e) => new GpxBrowseWindow(lvwFiles.SelectedItem as TrackInfo).Show();
-                    menu.Items.Add(menuBrowse);
                 }
                 menu.IsOpen = true;
             }
@@ -787,15 +635,14 @@ namespace MapBoard.UI.GpxToolbox
         /// <param name="e"></param>
         private void PointsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (grdPoints.SelectedItem is GpxPoint point && !double.IsNaN(point.Z.Value) && point.Y != 0)
+            // 有没有高程与“能否在地图上选中这个点”无关，只排除明显无效的坐标
+            if (grdPoints.SelectedItem is GpxPoint point && point.Y != 0)
             {
                 arcMap.SelectPoint(point);
-                chartHelper.SetLine(point.Time.Value);
             }
             else
             {
                 arcMap.UnselectAllPoints();
-                chartHelper.ClearLine();
             }
         }
 
@@ -817,104 +664,7 @@ namespace MapBoard.UI.GpxToolbox
 
         #endregion 点菜单
 
-        #region 图表
 
-        /// <summary>
-        /// 绘制图表
-        /// </summary>
-        /// <param name="points"></param>
-        /// <param name="lines"></param>
-        /// <returns></returns>
-        private async Task DrawChartAsync(IEnumerable<GpxPoint> points, IEnumerable<GpxPoint> lines)
-        {
-            try
-            {
-                //1、初始化
-                chartHelper.Initialize();
-
-                //2、绘制坐标轴和网格
-                await Task.WhenAll(
-                 chartHelper.DrawAxisAsync(lines, true,
-                       new TimeBasedChartHelper<GpxPoint, GpxPoint, GpxPoint>.CoordinateSystemSetting<GpxPoint>()
-                       {
-                           XAxisValueConverter = p => p.Time.Value,
-                           YAxisValueConverter = p => p.Speed,
-                       }),
-
-                 chartHelper.DrawAxisAsync(GpxTrack.Points.Where(p => !double.IsNaN(p.Z.Value)),
-                    false, new TimeBasedChartHelper<GpxPoint, GpxPoint, GpxPoint>.CoordinateSystemSetting<GpxPoint>()
-                    {
-                        XAxisValueConverter = p => p.Time.Value,
-                        YAxisValueConverter = p => p.Z.Value,
-                    }),
-                 chartHelper.DrawAxisAsync(points, false,
-                        new TimeBasedChartHelper<GpxPoint, GpxPoint, GpxPoint>.CoordinateSystemSetting<GpxPoint>()
-                        {
-                            XAxisValueConverter = p => p.Time.Value,
-                            YAxisValueConverter = p => p.Speed,
-                        }));
-
-                //3、绘制数据
-                await Task.WhenAll(
-                 chartHelper.DrawPolygonAsync(GpxTrack.Points, 1),
-          chartHelper.DrawPointsAsync(points, 0, Config.Instance.Gpx_DrawPoints),
-                 chartHelper.DrawLinesAsync(lines, 0));
-
-                //4、重新排版
-                await chartHelper.StretchToFitAsync();
-            }
-            catch (Exception ex)
-            {
-                App.Log.Error("绘制图形失败：" + ex.Message);
-            }
-        }
-
-        /// <summary>
-        /// 初始化图表，设置<see cref="TimeBasedChartHelper{TPoint, TLine, TPolygon}"/>的各项属性
-        /// </summary>
-        private void InitializeChart()
-        {
-            chartHelper = new TimeBasedChartHelper<GpxPoint, GpxPoint, GpxPoint>(speedChart);
-
-            chartHelper.XAxisLineValueConverter = p => p.Time.Value;
-            chartHelper.XAxisPointValueConverter = p => p.Time.Value;
-            chartHelper.XAxisPolygonValueConverter = p => p.Time.Value;
-
-            chartHelper.YAxisPointValueConverter = p => p.Speed;
-            chartHelper.YAxisLineValueConverter = p => p.Speed;
-            chartHelper.YAxisPolygonValueConverter = p => p.Z.Value;
-            chartHelper.XLabelFormat = p => p.ToString("HH:mm");
-            chartHelper.YLabelFormat = p => $"{p}m/s {(p * 3.6).ToString(".0")}km/h";
-            chartHelper.ToolTipConverter = p =>
-            {
-                StringBuilder sb = new StringBuilder();
-                sb.AppendLine(p.Time.Value.ToString("HH:mm:ss"));
-                sb.Append(p.Speed.ToString("0.00")).AppendLine("m/s");
-                sb.Append((3.6 * p.Speed).ToString("0.00")).AppendLine("km/h");
-                if (p.Z.HasValue)
-                {
-                    sb.Append(p.Z.Value.ToString("0.00")).Append('m');
-                }
-                return sb.ToString();
-            };
-
-            chartHelper.MouseOverPoint += (p1, p2) =>
-            {
-                arcMap.SelectPoint(p2.Item);
-            };
-            chartHelper.LinePointEnable = (p1, p2) => (p2.Time.Value - p1.Time.Value) < TimeSpan.FromSeconds(200);
-        }
-
-        /// <summary>
-        /// 鼠标移开速度图表
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void SpeedChartMouseLeave(object sender, MouseEventArgs e)
-        {
-            arcMap.UnselectAllPoints();
-        }
-        #endregion
 
     }
 }

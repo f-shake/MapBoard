@@ -52,7 +52,31 @@ namespace MapBoard
 #if DEBUG
             builder.Logging.AddDebug();
 #endif
+            RegisterTileImageConverter();
             return builder.Build();
+        }
+
+        /// <summary>
+        /// 注册非通用格式瓦片转 PNG 的安卓实现，供 Core 的 XYZTiledLayer 调用
+        /// </summary>
+        private static void RegisterTileImageConverter()
+        {
+#if ANDROID
+            MapBoard.Mapping.TileImageConverter.ConvertToPngAsync = bytes => Task.Run(() =>
+            {
+                using var bitmap = Android.Graphics.BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length);
+                if (bitmap == null)
+                {
+                    return null;
+                }
+                using var stream = new System.IO.MemoryStream();
+                if (!bitmap.Compress(Android.Graphics.Bitmap.CompressFormat.Png, 100, stream))
+                {
+                    return null;
+                }
+                return stream.ToArray();
+            });
+#endif
         }
     }
 }

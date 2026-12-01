@@ -21,7 +21,6 @@ namespace MapBoard
         private static Config instance;
         private bool canRotate = false;
         private bool enableBasemapCache = true;
-        private bool isTracking;
         private string lastCrashFile;
         private bool groupLayers;
         private double maxScale = 100;
@@ -72,13 +71,6 @@ namespace MapBoard
             set => this.SetValueAndNotify(ref enableBasemapCache, value, nameof(EnableBasemapCache));
         }
 
-        public GeoShareConfig GeoShare { get; set; } = new GeoShareConfig();
-        public bool IsTracking
-        {
-            get => isTracking;
-            set => this.SetValueAndNotify(ref isTracking, value, nameof(IsTracking));
-        }
-
         public string LastCrashFile
         {
             get => lastCrashFile;
@@ -111,8 +103,6 @@ namespace MapBoard
 
         public bool UseReticleInDraw {  get; set; }
         public bool UseReticleInMeasure {  get; set; }
-        public int MeterSpeedAlgorithm { get; set; }
-        public int MeterStayTooLongSecond { get; set; } = 5;
 
         /// <summary>
         /// 保存配置到默认文件

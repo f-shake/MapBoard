@@ -87,7 +87,6 @@
     </Resource>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="CsvHelper" />
     <PackageReference Include="DesktopBridge.Helpers" />
     <PackageReference Include="Esri.ArcGISRuntime.WPF" />
     <PackageReference Include="FluentFTP" />
@@ -99,13 +98,10 @@
     <PackageReference Include="JKang.IpcServiceFramework.Client.Tcp" />
     <PackageReference Include="JKang.IpcServiceFramework.Hosting.Tcp" />
     <PackageReference Include="log4net" />
-    <PackageReference Include="Magick.NET-Q8-AnyCPU" />
-    <PackageReference Include="Microsoft.CSharp" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="ModernWpfUI" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="PropertyChanged.Fody" />
-    <PackageReference Include="System.Drawing.Common" />
     <PackageReference Include="MaxRev.Gdal.WindowsRuntime.Minimal"   Condition="'$(Configuration)' != 'ReleaseWithoutGDAL'"/>
   </ItemGroup>
   <ItemGroup>

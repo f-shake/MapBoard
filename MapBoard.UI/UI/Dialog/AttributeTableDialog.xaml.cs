@@ -319,12 +319,6 @@ namespace MapBoard.UI.Dialog
             editedAttributes.Clear();
             this.Notify(nameof(EditedFeaturesCount));
         }
-        private void SelectButton_Click(object sender, RoutedEventArgs e)
-        {
-            var feature = ((sender as Button).Tag as FeatureAttributeCollection).Feature;
-            MapView.Selection.Select(feature, true);
-        }
-
         /// <summary>
         /// 图层中选择的要素修改后，同步更新属性表
         /// </summary>

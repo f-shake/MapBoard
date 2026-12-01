@@ -1,4 +1,4 @@
-﻿<local:MainWindowBase
+<local:MainWindowBase
     x:Class="MapBoard.UI.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -76,25 +76,10 @@
                             </MenuItem>
                             <Separator />
                             <MenuItem
-                                Click="BrowseSceneMenu_Click"
-                                Header="3D浏览"
-                                Visibility="Collapsed">
-                                <MenuItem.Icon>
-                                    <ui:FontIcon Glyph="&#xE909;" />
-                                </MenuItem.Icon>
-                            </MenuItem>
-                            <MenuItem
                                 Click="GpxMenu_Click"
                                 Header="GPX工具箱">
                                 <MenuItem.Icon>
                                     <ui:FontIcon Glyph="&#xE707;" />
-                                </MenuItem.Icon>
-                            </MenuItem>
-                            <MenuItem
-                                Click="TileMenu_Click"
-                                Header="地图瓦片下载器">
-                                <MenuItem.Icon>
-                                    <ui:FontIcon Glyph="&#xE826;" />
                                 </MenuItem.Icon>
                             </MenuItem>
                             <Separator />
@@ -150,8 +135,7 @@
                 <Border ClipToBounds="True">
                     <map:MainMapView
                         x:Name="arcMap"
-                        PreviewDrop="ArcMap_PreviewDrop"
-                        ViewpointChanged="ArcMap_ViewpointChanged" />
+                        PreviewDrop="ArcMap_PreviewDrop" />
                 </Border>
                 <Border
                     x:Name="bdMapInfo"

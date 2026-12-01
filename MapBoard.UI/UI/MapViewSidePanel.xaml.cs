@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using FzLib;
 using MapBoard.Extension;
@@ -48,7 +48,6 @@ namespace MapBoard.UI
         public MapViewSidePanel()
         {
             InitializeComponent();
-            Config.Instance.PropertyChanged += Config_PropertyChanged;
         }
 
         /// <summary>
@@ -68,13 +67,7 @@ namespace MapBoard.UI
             searchPanel.Initialize(mapView);
             routePanel.Initialize(mapView);
             reGeoCodePanel.Initialize(mapView);
-            if (mapView is SceneView)
-            {
-                bdViewPointInfo.Visibility = Visibility.Collapsed;
-                bdScale.Visibility = Visibility.Collapsed;
-                bdLocation.Visibility = Visibility.Collapsed;
-            }
-            else if (mapView is MapView m)
+            if (mapView is MapView m)
             {
                 m.LocationDisplay.AutoPanModeChanged += LocationDisplay_AutoPanModeChanged;
                 m.LocationDisplay.LocationChanged += (s, e) => UpdateLocation();
@@ -85,13 +78,6 @@ namespace MapBoard.UI
             {
                 btnBaseLayerSetting.Visibility = Visibility.Collapsed;
                 btnAPISetting.Visibility = Visibility.Collapsed;
-            }
-        }
-
-        private void Config_PropertyChanged(object sender, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName == nameof(Config.BaseLayers))
-            {
             }
         }
 
@@ -187,11 +173,7 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private void MapView_ViewpointChanged(object sender, EventArgs e)
         {
-            if (MapView is SceneView s)
-            {
-                (vbxRotate.RenderTransform as RotateTransform).Angle = -s.Camera.Heading;
-            }
-            else if (MapView is MapView m)
+            if (MapView is MapView m)
             {
                 (vbxRotate.RenderTransform as RotateTransform).Angle = -m.MapRotation;
                 if (IsLoaded && MapView.IsLoaded)
@@ -257,10 +239,6 @@ namespace MapBoard.UI
                 {
                     setScaleAction = () => m.SetViewpointScaleAsync(target);
                 }
-                else if (MapView is SceneView s)
-                {
-                    throw new NotSupportedException();
-                }
             }
         }
 
@@ -324,27 +302,6 @@ namespace MapBoard.UI
             {
                 double r = ((sender as FrameworkElement).Tag as string).Equals("1") ? 1.0 / 3 : 3;
                 await m.SetViewpointScaleAsync(m.MapScale * r);
-            }
-            else if (MapView is SceneView s)
-            {
-                var c = s.Camera;
-                MapPoint centerPoint = s.ScreenToBaseSurface(new Point(s.ActualWidth / 2, s.ActualWidth / 2));
-                centerPoint ??= c.Location;
-                double x, y, z;
-                if (((sender as FrameworkElement).Tag as string).Equals("1"))
-                {
-                    x = (c.Location.X + centerPoint.X) / 2;
-                    y = (c.Location.Y + centerPoint.Y) / 2;
-                    z = c.Location.Z / 2;
-                }
-                else
-                {
-                    x = 2 * c.Location.X - centerPoint.X;
-                    y = 2 * c.Location.Y - centerPoint.Y;
-                    z = c.Location.Z * 2;
-                }
-                var camera = new Camera(new MapPoint(x, y, z), c.Heading, c.Pitch, c.Roll);
-                await s.SetViewpointCameraAsync(camera);
             }
         }
 
@@ -456,12 +413,7 @@ namespace MapBoard.UI
         {
             if (MapView is MapView m)
             {
-                m.SetViewpointRotationAsync(0);
-            }
-            else if (MapView is SceneView s)
-            {
-                Camera camera = new Camera(s.Camera.Location, 0, 0, 0);
-                await s.SetViewpointCameraAsync(camera);
+                await m.SetViewpointRotationAsync(0);
             }
         }
 

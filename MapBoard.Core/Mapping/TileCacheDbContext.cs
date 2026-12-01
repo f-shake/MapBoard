@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using System;
 using System.IO;
 using System.Threading.Tasks;
-using static MapBoard.Mapping.CacheableWebTiledLayer;
 
 namespace MapBoard.Mapping
 {

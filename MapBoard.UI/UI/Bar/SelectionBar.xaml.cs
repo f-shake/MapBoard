@@ -119,23 +119,40 @@ namespace MapBoard.UI.Bar
         /// <param name="e"></param>
         private async void CopyButton_Click(object sender, RoutedEventArgs e)
         {
-            await (this.GetWindow() as MainWindow).DoAsync(async () =>
+            bool isMove = (sender as Button)?.Tag as string == "Move";
+            // 复制并移动会删要素，必须在复制之前就占住删除闸：
+            // 否则闸被占用时会出现“复制成功、源要素没删”的静默错误
+            if (isMove && !DeleteOperationGate.TryEnter())
             {
-                SelectLayerDialog dialog = new SelectLayerDialog(MapView.Layers,
-                    p => p.CanEdit && p.GeometryType == MapView.Layers.Selected.GeometryType,
-                    true);
-                if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                return;
+            }
+            try
+            {
+                await (this.GetWindow() as MainWindow).DoAsync(async () =>
                 {
-                    await FeatureUtility.CopyToLayerAsync(Layers.Selected, dialog.SelectedLayer, MapView.Selection.SelectedFeatures);
-
-                    if ((sender as Button)?.Tag as string == "Move")
+                    SelectLayerDialog dialog = new SelectLayerDialog(MapView.Layers,
+                        p => p.CanEdit && p.GeometryType == MapView.Layers.Selected.GeometryType,
+                        true);
+                    if (await dialog.ShowAsync() == ContentDialogResult.Primary)
                     {
-                        await FeatureUtility.DeleteAsync(Layers.Selected, MapView.Selection.SelectedFeatures);
-                    }
+                        await FeatureUtility.CopyToLayerAsync(Layers.Selected, dialog.SelectedLayer, MapView.Selection.SelectedFeatures);
 
-                    MapView.Selection.ClearSelection();
+                        if (isMove)
+                        {
+                            await FeatureUtility.DeleteAsync(Layers.Selected, MapView.Selection.SelectedFeatures);
+                        }
+
+                        MapView.Selection.ClearSelection();
+                    }
+                }, "正在复制图形");
+            }
+            finally
+            {
+                if (isMove)
+                {
+                    DeleteOperationGate.Exit();
                 }
-            }, "正在复制图形");
+            }
         }
 
         /// <summary>
@@ -168,11 +185,22 @@ namespace MapBoard.UI.Bar
         private async void DeleteButton_Click(object sender, RoutedEventArgs e)
         {
             Debug.Assert(Layers.Selected is IMapLayerInfo);
-            await (this.GetWindow() as MainWindow).DoAsync(async () =>
+            if (!DeleteOperationGate.TryEnter())
             {
-                await FeatureUtility.DeleteAsync(Layers.Selected as IMapLayerInfo, MapView.Selection.SelectedFeatures.ToArray());
-                MapView.Selection.ClearSelection();
-            }, "正在删除", true);
+                return;
+            }
+            try
+            {
+                await (this.GetWindow() as MainWindow).DoAsync(async () =>
+                {
+                    await FeatureUtility.DeleteAsync(Layers.Selected as IMapLayerInfo, MapView.Selection.SelectedFeatures.ToArray());
+                    MapView.Selection.ClearSelection();
+                }, "正在删除", true);
+            }
+            finally
+            {
+                DeleteOperationGate.Exit();
+            }
         }
 
         /// <summary>

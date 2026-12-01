@@ -221,61 +221,11 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <LinearGradientBrush x:Key="ButtonNormalBackgroundFill2" StartPoint="0.5,0" EndPoint="0.5,1">
-            <GradientStop Offset="0" Color="#FFFFFFFF" />
-            <GradientStop Offset="0.9" Color="#FFF0F0EA" />
-        </LinearGradientBrush>
+        
         <SolidColorBrush
             x:Key="ButtonBorder"
             Color="#FF003C74" />
-        <Style
-            x:Key="BorderLessButtonStyle"
-            TargetType="{x:Type Button}">
-            <Setter Property="FocusVisualStyle" Value="{StaticResource ButtonFocusVisual}" />
-            <Setter Property="Background" Value="{StaticResource ButtonNormalBackgroundFill}" />
-            <Setter Property="BorderBrush" Value="{StaticResource ButtonBorder}" />
-            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type Button}">
-                        <Border
-                            Width="196"
-                            Height="24"
-                            Background="#DDE7EE"
-                            BorderBrush="#BFBFBF"
-                            BorderThickness="0,0,0,0">
-
-                            <DockPanel Width="196">
-                                <Label
-                                    VerticalAlignment="Center"
-                                    VerticalContentAlignment="Center"
-                                    FontFamily="Arial"
-                                    FontSize="11"
-                                    FontWeight="Bold"
-                                    Foreground="DarkBlue"
-                                    SnapsToDevicePixels="True"
-                                    Style="{StaticResource moreColorsLabel}">
-                                    <ContentPresenter
-                                        Margin="{TemplateBinding Padding}"
-                                        HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                        RecognizesAccessKey="True"
-                                        SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
-                                </Label>
-                            </DockPanel>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsEnabled" Value="false">
-                                <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </UserControl.Resources>
+            </UserControl.Resources>
     <Grid>
         <ToggleButton
             x:Name="ColorButton"
@@ -293,7 +243,7 @@
                 x:Name="ColorBorder"
                 Width="{Binding Width, ElementName=picker}"
                 Height="{Binding Height, ElementName=picker}"
-                Background="{Binding Path=CurrentColor, Mode=TwoWay}"
+                Background="{Binding Path=CurrentColor}"
                 Focusable="False" />
         </ToggleButton>
         <Popup

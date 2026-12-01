@@ -131,7 +131,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MapBoard.Core\MapBoard.Core.csproj" />
-    <ProjectReference Include="..\MapBoard.GeoShare.Core\MapBoard.GeoShare.Core.csproj" />
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
   </ItemGroup>
 
@@ -147,9 +146,6 @@
     </Compile>
     <Compile Update="Views\SearchResultBar.xaml.cs">
       <DependentUpon>SearchResultBar.xaml</DependentUpon>
-    </Compile>
-    <Compile Update="Views\GeoShareConfigPopup.xaml.cs">
-      <DependentUpon>GeoShareConfigPopup.xaml</DependentUpon>
     </Compile>
     <Compile Update="Views\LayerQueryPopup.xaml.cs">
       <DependentUpon>LayerQueryPopup.xaml</DependentUpon>
@@ -178,27 +174,9 @@
     <Compile Update="Views\EditBar.xaml.cs">
       <DependentUpon>EditBar.xaml</DependentUpon>
     </Compile>
-    <Compile Update="Views\MeterBar.xaml.cs">
-      <DependentUpon>MeterBar.xaml</DependentUpon>
-    </Compile>
     <Compile Update="Views\TrackView.xaml.cs">
       <DependentUpon>TrackView.xaml</DependentUpon>
     </Compile>
-    <Compile Update="Views\TrackView.xaml.cs">
-      <DependentUpon>TrackView.xaml</DependentUpon>
-    </Compile>
-    <Compile Update="Properties\Resources.Designer.cs">
-      <DesignTime>True</DesignTime>
-      <AutoGen>True</AutoGen>
-      <DependentUpon>Resources.resx</DependentUpon>
-    </Compile>
-  </ItemGroup>
-
-  <ItemGroup>
-    <EmbeddedResource Update="Properties\Resources.resx">
-      <Generator>ResXFileCodeGenerator</Generator>
-      <LastGenOutput>Resources.Designer.cs</LastGenOutput>
-    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>
@@ -206,9 +184,6 @@
       <Generator>MSBuild:Compile</Generator>
     </MauiXaml>
     <MauiXaml Update="Views\SearchResultBar.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </MauiXaml>
-    <MauiXaml Update="Views\GeoShareConfigPopup.xaml">
       <Generator>MSBuild:Compile</Generator>
     </MauiXaml>
     <MauiXaml Update="Views\LayerQueryPopup.xaml">
@@ -236,9 +211,6 @@
       <Generator>MSBuild:Compile</Generator>
     </MauiXaml>
     <MauiXaml Update="Views\EditBar.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </MauiXaml>
-    <MauiXaml Update="Views\MeterBar.xaml">
       <Generator>MSBuild:Compile</Generator>
     </MauiXaml>
     <MauiXaml Update="Views\TrackingBar.xaml">

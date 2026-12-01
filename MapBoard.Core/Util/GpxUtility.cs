@@ -71,7 +71,8 @@ namespace MapBoard.Util
         /// <returns></returns>
         public static double GetMaxSpeed(this IList<GpxPoint> points, int window = 9)
         {
-            var speeds = GetMeanFilteredSpeeds(points, window, false).Where(p => p != double.PositiveInfinity);
+            // 缺时间/点数不足时速度是 NaN，必须排除，否则 Max() 会把 NaN 传播出去
+            var speeds = GetMeanFilteredSpeeds(points, window, false).Where(p => double.IsFinite(p));
             return speeds.Any() ? speeds.Max() : 0;
         }
 
@@ -81,7 +82,24 @@ namespace MapBoard.Util
             {
                 throw new ArgumentException("窗口大小必须为大于等于3的奇数", nameof(window));
             }
+            // 点数不足 3 个无法计算：返回空结果，避免 new double[-1] 与 points[1] 越界
+            if (points.Count < 3)
+            {
+                if (writeToPoints)
+                {
+                    foreach (var point in points)
+                    {
+                        point.Speed = double.NaN;
+                    }
+                }
+                return Array.Empty<double>();
+            }
             double[] speeds = new double[points.Count];
+            // 默认 NaN：缺时间的时间窗跳过计算，不影响其它点
+            for (int i = 0; i < speeds.Length; i++)
+            {
+                speeds[i] = double.NaN;
+            }
             double[] distances = new double[points.Count - 1];
 
             try
@@ -99,13 +117,20 @@ namespace MapBoard.Util
                         distances[right - 1] = GeometryUtility.GetDistance(lastPoint, currentPoint);
                         lastPoint = currentPoint;
                         distance += distances[right - 1];
-                        var speed = distance / ((points[right].Time.Value.Ticks - points[left].Time.Value.Ticks) / 10_000_000.0);
                         int index = (right + left) / 2;
-                        speeds[index] = speed;
-                        //Debug.WriteLine($"left={left}, right={right}, distance={distance}, speed={speed}, index={index}");
-                        if (writeToPoints)
+                        // 只有窗口两端都有时间才能算速度；缺时间的点保持 NaN，其余点照常计算
+                        if (points[left].Time.HasValue && points[right].Time.HasValue)
                         {
-                            points[index].Speed = speed;
+                            var speed = distance / ((points[right].Time.Value.Ticks - points[left].Time.Value.Ticks) / 10_000_000.0);
+                            speeds[index] = speed;
+                            if (writeToPoints)
+                            {
+                                points[index].Speed = speed;
+                            }
+                        }                        else if (writeToPoints)
+                        {
+                            // 无法计算的点明确写成 NaN，避免调用方看到未赋值的 0 速度
+                            points[index].Speed = double.NaN;
                         }
                     }
                     if (right == points.Count - 1)//右端已经到底
@@ -316,13 +341,15 @@ namespace MapBoard.Util
         }
         public static void LoadColoredGpx(IList<GpxPoint> points, GraphicCollection graphics)
         {
-            if (points.Count <= 3)
+            // 只有 1~2 个点时连线段都构不成，直接跳过（简单线由调用方绘制）
+            if (points.Count <= 2)
             {
-                throw new ArgumentException("点的数量过少，无法加载", nameof(points));
+                return;
             }
             var speeds = GetMeanFilteredSpeeds(points, Parameters.GpxSpeedSmoothWindow, false);
-            var orderedSpeeds = speeds.OrderBy(p => p).ToList();
-            int speedsCount = speeds.Count;
+            // 缺时间的点速度是 NaN，取分位时排除掉；一个有效速度都没有时也不抛异常
+            var orderedSpeeds = speeds.Where(p => double.IsFinite(p)).OrderBy(p => p).ToList();
+            int speedsCount = orderedSpeeds.Count;
             int maxIndex = 0;
             int minIndex = 0;
             double maxMinusMinSpeed = 0;
@@ -345,7 +372,9 @@ namespace MapBoard.Util
                 }
                 distance += GeometryUtility.GetDistance(p2, p3);
                 //如果两个点时间差超过5分钟，那么认为信号断连，p1p2之间的连线不显示
-                if ((points[i - 1].Time.Value - points[i - 2].Time.Value).TotalMinutes > 5)
+                //缺时间时无法判断断连，按正常连线处理
+                if (points[i - 1].Time.HasValue && points[i - 2].Time.HasValue
+                    && (points[i - 1].Time.Value - points[i - 2].Time.Value).TotalMinutes > 5)
                 {
                     //还需要删去上一条线
                     if (graphics.Count > 0)
@@ -360,7 +389,7 @@ namespace MapBoard.Util
                     graphics.Add(dashGraphic);
                     continue;
                 }
-                var speed = speeds[i - 2];
+                double speed = i - 2 < speeds.Count ? speeds[i - 2] : double.NaN;
                 Polyline line = new Polyline([p1, p2, p3]);
                 Color color = Color.FromArgb(0x54, 0xA5, 0xF6);
                 if (maxMinusMinSpeed > 0)
@@ -383,41 +412,6 @@ namespace MapBoard.Util
             }
         }
 
-        /// <summary>
-        /// 平滑轨迹
-        /// </summary>
-        /// <param name="points"></param>
-        /// <param name="level"></param>
-        /// <param name="get"></param>
-        /// <param name="set"></param>
-        public static void Smooth(IList<GpxPoint> points, int level, Func<GpxPoint, double> get, Action<GpxPoint, double> set)
-        {
-            int count = points.Count;
-            Queue<double> queue = new Queue<double>(level);
-
-            for (int headIndex = 0; headIndex < count; headIndex++)
-            {
-                GpxPoint headPoint = points[headIndex];
-                if (queue.Count == level)
-                {
-                    queue.Dequeue();
-                }
-                queue.Enqueue(get(headPoint));
-                if (headIndex < level)
-                {
-                    set(points[headIndex / 2], queue.Average());
-                }
-                else
-                {
-                    set(points[headIndex - level / 2], queue.Average());
-                }
-            }
-            for (int tailIndex = count - level; tailIndex < count - 1; tailIndex++)
-            {
-                queue.Dequeue();
-                set(points[tailIndex + (count - tailIndex) / 2], queue.Average());
-            }
-        }
 
         private static Color InterpolateColors(Color[] colors, double p)
         {

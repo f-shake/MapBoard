@@ -100,22 +100,6 @@ namespace MapBoard.Query
                 _ => throw new NotImplementedException(),
             };
         }
-
-        private bool IsNullCheckOperator(Enum op)
-        {
-            return op is StringSqlOperator sOp && (sOp == StringSqlOperator.IsNull || sOp == StringSqlOperator.IsNotNull)
-                || op is DateTimeSqlOperator dOp && (dOp == DateTimeSqlOperator.IsNull || dOp == DateTimeSqlOperator.IsNotNull);
-        }
-
-        private bool IsNumeric(object value)
-        {
-            return value is int
-                || value is double
-                || value is decimal
-                || value is float
-                || value is long;
-        }
-
         private void ValidateOperatorType(Type operatorType)
         {
             if (operatorType == null) return;

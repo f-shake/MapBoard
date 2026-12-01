@@ -47,11 +47,6 @@ namespace MapBoard.IO
         public static readonly string RecordsPath;
 
         /// <summary>
-        /// 瓦片下载目录
-        /// </summary>
-        public static readonly string TileDownloadPath;
-
-        /// <summary>
         /// 轨迹历史文件路径
         /// </summary>
         public static readonly string TrackHistoryPath;
@@ -82,7 +77,6 @@ namespace MapBoard.IO
                         ConfigPath = "config.json";
                         TrackHistoryPath = "tracks.txt";
                         DataPath = "Data";
-                        TileDownloadPath = "Download";
                         BackupPath = "Backup";
                         RecordsPath = "Record";
                         LogsPath = "Logs";
@@ -93,7 +87,6 @@ namespace MapBoard.IO
                         ConfigPath = "maui_config.json";
                         TrackHistoryPath = "tracks.txt";
                         DataPath = "../Data";
-                        TileDownloadPath = "../Download";
                         BackupPath = "../Backup";
                         RecordsPath = "../Record";
                         LogsPath = "../Logs";
@@ -105,7 +98,6 @@ namespace MapBoard.IO
                         ConfigPath = Path.Combine(folder, AppName, "config.json");
                         TrackHistoryPath = Path.Combine(folder, AppName, "tracks.txt");
                         DataPath = Path.Combine(folder, AppName, "Data");
-                        TileDownloadPath = Path.Combine(folder, AppName, "Download");
                         BackupPath = Path.Combine(folder, AppName, "Backup");
                         RecordsPath = Path.Combine(folder, AppName, "Record");
                         LogsPath = Path.Combine(folder, AppName, "Logs");

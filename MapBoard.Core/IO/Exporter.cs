@@ -1,4 +1,4 @@
-﻿using System.Threading.Tasks;
+using System.Threading.Tasks;
 using MapBoard.Mapping.Model;
 using MapBoard.IO.Abstractions;
 using MapBoard.IO.Formats;
@@ -25,12 +25,7 @@ namespace MapBoard.IO
 
         public static Task ExportGeoJsonAsync(string path, IMapLayerInfo layer, IEnumerable<Feature> features = null)
         {
-            return ExportLayerAsync(new GeoJson(false), path, layer, features);
-        }
-
-        public static Task ExportGeoJsonWithStylesAsync(string path, IMapLayerInfo layer, IEnumerable<Feature> features = null)
-        {
-            return ExportLayerAsync(new GeoJson(true), path, layer, features);
+            return ExportLayerAsync(new GeoJson(), path, layer, features);
         }
 
         public static Task ExportKmlAsync(string path, IMapLayerInfo layer, IEnumerable<Feature> features = null)

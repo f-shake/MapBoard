@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI;
 using FzLib.WPF.Dialog;
@@ -23,7 +23,6 @@ using System.Windows.Media.Animation;
 using ModernWpf.FzExtension;
 using MapBoard.Mapping.Model;
 using MapBoard.Util;
-using MapBoard.UI.TileDownloader;
 using System.Threading;
 using MapBoard.UI.Component;
 using System.Windows.Media;
@@ -33,7 +32,6 @@ using FzLib;
 using FzLib.WPF;
 using System.Windows.Threading;
 using WinRT;
-using ImageMagick;
 using EGIS.ShapeFileLib;
 using Esri.ArcGISRuntime.UI.Editing;
 
@@ -391,24 +389,6 @@ namespace MapBoard.UI
         }
 
         /// <summary>
-        /// 鼠标移动事件，主要用于更新右下角的位置和比例尺信息
-        /// </summary>
-        /// <param name="e"></param>
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-        }
-
-        /// <summary>
-        /// 地图视角变化事件，用于更新右下角的位置和比例尺信息
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void ArcMap_ViewpointChanged(object sender, EventArgs e)
-        {
-        }
-
-        /// <summary>
         /// 窗口尺寸变化，自动修改图层设置栏高度
         /// </summary>
         /// <param name="sender"></param>
@@ -490,28 +470,6 @@ namespace MapBoard.UI
         private void GpxMenu_Click(object sender, RoutedEventArgs e)
         {
             new GpxToolbox.GpxWindow().Show();
-        }
-
-        /// <summary>
-        /// 单击瓦片地图下载器按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void TileMenu_Click(object sender, RoutedEventArgs e)
-        {
-            new TileDownloaderWindow().Show();
-        }
-
-        /// <summary>
-        /// 打开3D浏览窗口
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void BrowseSceneMenu_Click(object sender, RoutedEventArgs e)
-        {
-            var win = new BrowseSceneWindow();
-            await DoAsync(win.LoadAsync, "正在加载地图");
-            win.Show();
         }
 
         #endregion 菜单栏操作

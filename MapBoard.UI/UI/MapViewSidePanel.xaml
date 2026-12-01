@@ -1,4 +1,4 @@
-﻿<local:UserControlBase
+<local:UserControlBase
     x:Class="MapBoard.UI.MapViewSidePanel"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -255,7 +255,7 @@
                         Background="Transparent"
                         Click="OpenSettingDialogButton_Click"
                         Content="设置"
-                        Tag="6" />
+                        Tag="5" />
                 </Grid>
             </Border>
 
@@ -386,15 +386,6 @@
                 </Grid>
             </Border>
         </ui:SimpleStackPanel>
-        <Border
-            x:Name="bdRoutePanel"
-            Grid.Row="2"
-            Width="320"
-            Height="0"
-            Padding="8"
-            HorizontalAlignment="Right"
-            CornerRadius="4"
-            Opacity="0" />
 
         <ui:SimpleStackPanel
             x:Name="bdViewPointInfo"

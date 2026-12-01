@@ -284,10 +284,6 @@ namespace MapBoard.UI
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
-        private void Lvw_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
-        {
-        }
-
         /// <summary>
         /// 选中的图层变化事件。图层列表选中项不使用绑定。
         /// </summary>

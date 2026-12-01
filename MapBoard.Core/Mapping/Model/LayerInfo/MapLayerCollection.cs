@@ -17,6 +17,8 @@ using ELayerCollection = Esri.ArcGISRuntime.Mapping.LayerCollection;
 using MapBoard.IO;
 using MapBoard.Logging;
 using Mapster;
+using Newtonsoft.Json;
+using System.Reflection;
 
 namespace MapBoard.Mapping.Model
 {
@@ -370,17 +372,47 @@ namespace MapBoard.Mapping.Model
         }
         public async Task RemoveAsync(IMapLayerInfo layer)
         {
+            var esriLayer = layer.GetLayerForLayerList();
+            int esriIndex = EsriLayers.IndexOf(esriLayer);
             try
             {
-                EsriLayers.Remove(layer.GetLayerForLayerList());
+                if (esriIndex >= 0)
+                {
+                    EsriLayers.RemoveAt(esriIndex);
+                }
                 await layer.DeleteAsync();
-                layer.Dispose();
             }
             catch
             {
+                // 删除失败时把图层放回原位置并保留订阅，避免“界面少了一个图层、配置却还在”（D16）
+                if (esriIndex >= 0 && !EsriLayers.Contains(esriLayer))
+                {
+                    EsriLayers.Insert(esriIndex, esriLayer);
+                }
+                throw;
             }
             layer.PropertyChanged -= OnLayerPropertyChanged;
             LayerList.Remove(layer);
+            layer.Dispose();
+        }
+
+        /// <summary>
+        /// 数据表已经删除后，把图层从视图与内存中移除（不再动数据）。
+        /// 批量删除时先删数据、全部成功后再调用，避免中途失败时界面已被改掉。
+        /// </summary>
+        public void RemoveFromMemory(IMapLayerInfo layer)
+        {
+            var esriLayer = layer.GetLayerForLayerList();
+            if (EsriLayers.Contains(esriLayer))
+            {
+                EsriLayers.Remove(esriLayer);
+            }
+            layer.PropertyChanged -= OnLayerPropertyChanged;
+            if (LayerList.Contains(layer))
+            {
+                LayerList.Remove(layer);
+            }
+            layer.Dispose();
         }
 
         /// <summary>
@@ -457,7 +489,23 @@ namespace MapBoard.Mapping.Model
 
         private void OnLayerPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            // 只有会写进 layers.json 的属性变化才需要落盘。像 NumberOfFeatures 这类 [JsonIgnore]
+            // 属性每次删除要素都会通知一次，如果也触发保存，等于每次删除都白写一遍几百 KB 的配置。
+            if (!IsPersistedProperty(sender, e.PropertyName))
+            {
+                return;
+            }
             Save();
+        }
+
+        private static bool IsPersistedProperty(object sender, string propertyName)
+        {
+            if (string.IsNullOrEmpty(propertyName))
+            {
+                return true;
+            }
+            var property = sender.GetType().GetProperty(propertyName);
+            return property == null || property.GetCustomAttribute<JsonIgnoreAttribute>() == null;
         }
     }
 }

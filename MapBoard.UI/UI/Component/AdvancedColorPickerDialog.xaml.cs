@@ -48,12 +48,6 @@ namespace MapBoard.UI.Component
         }
 
         #region Dialog Members
-
-        private void moveThumb_DragDelta(object sender, DragDeltaEventArgs e)
-        {
-            OnDragDelta(e);
-        }
-
         #endregion Dialog Members
 
         #region Advanced Picker Members

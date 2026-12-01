@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI;
 using FzLib;
@@ -36,22 +36,6 @@ namespace MapBoard.Mapping
         /// 绘制完成的图形
         /// </summary>
         private Geometry geometry = null;
-
-        /// <summary>
-        /// 是否正在寻找最近的点
-        /// </summary>
-        private bool isSearchingNearestPoint = false;
-
-        /// <summary>
-        /// 最近的任意点
-        /// </summary>
-        private MapPoint nearestPoint;
-
-        /// <summary>
-        /// 最近结点
-        /// </summary>
-        private MapPoint nearestVertex;
-
         private bool oneTapPoint = false;
         private bool stopWhenGeometryChanged = false;
         private TaskCompletionSource tcs;
@@ -79,8 +63,6 @@ namespace MapBoard.Mapping
                 }
             };
             MapView.PreviewMouseRightButtonDown += MapView_PreviewMouseRightButtonDown;
-            mapView.PreviewMouseMove += MapView_PreviewMouseMove;
-            mapView.GeoViewTapped += MapviewTapped;
         }
 
         /// <summary>
@@ -334,120 +316,6 @@ namespace MapBoard.Mapping
             Stop();
         }
 
-        /// <summary>
-        /// 选择最近的结点
-        /// </summary>
-        /// <param name="position"></param>
-        private void AddPointToSketchEditor(MapPoint point)
-        {
-            if (point != null)
-            {
-                if (GeometryEditor.Geometry == null)
-                {
-                    switch (GeometryEditor.Geometry.GeometryType)
-                    {
-                        case GeometryType.Point:
-                            GeometryEditor.ReplaceGeometry(point);
-                            break;
-
-                        case GeometryType.Multipoint:
-                            GeometryEditor.ReplaceGeometry(new Multipoint(new[] { point }));
-                            break;
-
-                        case GeometryType.Polyline:
-                            GeometryEditor.ReplaceGeometry(new Polyline(new[] { point }));
-                            break;
-
-                        case GeometryType.Polygon:
-                            GeometryEditor.ReplaceGeometry(new Polygon(new[] { point }));
-                            break;
-                    }
-                    return;
-                }
-                GeometryEditor.InsertVertex(point.ToWebMercator());
-            }
-        }
-
-        /// <summary>
-        /// 判断是否能够捕捉最近点
-        /// </summary>
-        /// <returns></returns>
-        private bool CanCatchNearestPoint()
-        {
-            return GeometryEditor.Tool is VertexTool;
-        }
-
-        /// <summary>
-        /// 获取离指定位置最近的结点
-        /// </summary>
-        /// <param name="position"></param>
-        /// <param name="excludeSelf">是否排除当前正在编辑的图层</param>
-        /// <returns></returns>
-        private async Task<(MapPoint, MapPoint)> GetNearestVertexAndPointAsync(Point position, bool excludeSelf)
-        {
-            var location = MapView.ScreenToLocation(position).ToWgs84();
-            IReadOnlyList<IdentifyLayerResult> results = null;
-            try
-            {
-                results = (await MapView.IdentifyLayersAsync(position, Config.Instance.CatchDistance, false, int.MaxValue));
-            }
-            catch (Exception ex)
-            {
-                App.Log.Error("识别最近的图形失败", ex);
-                return (null, null);
-            }
-            MapPoint minVertex = null;
-            MapPoint minPoint = null;
-            double minVertexDistance = double.MaxValue;
-            double minPointDistance = double.MaxValue;
-            foreach (var geometry in results
-                        .Where(p => p.LayerContent.IsVisible)//图层可见
-                        .Where(p => p.LayerContent is FeatureLayer)//需要矢量图层
-                        .Select(p => new { Layer = Layers.Find(p.LayerContent), Elements = p.GeoElements })
-                        .Where(p => p.Layer?.Interaction?.CanCatch ?? false)//图层可捕捉
-                        .SelectMany(p => p.Elements)
-                        .Where(p => !excludeSelf || editingFeature == null || (p as Feature).GetID() != editingFeature.GetID())//直接捕捉配置下，排除正在编辑的图形
-                        .Select(p => p.Geometry)
-                        .Select(p => p is Polygon ? (p as Polygon).ToPolyline() : p))//将面转为线
-            {
-                var nearestVertexResult = GeometryEngine.NearestVertex(geometry, location);
-                if (nearestVertexResult != null && nearestVertexResult.Distance < minVertexDistance)
-                {
-                    minVertex = nearestVertexResult.Coordinate;
-                    minVertexDistance = nearestVertexResult.Distance;
-                }
-                var nearestPointResult = GeometryEngine.NearestCoordinate(geometry, location);
-                if (nearestPointResult != null && nearestPointResult.Distance < minPointDistance)
-                {
-                    minPoint = nearestPointResult.Coordinate;
-                    minPointDistance = nearestPointResult.Distance;
-                }
-            }
-            //最近任意点一定在要求的范围内（面除外），但是最近节点可能大于甚至远大于范围
-
-            if (minVertex != null && !CheckInDistance(minVertex))
-            {
-                minVertex = null;
-            }
-            if (minPoint != null && !CheckInDistance(minPoint))
-            {
-                minPoint = null;
-            }
-
-            return (minVertex, minPoint);
-
-            bool CheckInDistance(MapPoint p)
-            {
-                var screenPoint = MapView.LocationToScreen(p);
-                var distance = Math.Sqrt((Math.Pow(screenPoint.X - position.X, 2) + Math.Pow(screenPoint.Y - position.Y, 2)));
-                if (distance > Config.Instance.CatchDistance)
-                {
-                    return false;
-                }
-                return true;
-            }
-        }
-
         private void InitializeSnapping()
         {
             GeometryEditor.SnapSettings.IsEnabled = true;
@@ -467,88 +335,6 @@ namespace MapBoard.Mapping
                 }
             }
         }
-        /// <summary>
-        /// 鼠标是否在绘制的图形旁。
-        /// </summary>
-        /// <param name="location"></param>
-        /// <returns></returns>
-        private bool IsMouseNearSketch(MapPoint location)
-        {
-            Geometry geometry = GeometryEditor.Geometry;
-            if (geometry == null || geometry.IsEmpty)
-            {
-                return false;
-            }
-            if (geometry is Polygon p)
-            {
-                geometry = p.ToPolyline();
-            }
-            location = location.ToWebMercator();
-            var tolerance = 3; //像素
-            var buffer = GeometryEngine.BufferGeodetic(location,
-                tolerance * MapView.UnitsPerPixel * tolerance,
-                LinearUnits.Meters);
-            if (GeometryEngine.Intersects(buffer, geometry))
-            {
-                return true;
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// 鼠标位置移动事件
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void MapView_PreviewMouseMove(object sender, MouseEventArgs e)
-        {
-            var position = e.GetPosition(MapView);
-            return; //ArcGIS Maps SDK for .NET 200.4的GeometryEditor已内置Snap吸附功能，因此废除之前自己实现的捕捉功能
-            var location = MapView.ScreenToLocation(position);
-            if (location == null)
-            {
-                return;
-            }
-            if (!CanCatchNearestPoint()//没开
-                || MapView.CurrentTask != BoardTask.Draw//没有正在绘制
-                || IsMouseNearSketch(location))//距离正在绘制的图形太近
-            {
-                MapView.Overlay.SetNearestPointPoint(null);
-                MapView.Overlay.SetNearestVertexPoint(null);
-                nearestVertex = nearestPoint = null;
-                return;
-            }
-            if (!isSearchingNearestPoint)
-            {
-                isSearchingNearestPoint = true;
-
-                (nearestVertex, nearestPoint) = await GetNearestVertexAndPointAsync(position, Config.Instance.AutoCatchToNearestVertex);
-                isSearchingNearestPoint = false;
-                //因为查询需要一定时间，结束以后可能就不在绘制状态了，所以需要再次判断
-                if (MapView.CurrentTask != BoardTask.Draw || !GeometryEditor.IsStarted || !GeometryEditor.IsVisible)
-                {
-                    return;
-                }
-                if (Config.Instance.ShowNearestPointSymbol || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-                {
-                    MapView.Overlay.SetNearestPointPoint(nearestPoint);
-                }
-                else
-                {
-                    MapView.Overlay.SetNearestPointPoint(null);
-                }
-
-                if (Config.Instance.ShowNearestPointSymbol || Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
-                {
-                    MapView.Overlay.SetNearestVertexPoint(nearestVertex);
-                }
-                else
-                {
-                    MapView.Overlay.SetNearestVertexPoint(null);
-                }
-            }
-        }
-
         /// <summary>
         /// 鼠标右键单击事件
         /// </summary>
@@ -570,66 +356,7 @@ namespace MapBoard.Mapping
             };
             menu.Items.Add(item);
 
-
             menu.IsOpen = true;
-            if (MapView.CurrentTask != BoardTask.Draw
-                || !GeometryEditor.IsStarted
-                || !GeometryEditor.IsVisible
-                || !CanCatchNearestPoint())
-            {
-                return;
-            }
-            if (nearestVertex != null)
-            {
-                item = new MenuItem() { Header = "捕捉最近的结点" + (Config.Instance.ShowNearestPointSymbol ? "（红色）" : "") };
-                item.Click += (s, e2) => AddPointToSketchEditor(nearestVertex);
-                menu.Items.Add(item);
-            }
-            if (nearestPoint != null)
-            {
-                item = new MenuItem() { Header = "捕捉最近的结点" + (Config.Instance.ShowNearestPointSymbol ? "（黄色）" : "") };
-                item.Click += (s, e2) => AddPointToSketchEditor(nearestPoint);
-                menu.Items.Add(item);
-            }
-        }
-
-        /// <summary>
-        /// 地图被触摸或单击事件
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void MapviewTapped(object sender, GeoViewInputEventArgs e)
-        {
-            if (MapView.CurrentTask != BoardTask.Draw)
-            {
-                return;
-            }
-            if (MapView.CurrentTask != BoardTask.Draw || !GeometryEditor.IsStarted || !GeometryEditor.IsVisible)
-            {
-                return;
-            }
-            if (!CanCatchNearestPoint())
-            {
-                return;
-            }
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-            {
-                if (nearestPoint != null)
-                {
-                    AddPointToSketchEditor(nearestPoint);
-                    e.Handled = true;
-                }
-                return;
-            }
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ^ Config.Instance.AutoCatchToNearestVertex)//只有一个可以为true
-            {
-                if (nearestVertex != null)
-                {
-                    AddPointToSketchEditor(nearestVertex);
-                    e.Handled = true;
-                }
-                return;
-            }
         }
 
         /// <summary>
@@ -661,8 +388,6 @@ namespace MapBoard.Mapping
             tcs = null;
             EditorStatusChanged?.Invoke(this, new EditorStatusChangedEventArgs(false));
             MapView.CurrentTask = BoardTask.Ready;
-            MapView.Overlay.SetNearestVertexPoint(null);
-            MapView.Overlay.SetNearestPointPoint(null);
         }
         private Task WaitForStopAsync()
         {

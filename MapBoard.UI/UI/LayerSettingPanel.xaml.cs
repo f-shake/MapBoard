@@ -214,19 +214,6 @@ namespace MapBoard.UI
                 }
                 else
                 {
-                    //try
-                    //{
-                    //    if (Layers.Selected is ShapefileMapLayerInfo s)
-                    //    {
-                    //        await s.ChangeNameAsync(newName, Layers.EsriLayers);
-                    //    }
-                    //}
-                    //catch (Exception ex)
-                    //{
-                    //    App.Log.Error("重命名失败", ex);
-                    //    await CommonDialog.ShowErrorDialogAsync(ex, "重命名失败");
-                    //}
-                    //Layers.Selected = layer;
                     layer.Name = newName;
                 }
             }

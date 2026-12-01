@@ -101,36 +101,6 @@ namespace MapBoard
                 }
             }
         }
-
-        public void SetStatusBarVisible(bool visible)
-        {
-            var decorView = Window.DecorView;
-            if (visible)
-            {
-                if (Build.VERSION.SdkInt >= (BuildVersionCodes)30)
-                {
-                    decorView.WindowInsetsController.Show(WindowInsets.Type.StatusBars());
-                }
-                else if (Build.VERSION.SdkInt >= (BuildVersionCodes)26)
-                {
-                    decorView.SystemUiFlags = SystemUiFlags.Visible;
-                }
-                ActionBar?.Show();
-            }
-            else
-            {
-                if (Build.VERSION.SdkInt >= (BuildVersionCodes)30)
-                {
-                    decorView.WindowInsetsController.Hide(WindowInsets.Type.StatusBars());
-                }
-                else if (Build.VERSION.SdkInt >= (BuildVersionCodes)26)
-                {
-                    decorView.SystemUiFlags = SystemUiFlags.Fullscreen;
-                }
-                ActionBar?.Hide();
-            }
-        }
-
         public void StartTrackService()
         {
             if (AndroidTrackService.IsRunning)

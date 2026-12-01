@@ -9,7 +9,6 @@ using MapBoard.Model;
 using MaxRev.Gdal.Core;
 using OSGeo.OGR;
 using OSGeo.OSR;
-using Swan;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;

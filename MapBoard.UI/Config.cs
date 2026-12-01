@@ -1,4 +1,4 @@
-﻿using FzLib;
+using FzLib;
 using FzLib.DataStorage.Serialization;
 using MapBoard.IO;
 using MapBoard.Model;
@@ -19,7 +19,6 @@ namespace MapBoard
         public static readonly int WatermarkHeight = 72;
         private static readonly string path = FolderPaths.ConfigPath;
         private static Config instance;
-        private int gpx_maxAcceptablePointDistance = 300;
         private int httpTimeOut = 1000;
 
         private int serverLayerLoadTimeout = 5000;
@@ -65,12 +64,6 @@ namespace MapBoard
         /// <see cref="Extension"/>的网络服务API的Token
         /// </summary>
         public List<ApiToken> ApiTokens { get; set; } = new List<ApiToken>();
-
-        /// <summary>
-        /// 绘制时，是否自动捕捉到最近的节点
-        /// </summary>
-        public bool AutoCatchToNearestVertex { get; set; } = true;
-
         /// <summary>
         /// 退出时是否自动备份
         /// </summary>
@@ -95,72 +88,10 @@ namespace MapBoard
         /// 记忆建立缓冲区的距离
         /// </summary>
         public List<double> BufferDistances { get; set; } = new List<double>();
-
-        /// <summary>
-        /// 捕捉时，查找的范围（像素）
-        /// </summary>
-        public int CatchDistance { get; set; } = 12;
-
         /// <summary>
         /// 启用XYZ网络瓦片底图的缓存
         /// </summary>
         public bool EnableBasemapCache { get; set; } = true;
-
-        /// <summary>
-        /// GPX工具箱中，是否自动平滑
-        /// </summary>
-        public bool Gpx_AutoSmooth { get; set; } = false;
-
-        /// <summary>
-        /// GPX工具箱中，自动平滑的等级（窗口大小）
-        /// </summary>
-        public int Gpx_AutoSmoothLevel { get; set; } = 3;
-
-        /// <summary>
-        /// GPX工具箱中，是否仅自动平滑高程
-        /// </summary>
-        public bool Gpx_AutoSmoothOnlyZ { get; set; } = false;
-
-        /// <summary>
-        /// GPX工具箱中，浏览设置
-        /// </summary>
-        public BrowseInfo Gpx_BrowseInfo { get; set; } = new BrowseInfo();
-
-        /// <summary>
-        /// GPX工具箱中，速度图中是否绘制每一条记录的点
-        /// </summary>
-        public bool Gpx_DrawPoints { get; set; } = false;
-
-        /// <summary>
-        /// GPX工具箱中，是否绘制高程
-        /// </summary>
-        public bool Gpx_Height { get; set; } = false;
-
-        /// <summary>
-        /// GPX工具箱中，高程显示的夸大倍率
-        /// </summary>
-        public int Gpx_HeightExaggeratedMagnification { get; set; } = 5;
-
-        /// <summary>
-        /// GPX工具箱中，某点和上一个点之间的距离大于多少（米），则被认为是出现轨迹异常或信号断联，将不会连接改点和上一点
-        /// </summary>
-        public int Gpx_MaxAcceptablePointDistance
-        {
-            get => gpx_maxAcceptablePointDistance;
-            set
-            {
-                if (value < 30)
-                {
-                    value = 30;
-                }
-                this.SetValueAndNotify(ref gpx_maxAcceptablePointDistance, value, nameof(Gpx_MaxAcceptablePointDistance));
-            }
-        }
-
-        /// <summary>
-        /// GPX工具箱中，是否采用相对高度
-        /// </summary>
-        public bool Gpx_RelativeHeight { get; set; } = false;
 
         /// <summary>
         /// GPX速度相关平滑的窗口大小
@@ -170,11 +101,6 @@ namespace MapBoard
         /// 是否隐藏ArcGIS水印
         /// </summary>
         public bool HideWatermark { get; set; } = true;
-
-        /// <summary>
-        /// HTTP代理（无效）
-        /// </summary>
-        public string HttpProxy { get; set; } = "";
 
         /// <summary>
         /// 瓦片下载时，请求超时时间
@@ -249,12 +175,6 @@ namespace MapBoard
         /// 是否显示当前位置
         /// </summary>
         public bool ShowLocation { get; set; } = false;
-
-        /// <summary>
-        /// 是否显示最近点捕捉符号
-        /// </summary>
-        public bool ShowNearestPointSymbol { get; set; } = true;
-
         /// <summary>
         /// 侧边栏是否显示底图按钮
         /// </summary>
@@ -317,55 +237,6 @@ namespace MapBoard
         /// 是否启用缩略图兼容模式。开启后，对于较新的格式（HEIC/AVIF）将转换为JPG后显示
         /// </summary>
         public bool ThumbnailCompatibilityMode { get; set; }
-        /// <summary>
-        /// 瓦片地图下载拼接器中，是否覆盖已存在的文件
-        /// </summary>
-        public bool Tile_CoverFile { get; set; } = false;
-
-        /// <summary>
-        /// 瓦片地图下载拼接器中，下载文件的目标路径
-        /// </summary>
-        public string Tile_DownloadFolder { get; set; } = FolderPaths.TileDownloadPath;
-
-        /// <summary>
-        /// 瓦片地图下载拼接器中，并发下载数量
-        /// </summary>
-        public int Tile_SemaphoreSlim { get; set; } = 4;
-
-        /// <summary>
-        /// 瓦片地图下载拼接器中，使用的请求头的User-Agent
-        /// </summary>
-        public string Tile_DownloadUserAgent { get; set; } = "Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.1; Trident/4.0; QQWubi 133; SLCC2; .NET CLR 2.0.50727; .NET CLR 3.5.30729; .NET CLR 3.0.30729; Media Center PC 6.0; CIBA; InfoPath.2)";
-
-        /// <summary>
-        /// 瓦片地图下载拼接器中，下载的文件的扩展名
-        /// </summary>
-        public string Tile_FormatExtension { get; set; } = "png";
-
-        /// <summary>
-        /// 瓦片地图下载拼接器中，请求头的代理地址
-        /// </summary>
-        public string Tile_HttpProxy { get; set; } = "";
-
-        /// <summary>
-        /// 瓦片地图下载拼接器中，记忆上一次的下载信息
-        /// </summary>
-        public DownloadInfo Tile_LastDownload { get; set; } = null;
-
-        /// <summary>
-        /// 瓦片地图下载拼接器中，自建服务器的端口号
-        /// </summary>
-        public int Tile_ServerPort { get; set; } = 8080;
-
-        /// <summary>
-        /// 瓦片地图下载拼接器中，瓦片大小（无UI设置）
-        /// </summary>
-        public (int width, int height) Tile_TileSize { get; set; } = (256, 256);
-
-        /// <summary>
-        /// 瓦片地图下载拼接器中，瓦片源
-        /// </summary>
-        public TileSourceCollection Tile_Urls { get; set; } = new TileSourceCollection();
 
         /// <summary>
         /// 是否使用简约模式的图层列表

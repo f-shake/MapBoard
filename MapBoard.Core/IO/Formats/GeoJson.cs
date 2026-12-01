@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.IO.Abstractions;
 using MapBoard.Mapping.Model;
@@ -16,48 +16,11 @@ using System.Threading.Tasks;
 
 namespace MapBoard.IO.Formats
 {
-    internal class GeoJson(bool withStyles) : IFeatureTableExporter
+    internal class GeoJson : IFeatureTableExporter
     {
-        public bool WithStyles { get; } = withStyles;
-
-        private async static Task<JObject> ConvertAsync(IMapLayerInfo layer)
-        {
-            var features = await layer.GetAllFeaturesAsync();
-            JObject result = null;
-            await Task.Run(() => result = Convert(features));
-            return result;
-        }
-
-        private async static Task<string> ExportWithStyleAsync(string path, IEnumerable<Feature> features, ILayerInfo layer)
-        {
-            string result = null;
-            await Task.Run(() =>
-            {
-                var json = Convert(features);
-                var s = new JsonSerializer();
-                s.Converters.Add(new GeoJsonStyleConverter());
-                if (layer.Renderer.DefaultSymbol != null)
-                {
-                    json.Add("style", JObject.FromObject(layer.Renderer.DefaultSymbol, s));
-                }
-                result = json.ToString(Formatting.Indented);
-                File.WriteAllText(path, result, new UTF8Encoding(true));
-            });
-
-            return result;
-        }
-
         public Task ExportFeatureTableAsync(string path, IMapLayerInfo layer, IEnumerable<Feature> features)
         {
-            // D52：这里的分支原先接反了——带样式的入口走了不带样式的实现
-            if (WithStyles)
-            {
-                return ExportWithStyleAsync(path, features, layer);
-            }
-            else
-            {
-                return ExportAsync(path, features);
-            }
+            return ExportAsync(path, features);
         }
 
         private static JObject Convert(IEnumerable<Feature> features)
@@ -292,36 +255,6 @@ namespace MapBoard.IO.Formats
                 }
             }
             return jProps;
-        }
-
-        class GeoJsonStyleConverter : JsonConverter
-        {
-            public override bool CanConvert(Type objectType)
-            {
-                return objectType == typeof(System.Drawing.Color);
-            }
-
-            public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
-            {
-                throw new NotImplementedException();
-            }
-
-            public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
-            {
-                if (value is System.Drawing.Color color)
-                {
-                    writer.WriteStartArray();
-                    writer.WriteValue(color.A);
-                    writer.WriteValue(color.R);
-                    writer.WriteValue(color.G);
-                    writer.WriteValue(color.B);
-                    writer.WriteEndArray();
-                }
-                else
-                {
-                    writer.WriteValue(Array.Empty<int>());
-                }
-            }
         }
     }
 }

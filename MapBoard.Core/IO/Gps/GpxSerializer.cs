@@ -149,6 +149,7 @@ namespace MapBoard.IO.Formats.Gps
             ["creator"] = (g, v) => g.Creator = v,
             ["name"] = (g, v) => g.Name = v,
             ["author"] = (g, v) => g.Author = v,
+            ["desc"] = (g, v) => g.Description = v,
             ["distance"] = (g, v) => { if (double.TryParse(v, out double result)) g.Distance = result; },
             ["duration"] = (g, v) => { if (TimeSpan.TryParse(v, out TimeSpan result)) g.Duration = result; },
             ["time"] = (g, v) => { if (DateTime.TryParse(v, CultureInfo.CurrentCulture, DateTimeStyles.AdjustToUniversal, out DateTime time)) g.Time = time; },
@@ -213,9 +214,10 @@ namespace MapBoard.IO.Formats.Gps
                     }
                 }
             }
-            if (gpxNode["trk"] != null)
+            // 每条 trk 都是一条独立轨迹，全部读取（此前只读第一条，导入多轨 GPX 会丢轨迹）
+            foreach (XmlElement trackNode in gpxNode.GetElementsByTagName("trk"))
             {
-                LoadTrack(gpx.CreateTrack(), gpxNode["trk"]);
+                LoadTrack(gpx.CreateTrack(), trackNode);
             }
             return gpx;
         }
@@ -267,6 +269,15 @@ namespace MapBoard.IO.Formats.Gps
             {
                 SetTrackValue(track, element.Name, element.Value);
             }
+            // name/desc 在 GPX 1.1 里是 trk 的子元素而不是属性，之前只读属性导致这两个字段读不回来。
+            // 子节点里可能有注释/处理指令，必须只处理元素节点
+            foreach (XmlNode node in trackNode.ChildNodes)
+            {
+                if (node is XmlElement element && element.Name is "name" or "desc")
+                {
+                    SetTrackValue(track, element.Name, element.InnerText);
+                }
+            }
             foreach (XmlElement segmentElement in trackNode.GetElementsByTagName("trkseg"))
             {
                 LoadSegment(track.CreateSegment(), segmentElement);
@@ -311,6 +322,10 @@ namespace MapBoard.IO.Formats.Gps
             gpxElement.SetAttribute("creator", gpx.Creator);
             metadataElement.AppendElement("name", gpx.Name);
             metadataElement.AppendElement("author", gpx.Author);
+            if (!string.IsNullOrEmpty(gpx.Description))
+            {
+                metadataElement.AppendElement("desc", gpx.Description);
+            }
             metadataElement.AppendElement("time", gpx.Time.ToString(GpxTimeFormat));
 
             var boundsElement = doc.CreateElement("bounds");

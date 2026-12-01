@@ -1,4 +1,4 @@
-﻿<ResourceDictionary
+<ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:converter="clr-namespace:MapBoard.UI.Converter">
@@ -12,10 +12,7 @@
     <converter:FeaturesHistoryDescriptionConverter x:Key="FeaturesHistoryDescriptionConverter" />
     <converter:IndexConverter x:Key="IndexConverter" />
     <converter:SpeedValueConverter x:Key="SpeedValueConverter" />
-    <converter:TileDownloaderTitleConverter x:Key="TileDownloaderTitleConverter" />
-    <converter:Bool2GridLengthConverter x:Key="Bool2GridLengthConverter" />
     <converter:TrackInfoConverter x:Key="TrackInfoConverter" />
     <converter:SqlOperatorTypeToItemsConverter x:Key="SqlOperatorTypeToItemsConverter" />
     <converter:DateOnlyConverter x:Key="DateOnlyConverter" />
-    <converter:DateOnlyConverter x:Key="IsTypeVisibilityConverter" />
 </ResourceDictionary>

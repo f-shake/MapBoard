@@ -80,7 +80,7 @@ OpenStreetMap公交 https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png
 
 
         /// <summary>
-        /// 为<see cref="SceneView"/>或<see cref="MapView"/>加载底图
+        /// 为<see cref="MapView"/>加载底图
         /// </summary>
         /// <param name="map"></param>
         /// <returns></returns>
@@ -129,19 +129,7 @@ OpenStreetMap公交 https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png
                 }
 
                 await basemap.LoadAsync();
-                if (map is SceneView s)
-                {
-                    if (s.Scene == null)
-                    {
-                        s.Scene = basemap.BaseLayers.Count == 0 ? new Scene() : new Scene(basemap);
-                    }
-                    else
-                    {
-                        s.Scene.Basemap = basemap;
-                    }
-                    await s.Scene.LoadAsync();
-                }
-                else if (map is MapView m)
+                if (map is MapView m)
                 {
                     if (m.Map == null)
                     {
@@ -206,7 +194,7 @@ OpenStreetMap公交 https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png
         private static ImageTiledLayer AddTiledLayer(string url, bool cache)
         {
             XYZTiledLayer layer = XYZTiledLayer.Create(url, HttpUserAgent, cache);
-            //CacheableWebTiledLayer layer = CacheableWebTiledLayer.Create(url);
+            //B2 起统一使用 XYZTiledLayer（旧的缓存图层实现已删除）
             //WebTiledLayer layer = new WebTiledLayer(url.Replace("{x}", "{col}").Replace("{y}", "{row}").Replace("{z}", "{level}"));
             return layer;
         }
@@ -391,13 +379,9 @@ OpenStreetMap公交 https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png
             {
                 await mv.SetViewpointGeometryAsync(geometry, autoExtent ? Config.WatermarkHeight : 0);
             }
-            else if (mapView is SceneView sv)
-            {
-                await sv.SetViewpointAsync(new Viewpoint(geometry));
-            }
             else
             {
-                throw new ArgumentException("必须为MapView类或SceneView类", nameof(mapView));
+                throw new ArgumentException("必须为MapView类", nameof(mapView));
             }
         }
 

@@ -190,14 +190,7 @@
             </Setter>
         </Style>
 
-        <!--  带分组的数据源  -->
-        <CollectionViewSource
-            x:Key="listGroupItemsSource"
-            Source="{Binding Layers}">
-            <CollectionViewSource.GroupDescriptions>
-                <PropertyGroupDescription PropertyName="GroupName" />
-            </CollectionViewSource.GroupDescriptions>
-        </CollectionViewSource>
+        
     </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
@@ -215,7 +208,6 @@
             dd:DragDrop.IsDragSource="True"
             dd:DragDrop.IsDropTarget="True"
             fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Source={x:Static m:Config.Instance}, Path=SmoothScroll}"
-            PreviewMouseRightButtonDown="Lvw_PreviewMouseRightButtonDown"
             PreviewMouseRightButtonUp="ListItemPreviewMouseRightButtonUp"
             ScrollViewer.CanContentScroll="False"
             SelectionChanged="SelectedLayer_Changed"

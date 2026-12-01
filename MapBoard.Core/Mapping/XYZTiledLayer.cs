@@ -1,12 +1,11 @@
-using Esri.ArcGISRuntime.Geometry;
+﻿using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using FzLib.Collection;
 using ImageMagick;
 using MapBoard.IO;
+using MapBoard.Logging;
 using MapBoard.Model;
 using Microsoft.EntityFrameworkCore;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Png;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -322,10 +321,24 @@ namespace MapBoard.Mapping
             }
             else
             {
-                using var image = Image.Load(imageBytes);
-                using var ms = new MemoryStream();
-                await image.SaveAsPngAsync(ms);
-                return ms.ToArray();
+                // 安卓端没有 Magick 的原生库，由 MAUI 启动时注册系统 Bitmap 实现；
+                // 未注册或转换失败时退回原始字节，宁可瓦片显示异常也不要让整个瓦片图层崩掉
+                if (TileImageConverter.ConvertToPngAsync != null)
+                {
+                    try
+                    {
+                        byte[] png = await TileImageConverter.ConvertToPngAsync(imageBytes);
+                        if (png != null)
+                        {
+                            return png;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLogging.LogError("转换瓦片图像格式失败", ex);
+                    }
+                }
+                return imageBytes;
             }
         }
     }

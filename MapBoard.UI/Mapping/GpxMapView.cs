@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Symbology;
 using Esri.ArcGISRuntime.UI;
@@ -18,7 +18,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
-using static MapBoard.UI.GpxToolbox.GpxSymbolResources;
 using MapBoard.Model;
 using MapBoard.Mapping.Model;
 using FzLib.Collection;
@@ -34,8 +33,13 @@ namespace MapBoard.Mapping
     /// GPX地图
     /// </summary>
     [DoNotNotify]
-    public class GpxMapView : SceneView, IMapBoardGeoView
+    public class GpxMapView : MapView, IMapBoardGeoView
     {
+        /// <summary>
+        /// 识别点时按多少像素换算容差
+        /// </summary>
+        private const double GpxPointIdentifyTolerancePixels = 12;
+
         public Dictionary<GraphicsOverlay, TrackInfo> overlay2Track = new Dictionary<GraphicsOverlay, TrackInfo>();
 
         //当前点
@@ -53,11 +57,6 @@ namespace MapBoard.Mapping
         /// 所有的<see cref="GpxMapView"/>对象
         /// </summary>
         private static List<GpxMapView> instances = new List<GpxMapView>();
-
-        /// <summary>
-        /// 游览中的覆盖层
-        /// </summary>
-        private GraphicsOverlay browseOverlay;
 
         /// <summary>
         /// 鼠标右键按下位置
@@ -258,8 +257,7 @@ namespace MapBoard.Mapping
         /// <param name="trackInfo">轨迹信息</param>
         /// <param name="update">是否为更新，还是新建</param>
         /// <param name="raiseEvent">是否通知加载完成</param>
-        /// <param name="gpxHeight">是否显示高程</param>
-        public void LoadTrack(TrackInfo trackInfo, bool update = false, bool raiseEvent = false, bool? gpxHeight = null)
+        public void LoadTrack(TrackInfo trackInfo, bool update = false, bool raiseEvent = false)
         {
             //如果更新的话，把原来的点和图形对应关系取消
             if (update)
@@ -267,40 +265,7 @@ namespace MapBoard.Mapping
                 trackInfo.GetGraphic(TrackInfo.TrackSelectionDisplay.SimpleLine).Clear();
                 trackInfo.GetGraphic(TrackInfo.TrackSelectionDisplay.ColoredLine).Clear();
             }
-            double minZ = 0;
-            double mag = 0;
             var points = trackInfo.Track.GetPoints();
-            try
-            {
-                //处理自动平滑
-                if (Config.Instance.Gpx_AutoSmooth)
-                {
-                    GpxUtility.Smooth(points, Config.Instance.Gpx_AutoSmoothLevel, p => p.Z.Value, (p, v) => p.Z = v);
-                    if (!Config.Instance.Gpx_AutoSmoothOnlyZ)
-                    {
-                        GpxUtility.Smooth(points, Config.Instance.Gpx_AutoSmoothLevel, p => p.X, (p, v) => p.X = v);
-                        GpxUtility.Smooth(points, Config.Instance.Gpx_AutoSmoothLevel, p => p.Y, (p, v) => p.Y = v);
-                    }
-                    trackInfo.Smoothed = true;
-                }
-
-                //处理高程
-                if (Config.Instance.Gpx_Height && Config.Instance.Gpx_RelativeHeight)
-                {
-                    var zs = points.Where(p => p.Z.HasValue);
-                    minZ = zs.Any() ? zs.Min(p => p.Z.Value) : 0;
-                }
-                else
-                {
-                    minZ = 0;
-                }
-                mag = Config.Instance.Gpx_Height ? Config.Instance.Gpx_HeightExaggeratedMagnification : 1;
-
-            }
-            catch (InvalidOperationException ex)
-            {
-                throw new InvalidOperationException("存在没有高程信息的点", ex);
-            }
 
             List<MapPoint> subMapPoints = new List<MapPoint>();
             MapPoint lastMapPoint = null;
@@ -308,7 +273,7 @@ namespace MapBoard.Mapping
 
             //添加简单线
             Graphic lineGraphic = null;
-            double lastZ = minZ;
+            double lastZ = 0;
             foreach (var gpxPoint in points)
             {
                 if (Config.Instance.BasemapCoordinateSystem != CoordinateSystem.WGS84)
@@ -320,12 +285,12 @@ namespace MapBoard.Mapping
                 }
                 double z = gpxPoint.Z.HasValue ? gpxPoint.Z.Value : lastZ;
                 lastZ = z;
-                gpxPoint.Z *= mag;
                 MapPoint mapPoint = new MapPoint(gpxPoint.X, gpxPoint.Y, z, SpatialReferences.Wgs84);
 
 
-                //如果前后两个点离得太远了，那么就不连接
-                if (lastMapPoint != null && (gpxPoint.Time.Value - lastGpxPoint.Time.Value).TotalMinutes > 5)
+                //如果前后两个点离得太远了，那么就不连接；缺少时间的点不参与间隔判断
+                if (lastMapPoint != null && gpxPoint.Time.HasValue && lastGpxPoint.Time.HasValue
+                    && (gpxPoint.Time.Value - lastGpxPoint.Time.Value).TotalMinutes > 5)
                 {
                     //添加上一段
                     lineGraphic = new Graphic(new Polyline(subMapPoints));
@@ -353,11 +318,6 @@ namespace MapBoard.Mapping
             //添加速度彩色线
             GpxUtility.LoadColoredGpx(points, trackInfo.GetGraphic(TrackInfo.TrackSelectionDisplay.ColoredLine));
 
-            //设置高程策略
-            trackInfo.GetSceneProperties(TrackInfo.TrackSelectionDisplay.SimpleLine).SurfacePlacement =
-                gpxHeight == true || !gpxHeight.HasValue && Config.Instance.Gpx_Height ? SurfacePlacement.Absolute : SurfacePlacement.DrapedFlat;
-            trackInfo.GetSceneProperties(TrackInfo.TrackSelectionDisplay.ColoredLine).SurfacePlacement =
-                gpxHeight == true || !gpxHeight.HasValue && Config.Instance.Gpx_Height ? SurfacePlacement.Absolute : SurfacePlacement.DrapedFlat;
             if (!update)
             {
                 trackInfo.AddToOverlays(GraphicsOverlays, overlay2Track);
@@ -408,29 +368,6 @@ namespace MapBoard.Mapping
         }
 
         /// <summary>
-        /// 游览模式中的点
-        /// </summary>
-        /// <param name="p"></param>
-        public void SetLocation(MapPoint p)
-        {
-            if (browseOverlay == null)
-            {
-                browseOverlay = new GraphicsOverlay();
-                GraphicsOverlays.Add(browseOverlay);
-                browseOverlay.Renderer = BrowsePointRenderer;
-            }
-            var point = new MapPoint(p.X, p.Y, p.Z);
-            if (browseOverlay.Graphics.Count == 0)
-            {
-                browseOverlay.Graphics.Add(new Graphic() { Geometry = point });
-            }
-            else
-            {
-                browseOverlay.Graphics[0].Geometry = point;
-            }
-        }
-
-        /// <summary>
         /// 清空当前轨迹点的选择
         /// </summary>
         public void UnselectAllPoints()
@@ -463,14 +400,14 @@ namespace MapBoard.Mapping
         /// 鼠标右键抬起
         /// </summary>
         /// <param name="e"></param>
-        protected async override void OnPreviewMouseRightButtonUp(MouseButtonEventArgs e)
+        protected override void OnPreviewMouseRightButtonUp(MouseButtonEventArgs e)
         {
             base.OnPreviewMouseRightButtonUp(e);
             var distance = Math.Sqrt(Math.Pow(e.GetPosition(this).X - mouseRightDownPosition.X, 2)
                 + Math.Pow(e.GetPosition(this).Y - mouseRightDownPosition.Y, 2));
             if (distance < 5)
             {
-                var location = (await ScreenToLocationAsync(e.GetPosition(this))).ToWgs84();
+                var location = ScreenToLocation(e.GetPosition(this)).ToWgs84();
                 ContextMenu menu = new ContextMenu();
 
                 MenuItem item = new MenuItem()
@@ -531,10 +468,11 @@ namespace MapBoard.Mapping
             }
             else //识别当前轨迹
             {
-                var clickPoint = await ScreenToLocationAsync(e.Position);
+                var clickPoint = ScreenToLocation(e.Position);
 
-                double tolerance = 1 * Camera.Location.Z * 1e-7;
-                double mapTolerance = tolerance;
+                // 二维下视图尺度随缩放变化，用每像素代表的地面距离换算识别容差。
+                // 12 像素是保守值，未做逐 DPI 标定（手测记录在 B2 计划 §12.5）。
+                double mapTolerance = UnitsPerPixel * GpxPointIdentifyTolerancePixels;
                 Envelope envelope = new Envelope(clickPoint.X - mapTolerance, clickPoint.Y - mapTolerance, clickPoint.X + mapTolerance, clickPoint.Y + mapTolerance, SpatialReference);
                 bool multiple = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
 
@@ -542,7 +480,10 @@ namespace MapBoard.Mapping
 
                 foreach (var point in SelectedTrack.Track.GetPoints())
                 {
-                    if (GeometryEngine.Within(point.ToMapPoint(), envelope))
+                    // 点坐标是 WGS84 经纬度，包络线在视图坐标系里（通常是 Web 墨卡托），必须投影后再比较；
+                    // 用 ToXYMapPoint 是因为没有高程的点也要能识别
+                    Geometry pointInView = GeometryEngine.Project(point.ToXYMapPoint(), SpatialReference);
+                    if (pointInView != null && GeometryEngine.Within(pointInView, envelope))
                     {
                         SelectPoint(point);
                         PointSelected?.Invoke(this, new PointSelectedEventArgs(SelectedTrack, point));

@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Controls;
 using FzLib.WPF.Dialog;
@@ -246,9 +246,6 @@ namespace MapBoard.UI.Menu
                 ("GeoJSON（*.geojson）","将图形导出为GeoJSON",
                 ()=>ExportBase("GeoJSON", "geojson", async path => await Exporter.ExportGeoJsonAsync(path, layer, mapView.Selection.SelectedFeatures)),
                 true),
-                ("CesiumGeoJSON（*.geojson）","将图形导出为带样式的GeoJSON",
-                ()=> ExportBase("GeoJSON", "geojson", async path => await Exporter.ExportGeoJsonWithStylesAsync(path, layer, mapView.Selection.SelectedFeatures))
-                , true),
                 ("KML打包文件（*.kmz）","将图形导出为KML文件",
                 ()=> ExportBase("KML打包文件", "kmz", async path => await Exporter.ExportKmlAsync(path, layer, mapView.Selection.SelectedFeatures))
                 , true),

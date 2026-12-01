@@ -168,11 +168,22 @@ namespace MapBoard.Mapping
                     break;
 
                 case Key.Delete when CurrentTask == BoardTask.Select && Layers.Selected is IMapLayerInfo w:
-                    await (this.GetWindow() as MainWindow).DoAsync(async () =>
-                   {
-                       await FeatureUtility.DeleteAsync(w, Selection.SelectedFeatures.ToArray());
-                       Selection.ClearSelection();
-                   }, "正在删除", true);
+                    if (!DeleteOperationGate.TryEnter())
+                    {
+                        break;
+                    }
+                    try
+                    {
+                        await (this.GetWindow() as MainWindow).DoAsync(async () =>
+                       {
+                           await FeatureUtility.DeleteAsync(w, Selection.SelectedFeatures.ToArray());
+                           Selection.ClearSelection();
+                       }, "正在删除", true);
+                    }
+                    finally
+                    {
+                        DeleteOperationGate.Exit();
+                    }
                     break;
 
                 //空格、回车：开始/结束绘图、选择模式下开始编辑
