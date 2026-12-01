@@ -1,0 +1,168 @@
+# MapBoard（地图画板）— AGENTS.md
+
+> 给在本仓库干活的 AI 代理和新同事：这是什么、怎么跑、哪些地方一碰就炸。
+> 事实快照：**2026-12-01**，当前分支 `refactor/v2`（基于 `origin/dev @ 6359ac6`，.NET 10），master 仍是 `5f19ba1`。
+> 仓库正在按 [重构总规划](docs/refactor/2026-12-refactor-plan.md) 分批改造；动手前先读 §8「已定决策」，不要再重新讨论已拍板的事。
+
+---
+
+## 1. 这是什么
+
+以地图为底图的矢量画板软件：图层管理、分类着色、标签标注、查询筛选、绘制/编辑、简单分析（缓冲、相交、裁剪、擦除）、导入导出，附带 GPX 工具箱与瓦片下载拼接器两个内置小工具。
+
+- 2018-11 立项（见 `日志.md`），2019-01-06 首个 git 提交，**单人维护**，master 共 652 个提交。
+- 2025-11 起停更；`origin/dev` 上留有一次 .NET 10 升级（2026-05，提交信息自述“未测试”），未合并。**2026-12 起以 dev 为基线在 `refactor/v2` 分支重构**，不再从 master 开发。
+- 分发：GitHub tag + NSIS 安装包 + 微软商店 MSIX。**无 CI、无遥测、无崩溃上报、无自动更新**。
+- `README.md` 里作者自述“屎山、无力重构、已转向 Avalonia”，那是项目状态的一手信息，不是客套。
+
+## 2. 现状快照（2026-12-01）
+
+| 项 | 事实 |
+|---|---|
+| 当前分支 | `refactor/v2`，从 `origin/dev @ 6359ac6`（2026-05-13）切出 |
+| master | `5f19ba1`（2025-11-14），保持不动；重构完成后由 B12 决定合并方式 |
+| 远端 dev | 已包含 .NET 10 + NuGet 大升级（`68056d9` 修了 C# 14 的 `field` 构建错误） |
+| 最新 tag | `v20251002`（2025-10-02），2026 年的 dev 线没有 tag |
+| CI / 仓库规范 | 无 `.github`；`global.json` 计划在 B1 加（锁 SDK 10.0.400） |
+| 版本号 | 五处不一致：UI AssemblyInfo `3.2.0.0`、UI.csproj `2.0.0.0`、MAUI `1.0`、MSIX `1.0.38.0`、NSIS `2023.7.25`（B12 统一） |
+| 死分支 | `origin/maui_track_db`、`origin/persistent_track`（2024 年实验，已废弃） |
+
+## 3. 仓库地图
+
+| 工程 | C# 行数 | 目标框架 | 职责与备注 |
+|---|---:|---|---|
+| `MapBoard.UI` | 18.4k | net10.0-windows10.0.19041 | WPF 桌面端主程序，程序集名 `MapBoard`。101 个 .cs / 46 个 .xaml |
+| `MapBoard.Core` | 10.4k | net10.0 | IO（导入导出）、图层模型、瓦片缓存、工程包。**被桌面端与安卓端共用** |
+| `MapBoard.Model` | 2.0k | net10.0 | 纯 DTO（样式、图层信息、工程信息、TrackInfo 等） |
+| `MapBoard.MAUI` | 6.7k | net10.0-android | 安卓轻量版，Esri MAUI SDK，minSdk 26 |
+| `EGIS.ShapeFileLib` | 21.5k | net10.0 | Easy GIS .NET 的私有 fork（2008–2020），unsafe + P/Invoke，LGPL3。**实际只有桌面端建空 shapefile 骨架在用**；B3 将内化并删除 |
+| `EGIS.Projections` | 1.3k | net10.0 | PROJ 绑定，硬编码 `proj_6_1.dll`，仓库里没有对应 DLL，**MapBoard 侧零引用**；B3 删除 |
+| `MapBoard.Extension(.AMap)` | 0.5k | net10.0 | 扩展接口 + 高德实现；程序目录 `Extension.*.dll` 运行时反射加载 |
+| `MapBoard.GeoShare.*` | 0.4k | net10.0 | 独立 ASP.NET Core WebAPI；桌面端不引用，只有 MAUI 引用其 Core |
+| `MapBoard.Package` | — | — | MSIX / `.wapproj`，商店身份 `6510autodotua.598422FC001B6` |
+| `libs/` | — | — | 5 个**闭源托管 DLL**（FzStandardLib、FzCoreLib.Windows、ModernWpf.FzExtension 等），无源码，93 个 .cs 引用 |
+| `Generation/` | — | — | 所有构建产物，被 `.gitignore` 忽略（`/Generation/`）。不在仓库里 |
+
+脚本：`build.ps1`（桌面端一键发布）、`build_apk.ps1`（安卓）、`installer.nsi`（NSIS 安装包）、`copyRuntimes.ps1`（硬编码 Esri 运行时路径，已与 200.8 不符，慎用）。
+注意 README 写的是 `.build.ps1`，实际文件是 `build.ps1`（无点）。
+
+### libs/ 里的 5 个 DLL（结论：3 个在用，2 个是死文件）
+
+| 文件 | TFM | 内容 | 谁在用 |
+|---|---|---|---|
+| `FzStandardLib.dll` | netstandard2.0 | `FzLib`（扩展方法/计算）、`FzLib.IO`、`FzLib.Collection`、`FzLib.Cryptography`、`FzLib.DataStorage`（JSON/XML/CSV/Binary 序列化、SQLite 封装）、`FzLib.Program.App` | Model、Core、UI、MAUI |
+| `FzCoreLib.Windows.dll` | netcoreapp3.1 | `FzLib.WPF.*`（控件帮助、转换器、SnakeBar、动画、主题）、`FzLib.Device`（热键/键鼠钩子）、`FzLib.Program`（SingleInstance、文件关联、开机启动、TrayIcon、全局异常处理），内部已嵌入 `IWshRuntimeLibrary` 快捷方式类型 | 仅 UI |
+| `ModernWpf.FzExtension.dll` | netcoreapp3.1 | 基于 ModernWpf 0.9.4 的 `CommonDialog` 家族 + 窗口/主题辅助；8 个对话框的 XAML 根元素就是 `commondialog:CommonDialog` | 仅 UI |
+| `WindowsAPICodePack.FzExtension.dll` | netcoreapp3.1 | 文件对话框扩展 | **已废弃**：`012895a` 提交说明“.NET8 自带最新文件对话框，移除 WindowsAPICodePack 依赖”，当前无任何 csproj 引用 |
+| `Interop.IWshRuntimeLibrary.dll` | netfx | WSH COM 互操作（建快捷方式） | **已废弃**：无任何 csproj 引用，相同类型已在 `FzCoreLib.Windows` 内部 |
+
+注意 `FzStandardLib` 内部引用 Newtonsoft 13、CsvHelper **27**、AutoMapper **10**、System.Data.SQLite 1.0.113，与项目中央包版本（CsvHelper 33、AutoMapper 15）不一致——用到它内部这些能力时有版本/API 风险；`System.Data.SQLite` 的原生库不在仓库里，若走到那个代码路径会运行时报错。这三份 DLL 没有源码，改不了，只能在其上封装。
+
+## 4. 构建与运行
+
+本机实测环境：Windows 10 19045，.NET SDK **8.0.403 / 10.0.400**，无 `global.json`（默认由 SDK 10.0.400 接管构建），`dotnet workload list` 为空（MAUI workload 尚未安装）。
+
+**桌面端（当前 refactor/v2 基线可直接构建）**
+
+```powershell
+dotnet build MapBoard.UI -c Debug      # 产物：Generation/Debug/
+.\Generation\Debug\MapBoard.exe        # 直接运行（Debug 输出目录不按 TFM 分层）
+```
+
+**坑**：在 master 上不加 `-p:LangVersion=12` 会因 C# 14 的 `field` 关键字报 `CS9273` 构建失败；**dev 线已由 `68056d9` 修掉，当前分支不需要该参数**。`Generation/Debug` 输出约 730 MB（Esri 运行时 + GDAL 原生库占大头），首次 restore 约 3 分钟。B1 计划加根 `global.json` 锁 `10.0.400`。
+
+**桌面端发布**（`build.ps1`，产出 4 个变体到 `Generation/Publish/`）
+
+| 目录 | 配置 | 形态 |
+|---|---|---|
+| `WPF` | Release | 框架依赖 + 单文件 |
+| `WPF_Contained` | Release | 自包含 + 单文件 |
+| `WPF_NoGDAL` | ReleaseWithoutGDAL | 同上，但剔除 GDAL（不支持 FileGDB 导入） |
+| `WPF_NoGDAL_Contained` | ReleaseWithoutGDAL | 同上 |
+
+`ReleaseWithoutGDAL` 是 **MSBuild Configuration 名**，靠自动生成的 `RELEASEWITHOUTGDAL` 宏切掉 Gdb 相关代码——**改配置名会静默把 GDAL 带回来**。
+
+**安卓端（本机构建不了）**：当前 `build_apk.ps1` 用 `-f net10.0-android -r android-arm64`，需要 .NET 10 SDK + `maui-android` workload + Android SDK/JDK；本机尚无 workload（B1 安装并验证）。签名配置（keystore 路径、别名、口令）明文写在 `MapBoard.MAUI.csproj:314-317`（B12 处理）。
+
+**MSIX**：需要 Windows 10.0.19041 平台工具（本机 Windows Kits 只有 26100），当前不可打包。
+
+**运行时数据目录**：`%LocalAppData%\MapBoard\{config.json, Data, Backup, Logs, Cache, Record, Download}`。程序目录放 `CONFIG_HERE` 或上级目录放 `CONFIG_UP` 可切便携模式。日志 `Logs\MapBoard.log`，log4net 滚动保留 100 份。
+
+## 5. 数据格式与兼容底线（重构不能丢的东西）
+
+**工程与包**
+
+- 一个工程目录 = `Data\...\layers.geodatabase`（Esri 移动地理数据库）+ `layers.json`（图层列表与样式）；单图层包用 `style.json`。
+- `.mbmpkg`（地图包，含数据与配置）、`.mblpkg`（图层包）= zip 容器。
+- **没有版本号字段**：JSON 靠“缺字段即旧版”的方式兼容，另有一次性的 `VersionTransition`（旧 Symbols → Renderer）；数据库结构交给 Esri 运行时。旧版基于 Shapefile 的工程会在打开时由 `PackageMigration` 自动迁入 MGDB。
+
+**扩展**：程序目录下的 `Extension.*.dll` 被反射加载，按 `MapBoard.Extension` 里的接口筛选、`Activator.CreateInstance`。**无版本、无签名校验，加载失败被 `catch{}` 吞掉且界面无提示**——改接口签名等于静默废掉第三方扩展。
+
+**坐标**：WGS84 / GCJ02 / CGCS2000 互转；GPX（WGS84）导入 GCJ02 底图会自动纠偏；非 ASCII 字段名转拼音后入库。
+
+**导入**：Shapefile、MGDB、mbmpkg、mblpkg、KML/KMZ、GeoJSON、GPX、CSV（含 X/Y 列）、CSVXY、照片位置、FileGDB/GDB（需 GDAL）、MMPK、WMS、瓦片源。
+**导出**：mbmpkg、KMZ、GeoJSON（带样式/不带样式）、OpenLayers 目录、Shapefile、属性表 CSV、顶点坐标 CSV。
+
+**交互承诺**：Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y 撤销重做；Enter 起止绘制、Esc 取消、Delete 删节点；Ctrl/Shift 多选、Alt 反选、Ctrl+Shift+右键捕捉；图层顺序即渲染顺序；启动参数 `tile` / `gpx`，`.gpx` / `.mbmpkg` 文件关联。
+
+## 6. 架构现状（重构要面对的债）
+
+**MVVM 是不存在的。** 桌面端 0 个 ViewModel、1 处 `ICommand`、**331 处 XAML 事件处理器（166 个方法）**、92 个 `async void`、**589 处绑定**；基类在构造函数里 `DataContext = this`，属性变更靠 PropertyChanged.Fody 织入。典型的“code-behind + Fody 属性 + 静态单例”混法。
+
+**全局静态状态到处漏。** `Config.Instance` 被 `x:Static` 直接绑进 XAML（120 处）；四个地图视图各自维护 static `Instances` 列表（只增不减）；`BoardTask` 静态状态机；`FolderPaths` 静态构造器里直接建目录。
+
+**ArcGIS 是硬绑定。** WPF 侧 387 处 MapView 相关引用；编辑依赖 `GeometryEditor`/`SnapSettings`；数据存 Esri 移动地理数据库；3D 编辑器是官方 sample 移植；桌面端与安卓端共用同一套 Core。换地图框架 = 换数据格式 + 重写编辑/符号/查询 + 双平台重写。
+
+**生命周期与并发的经典病灶**（卡顿、卡死、内存涨的根因，不是一个 bug）：
+- 每张瓦片新建一个 EF Core `DbContext` 查 SQLite；每个瓦片图层起一个永不取消的 `PeriodicTimer` 后台任务；每张瓦片换一个 `HttpClient`。
+- 窗口关闭后事件不退订、static 实例不摘除、20Hz `PeriodicTimer` 照跑。
+- `MapViewSidePanel` 里 `while(true)` 常驻轮询；布局面板用嵌套 `ScrollViewer` + 缩放动画，历史上多次“滚动失效/CPU 高”。
+- `async` 里 `Task.Run` 然后回 UI 操作 ArcGIS 对象（有线程亲和性），是随机闪退来源。
+
+**其他**：Core 有 5 处空 `catch{}`、18 处抛泛型 `Exception`；扩展加载失败静默；log4net 只在 WPF 初始化，MAUI 无日志；全局异常处理只在 `#if !DEBUG` 生效；ArcGIS 水印靠给 MapView 设负 `Margin` 裁掉（无 license 初始化的黑科技，合规风险）。
+
+## 7. 雷区清单（动手前扫一眼）
+
+1. **编码**：`installer.nsi` 是 GBK 不是 UTF-8；本机所有 `.ps1` 必须存 UTF-8 **带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 的 UTF-8）；`ColorPicker.xaml.cs` 里已有乱码字面量（`"ѡ����ɫ"`）。
+2. **GDAL**：安装路径必须全 ASCII（`FileGeodatabase.cs` 里直接抛错）；只在首次导入 FileGDB 时 `GdalBase.ConfigureAll()`，启动不注册。
+3. **端口**：单实例 IPC 固定 TCP 23456；瓦片离线服务 EmbedIO 固定 8080。
+4. **密钥**：APK 签名口令明文入库，`keys\key.keystore` 也在仓库里。重构时轮换，不要继续扩散。
+5. **构建产物**：只进 `Generation/`（已 gitignore）；别把 `bin/`、`obj/` 提交进来。
+6. **跨端**：改 `MapBoard.Core` 时记住它同时被安卓端引用，且安卓上不走 EGIS/GDAL 路径。
+7. **私有 DLL**：`libs/` 里 5 个是闭源二进制，没有源码，改不了；**12 个对话框**（8 个 XAML 根为 `commondialog:CommonDialog`，另 4 个经 `AddLayerDialogBase` 间接继承）的基类在这几个 DLL 里。B4/B5 会内化这两个界面库并删 `libs/`。
+8. **数据迁移脚本**：`PackageMigration.cs` 里有一段条件疑似写反（`oldFields == null` 就抛，导致后续分支不可达）；`MobileGeodatabase.cs` 有空 catch 让 `Current` 可能为 null。改这里之前先补测试。
+
+## 8. 重构已定决策（**已拍板，不要再重新讨论**）
+
+完整规划见 [docs/refactor/2026-12-refactor-plan.md](docs/refactor/2026-12-refactor-plan.md)，缺陷/删除面/视图白名单见 [docs/refactor/2026-12-baseline-inventory.md](docs/refactor/2026-12-baseline-inventory.md)。
+
+- 基线 `origin/dev`，分支 `refactor/v2`；不回推 master，合并留给 B12。
+- **全部工程 .NET 10**（共享库 net10.0、桌面 net10.0-windows10.0.19041、安卓 net10.0-android）；不做 .NET 11、不做双 SDK。
+- 地图引擎保留 **Esri ArcGIS Runtime 200.8.3**（只升补丁，不升 300.x）；授权/水印问题本轮不处理。
+- **数据格式不改**：`layers.geodatabase`、`layers.json`、`.mbmpkg/.mblpkg` 结构原样，只增强校验与迁移测试。
+- UI 框架不换：桌面 WPF + ModernWpf，安卓 MAUI。
+- **MVVM 全覆盖**：CommunityToolkit.Mvvm，去掉全仓 PropertyChanged.Fody；仅 5 类保留 code-behind（地图控件、自绘控件、拖拽适配、12 个 CommonDialog 薄壳、窗口生命周期）。
+- **FzLib**：核心只引 NuGet `FzLib 3.3.6`；`FzCoreLib.Windows`/`ModernWpf.FzExtension` 源码内化为新工程 `MapBoard.Wpf`（命名空间 `MapBoard.Wpf.*`），删 `libs/`。
+- **EGIS**：只取“建空 shapefile 骨架”这一条链路，**自写约 300~400 行 writer**（4 种几何类型空模板 + 按字段表生成 dbf 头），不搬 LGPL 源码；删两个 EGIS 工程与 `geomutil_lib*.dll`。
+- 新增 `MapBoard.Presentation`（net10.0 共享层：服务接口 + ViewModelBase + 共享 VM）。
+- 功能收缩：删全部三维、删瓦片下载拼接器、GPX 工具箱改二维并精简（保留清单见底账 C 节）。
+- 本轮不做性能专项；只修台账里属正确性/生命周期的缺陷，并保证不退化。
+- 测试：新增 `MapBoard.Tests`（xUnit，net10.0，单线程），按底账清单补全。
+- 流程：每批一次完整五阶段 + 独立 commit，提交标题 `B<N>: ...`；不打每批 tag、不 push（发布 tag 由 B12 打）。
+
+## 9. 实测记录
+
+- **2026-12-01**：`dotnet build MapBoard.UI -c Debug`（SDK 10.0.400 接管，restore 约 3 分钟）——**失败**，2 个错误：`CS9273`（`field` 是 C# 14 关键字）+ 由此引发的 `CS1061`。779 个警告。
+- **2026-12-01**：`dotnet build MapBoard.UI -c Debug -p:LangVersion=12`——**成功**，0 错误 / 780 警告，增量 10.5 秒；产物 `Generation/Debug/MapBoard.exe`（933 个文件、731 MB）。
+- **2026-12-01**：在临时 worktree 里构建 `origin/dev @ 6359ac6`（net10，无任何参数覆盖）——**成功**，0 错误 / 324 警告，43 秒。**dev 线在本机可直接构建，可作为改造起点。** 新出现的漏洞告警：`SixLabors.ImageSharp 3.1.12`（高/中）、`SQLitePCLRaw.lib.e_sqlite3 2.1.11`（高）。
+- 警告里值得注意的：`Magick.NET-Q8-AnyCPU 14.9.1` 有多条已知漏洞告警（NU1901/1902/1903，含“高”）；`EditorHelper.cs` 有不可达代码（CS0162）；`QueryFeaturesDialog` 的 `field` 写法（dev 已修）。
+- **未验证**：程序实际启动（会弹 GUI 窗口，没在你的桌面上跑）；Release/发布流程、APK、MSIX 均未实测。
+- **2026-12-01**：从 `origin/dev @ 6359ac6` 切出 `refactor/v2` 分支，首次提交纳入本文件、重构总规划与盘点底账。当前基线全部工程已是 net10；`dotnet build MapBoard.UI -c Debug` 在该分支可直接成功（不需要 `-p:LangVersion=12`）。
+
+## 10. 工作约定与文档
+
+- 分支：`refactor/v2` 上按批次重构（每批独立 commit、标题 `B<N>: ...`）；历史惯例是 `dev` 开发 → PR 合并 `master`，本轮结束由 B12 决定合并方式。提交信息中文，描述“改了什么/为什么”。
+- 注释、文档、提交用中文；中文引号用 “”，不用「」。
+- `.editorconfig` 目前只关了两个诊断（CS0168、CA1416），没有代码风格约束；不要在没有约定的情况下大规模引入格式化提交。
+- 文档索引：`README.md`（简介 + 作者自述的现状）、`日志.md`（2018–2025 的开发日记，307 个日期，**不是 changelog**）、`操作说明文档.docx`（用户手册，严重滞后，别当功能清单）、`docs/refactor/`（本轮重构规划与底账）。
+- 本文件随事实更新：改了构建方式、分支策略、数据格式，请同步改这里并留下日期。

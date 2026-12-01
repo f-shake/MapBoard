@@ -1,0 +1,153 @@
+# MapBoard 重构底账（2026-12 盘点）
+
+> 用途：让计划里的“修问题 / 删功能 / MVVM 覆盖 / 泄漏清理”有可勾销的清单，不再是数字摘要。
+> 来源：2026-12-01 对 `origin/dev @ 6359ac6` 的只读审计（6 个子代理 + 人工复核），每条带文件与行号。
+> 状态列口径：`本轮修` / `本轮不修（理由）` / `随批处理（批次号）`。
+
+## A. 缺陷台账（50 条，其中 D43 与 D15 重复，唯一 49 条）
+
+### P0 数据丢失 / 崩溃（8）
+
+| ID | 问题 | 位置 | 本轮处理 |
+|---|---|---|---|
+| D01 | 导入地图包先清空数据库再校验包内容，坏包直接抹掉当前全部图层 | `MapBoard.Core/IO/Package.cs:165,171-175` | 本轮修（B0） |
+| D02 | 打开 geodatabase 失败被空 catch 吞掉，`Current` 停在已关闭对象 | `MapBoard.Core/IO/MobileGeodatabase.cs:82-90` | 本轮修（B0） |
+| D03 | 替换地理数据库先关库置 null 再复制，失败无回滚 | `MapBoard.Core/IO/MobileGeodatabase.cs:93-101` | 本轮修（B0） |
+| D04 | 导出 OpenLayers 递归删除用户选中目录 | `MapBoard.Core/IO/Formats/OpenLayers.cs:141-145` | 本轮修（B0） |
+| D05 | GeoJSON 导出对空几何直接 `.IsEmpty` 抛 NRE | `MapBoard.Core/IO/Formats/GeoJson.cs:103-104` | 本轮修（B0） |
+| D06 | 简化用 `Parallel.ForEach` 并发写普通 `List` | `MapBoard.Core/Util/FeatureUtility.cs:383-391` | 本轮修（B0） |
+| D07 | 瓦片下载线程直接改 ArcGIS Graphic/Overlay | `MapBoard.UI/Mapping/TileDownloaderMapView.cs:200-203` | 随功能删除（B2，功能整删） |
+| D08 | `ConfigureAwait(false)` 后在后台线程操作 GeometryEditor | `MapBoard.UI/Mapping/SelectionHelper.cs:367` | 本轮修（B7 顺带） |
+
+### P1 功能错误 / 静默失败（16）
+
+| ID | 问题 | 位置 | 本轮处理 |
+|---|---|---|---|
+| D09 | FileGDB Multipoint 转换返回 null 几何 | `MapBoard.Core/IO/Gdb/FileGeodatabase.cs:343-353` | 本轮修（B6） |
+| D10 | 扩展加载空 `catch{}` 吞异常 | `MapBoard.UI/Util/ExtensionUtility.cs:96-98` | 本轮修（B5） |
+| D11 | 旧样式迁移空 `catch{}` 吞异常 | `MapBoard.Model/VersionTransition.cs:57-59` | 本轮修（B6） |
+| D12 | 照片 EXIF 不读 Lat/Lon Ref，南/西半球坐标变正 | `MapBoard.Core/IO/Formats/Photo.cs:146-159` | 本轮修（B6） |
+| D13 | 导入 GPX 返回值被丢弃，`features` 恒 null | `MapBoard.UI/Util/IOUtility.cs:391-399` | 本轮修（B8） |
+| D14 | `ClearSelection` 空选择提前 return，`isClearing` 不复位 | `MapBoard.UI/Mapping/SelectionHelper.cs:207-214` | 本轮修（B7） |
+| D15 | 瓦片缓存层静态单例 DbContext 服务并发请求 | `MapBoard.Core/Mapping/CacheableWebTiledLayer.cs:33,41,97-99` | 本轮修（B7） |
+| D16 | 删除图层吞异常仍从列表移除 | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:323-336` | 本轮修（B6） |
+| D17 | 图层加载失败只进 `LoadErrors`，图层消失不可操作 | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:221-229` | 本轮修（B6） |
+| D18 | GPX 坐标/高程用当前区域格式解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:238-239,251,393-394` | 本轮修（B6） |
+| D19 | 无时间戳 GPX 访问 `Time.Value`，空轨迹 `new double[-1]` | `MapBoard.Core/Util/GpxUtility.cs:84-85,102` | 本轮修（B2 GPX 精简时） |
+| D20 | GeoJSON 跳过空几何要素但不统计 | `MapBoard.Core/IO/Formats/GeoJson.cs:76-80` | 本轮修（B6） |
+| D21 | 安卓 GeoShare `DispatcherTimer` 创建后从未 Start | `MapBoard.MAUI/Services/GeoShareService.cs:94-95` | 本轮修（B10） |
+| D22 | 安卓轨迹保存异常被空 catch 吞 | `MapBoard.MAUI/Services/TrackService.cs:219-231` | 本轮修（B10） |
+| D23 | `layers.json` 被 Newtonsoft 直接解析，无损坏兜底 | `MapBoard.Model/LayerCollection.cs:65` | 本轮修（B0） |
+| D24 | OpenLayers 失败被内层 catch 后仍提示“导出成功” | `MapBoard.UI/Util/IOUtility.cs:194-207,240` | 本轮修（B0） |
+
+### P2 性能 / 稳定性隐患（19 条，其中 D43 与 D15 为同一处，去重 18）
+
+| ID | 问题 | 桶 | 处理 |
+|---|---|---|---|
+| D25 | 侧栏 50ms PeriodicTimer + while 永不停 | UI 生命周期 | 随 MVVM（B9） |
+| D26 | GPX 图表 Timer 从不 Dispose | UI 生命周期 | 随功能精简（B2/B8） |
+| D27 | 瓦片缓存任务/PeriodicTimer 永不取消 | Core | 随门面化（B7） |
+| D28 | 每张瓦片 new HttpClient + 同步读流 | Core | 随门面化（B7） |
+| D29 | 截图 AllocHGlobal 不释放 | UI 导出 | 随修（B9） |
+| D30 | 拼接 Bitmap/Graphics 不 Dispose | 下载器 | 随功能删除（B2） |
+| D31 | 下载断点逻辑错误（暂停后重来） | 下载器 | 随功能删除（B2） |
+| D32 | 导入瓦片缓存与静态 DbContext 同时写 | Core | 本轮修（B7） |
+| D33 | 图层属性变化同步整写 layers.json | Core | 本轮修（B7） |
+| D34 | Load/Reload 重复订阅事件 | Core | 本轮修（B7） |
+| D35 | 四个地图视图 static Instances 只增不减 | UI | 本轮修（B7） |
+| D36 | 右键图层菜单全量查询要素 | UI | 本轮修（B9） |
+| D37 | OpenLayers 零宽范围算 Infinity | Core | 本轮修（B0） |
+| D38 | 导入导出临时目录从不清理 | Core | 本轮修（B6） |
+| D39 | 属性表保存无 try/catch | UI | 本轮修（B8） |
+| D40 | `if (true \|\| rebuildFeature)` 强行跳过时间字段 | Core | 本轮修（B6） |
+| D41 | CSV 表头用 DisplayName、时间丢毫秒 | Core | 本轮修（B6） |
+| D42 | Shapefile `UpdateExtentAsync` 未 await | Core | 本轮修（B6） |
+| D43 | 单例 DbContext（CacheableWebTiledLayer）——**与 D15 同一处，本条不单独计数** | Core | 同 D15 |
+
+D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/生命周期缺陷，顺手在对应批次修，不另设性能优化目标。
+
+> 待补条目：**D51 MAUI Popup 已知问题**（你此前提到“Popup 要修复掉”），B10 批次计划里补复现步骤、期望行为与修复方案后登记。
+
+### P3 小问题（7）
+
+| ID | 问题 | 位置 | 处理 |
+|---|---|---|---|
+| D44 | 停止下载后确认关闭要点两次 | `TileDownloaderWindow.xaml.cs:806-820` | 随功能删除（B2） |
+| D45 | 照片预览临时文件泄漏 | `MapBoard.Core/IO/Formats/Photo.cs:55` | 本轮修（B6） |
+| D46 | GPX 导出 PNG 的 Graphics/Bitmap 不 Dispose | `GpxWindow.xaml.cs:313-322` | 本轮修（B8） |
+| D47 | `MapScalePercent` 越界校验查错字段 | `MapViewSidePanel.xaml.cs:248-254` | 本轮修（B9） |
+| D48 | `IsSelected` 改值不发 PropertyChanged | `FeatureAttributeCollection.cs:37-48` | 本轮修（B6） |
+| D49 | 查询前强制显示图层不恢复 | `QueryFeaturesDialog.xaml.cs:169` | 本轮修（B8） |
+| D50 | GPX 图表每点一个 Geometry + 每点一次 Dispatcher.Invoke | `TimeBasedChartHelper.cs:809-826` | 随精简重写（B2） |
+
+## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的 4 个 = 38，其中 35 个迁移【B6 8 + B8 20 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
+
+| 批次 | View | 迁移类型 |
+|---|---|---|
+| B6 样板 | BufferDialog、CoordinateTransformationDialog、CopyAttributesDialog、SelectLayerDialog、SmoothDialog、ItemsOperaionErrorsDialog、QuerySqlBuilderDialog、OverlayAnalysisDialog（8 个） | Dialog VM + IDialogService |
+| B8 | AddWmsLayerDialog、CreateLayerDialog、ExportLayerDialog、ImportTableDialog、AttributeTableDialog、DefinitionExpressionDialog、FeatureHistoryDialog、SelectFeatureDialog、ShowImageDialog、QueryFeaturesDialog、SearchPanel、ReGeoCodePanel、RoutePanel、SettingDialog、AttributesBar、EditionBar、GetGeometryBar、MeasureBar、SelectionBar、GpxWindow 外壳（20 个） | Dialog/Panel VM + 服务 |
+| B9 | BaseLayersPanel、LayerListPanel、LayerSettingPanel、MapViewSidePanel、MainWindow、SplashWindow、App（7 个） | Panel/Main VM + INavigator |
+| B2 删除 | BrowseSceneWindow、GpxBrowseWindow、TileDownloaderWindow、BoundaryInputTable（4 个） | 功能整删 |
+| B10/B11 | MAUI 18 个 XAML（现有 11 个 VM 并层或规范化） | 安卓 VM |
+| 不迁移 | ColorPicker、ColorPickerTextBox、AdvancedColorPickerDialog（3 个；另有 TimeBasedChartHelper 绘制部分同样保留 code-behind） | 保留 code-behind（边界见计划 §3.3） |
+
+## C. 功能删除面（B2）
+
+- **三维（7 删 / 12 改）**：删 `BrowseSceneView.cs`(61)、`BrowseSceneWindow.xaml(.cs)`(30/48)、`SceneDrawHelper.cs`(755)、`GpxBrowseWindow.xaml(.cs)`(188/348)、`Model/BrowseInfo.cs`(85)；改 `BaseLayersPanel.xaml.cs:135,143`、`RoutePanel.xaml.cs:107-113`、`ExtensionPanelBase.cs:26-33`、`MainWindow.xaml:78-85`、`MainWindow.xaml.cs:464-474`、`GpxMapView`/`GpxWindow` 的 3D 分支。
+- **瓦片下载拼接器（15 删 / 10 改）**：删 `TileDownloaderWindow`、`BoundaryInputTable`、`TileDownloaderMapView`、`DownloadStatus`、`TileDownloaderTitleConverter`、`Core/Util/NetUtility.cs`、`Core/Util/TileLocationUtility.cs`、`ProjectInfo/DownloadInfoExtension/TileInfoExtension`、`DownloadInfo/TileInfo/TileSourceCollection`；改 `App.xaml.cs:19,127`、`MainWindow.xaml(.cs)`、`SettingDialog`、`Converters.xaml:15`、`Config.cs:320-368`、`FolderPaths.cs:49-52,85,96,108`、包引用与中央包（EmbedIO）。
+- **不可删**：`XYZTiledLayer`、`TileCacheDbContext/Entity`、`CacheableWebTiledLayer`、`GeoViewHelper` 底图链路。
+- **GPX 工具箱**：保留 识别点/轨迹、点表格增删改、连接轨迹、导出 GPX、导出截图；去掉 3D 游览/录制、多轴图表（速度+高程+联动）、XY 平滑与高程编辑、图表装饰；`GpxMapView` 由 `SceneView` 改 `MapView`（`ScreenToLocationAsync`→`ScreenToLocation`，`Camera.Z`→`UnitsPerPixel`）。
+
+## D. 内存泄漏链（8 条，B7/B9 收口）
+
+| ID | 链条 | 位置 |
+|---|---|---|
+| L1 | `MainMapView.instances` static → MainMapView → ArcGIS 图层 → 原生 MGDB 句柄 | `MapBoard.UI/Mapping/MainMapView.cs:43,62` |
+| L2 | `Config.Instance.PropertyChanged` 订阅不退订 → 地图/面板/窗口 | `MainView.cs:73`、`MapViewSidePanel.xaml.cs:51`、`LayerListPanel.xaml.cs:50`、`TileDownloaderMapView.cs:82` |
+| L3 | 20Hz `PeriodicTimer` 在 `async void` 死循环，Dispose 永不执行 | `MapViewSidePanel.xaml.cs:209-230` |
+| L4 | GPX 图表 `System.Threading.Timer` 无 Dispose | `TimeBasedChartHelper.cs:36,78-93` |
+| L5 | 已关闭对话框被图层反向引用（`Unattached` 不退订） | `LayerDialogBase.cs:35-39,73-78` |
+| L6 | 瓦片图层被永不取消的后台任务钉住 | `XYZTiledLayer.cs:148-151,185` |
+| L7 | 编辑历史 `Histories` 无上限 | `MapLayerInfo.cs:256,461-465` |
+| L8 | 扩展 `Assembly.LoadFile` 重复加载、静态列表只增 | `ExtensionUtility.cs:24-27,57-101` |
+
+## E. 测试样本与数据隔离
+
+- 现成样本：`%LocalAppData%\MapBoard`（约 129 MB：`Data/layers.geodatabase` 120 MB、`Backup/20260213_162926.mbmpkg`、`config.json`）。**含真实数据与 API token，只做本地副本，不进仓库。**
+- 手测隔离：**完整程序目录副本**——把构建输出（exe + 依赖 + `res`）整体复制到仓库外目录，副本里放 `CONFIG_HERE`，从副本启动。原因：`App.xaml.cs:101` 启动时无条件 `Directory.SetCurrentDirectory(ProgramDirectoryPath)`，便携路径相对 **exe 目录**解析，`Start-Process -WorkingDirectory` 无效；副本缺 `CONFIG_HERE` 会走 `%LocalAppData%` 写真实数据。手测前先校验 `Directory.GetCurrentDirectory()` 等于副本目录，再用 `restore-testdata.ps1` 还原副本内 `config.json`/`Data`/`Backup`。**真实 `%LocalAppData%\MapBoard` 不做任何写入。**
+- 需要补造的样本：旧版 Shapefile 工程（旧格式迁移路径）、坏 `.mbmpkg`（缺 `layers.json`/截断 zip）、空几何图层、非 ASCII 字段名图层。
+- 比对字段清单（固定）：图层名与顺序、字段名与类型、几何类型、样式与符号、定义查询、坐标系。
+- 启动方式：直接启动**副本目录里的 exe**（不要用 `Start-Process -WorkingDirectory` 指别处——程序启动后会把 CWD 设成 exe 目录，路径以 exe 目录解析）。
+
+## F. 手测清单落点
+
+每批的手测清单放 `docs/refactor/checklists/B<N>.md`，由该批计划阶段产出、验证阶段勾选，作为“发布测试”的输入。固定要覆盖的跨批清单：
+
+- 启动与关闭：冷启动、加载旧工程、编辑保存、退出备份、重启主窗口。
+- 图层：增删改排序、样式、标签、定义查询、属性表、批量操作。
+- 地图交互：12 条快捷键（Enter/Esc/Delete/Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y/Ctrl 多选/Shift 多选/Alt 反选/Ctrl+Shift+右键捕捉/绘制起止/取消）。
+- 导入导出：SHP/MGDB/mbmpkg/KML/GeoJSON/CSV/GPX 各一次 round-trip。
+- 扩展：`Extension.*.dll` 存在与缺失两种情况都能启动、失败有可见提示。
+- 安卓：安装启动、轨迹记录、地图浏览、Popup 交互。
+
+## G. EGIS 内化清单（B3）
+
+**实际使用面**（全仓扫描确认）：
+
+- 只有 `MapBoard.Core/IO/Formats/Shapefile.cs` 真正引用 EGIS：`CreateEgisShapefileAsync` 调 `ShapeFileWriter.CreateWriter(folder,name,type,fields)` → 立即 `Close()`，**仅创建空 shp/shx/dbf 骨架与字段表**；要素由 Esri `ShapefileFeatureTable.AddFeaturesAsync` 写入；`.prj`/`.cpg` 由 MapBoard 手写；Multipoint 靠改 `.shp` 第 32 字节为 8。
+- 用到的 EGIS 类型只有：`ShapeFileWriter`、`DbfWriter`（内部）、`DbfFieldDesc`、`DbfFieldType`、`ShapeType`。**`DbfFieldDesc`/`DbfFieldType` 定义在 `ShapeFile.cs`（约 13550/13556 行），必须先抽出再删文件；`DbfFieldDesc` 是 `unsafe struct`。**
+- `MobileGeodatabase.cs:1`、`MainWindow.xaml.cs:37` 只有死 `using EGIS.ShapeFileLib`；`Package.cs`/`MgdbMapLayerInfo.cs` 的 `ShapefileFeatureTable` 是 **Esri** 类型。
+- `EGIS.Projections` 在 MapBoard 侧零引用（硬编码 `proj_6_1.dll`、仓库无该 DLL）；`EGIS.ShapeFileLib` 内部有 12 处使用，随整库一起删除。
+- `EGIS.ShapeFileLib` 共 21 个文件、约 2.4 万行；writer 的 `AddRecord` 记录写入、`ShapeFile` 读取、渲染/几何/`NativeMethods` 全部不用。
+
+**需要的范围（方法级裁剪）**：`ShapeFileWriter` 里只有“建空 shp/shx/dbf + dbf 字段表 + Close 回填头部”这条路径（约 300~400 行），**丢弃** `AddRecord` 系列（用到 `PointF`）、`CreateWriter` 里依赖 `ShapeFile`/`DbfReader` 的重载；`DbfWriter`（约 250 行）保留；`PointD`/`RectangleD` **不在必需清单内**（`RectangleD` 依赖 `SizeD`、二者都带 `System.Drawing` 成员——若走自写方案则完全不搬）。
+
+**许可**：`EGIS.ShapeFileLib` 有 13 个源文件带 **LGPL-3.0** 头；**D5 已定为 A（自写骨架 writer，不搬源码）**，故无许可负担；仅在将来改选 B 时才需保留版权头、附 LGPL-3.0 全文与来源说明、在 README/安装包声明组件与源码获取方式。
+
+**同时删除**：`EGIS.ShapeFileLib`、`EGIS.Projections` 两个工程、sln 条目、两个 csproj 的 `ProjectReference`、`geomutil_lib.dll`/`geomutil_libx64.dll`、两处死 `using`。
+
+**验收**：删除前用旧实现生成**合成 fixture 的 golden 产物**（小体积入仓库）；新 writer 产出与 golden 逐字节/逐字段比对（不依赖 ArcGIS）；应用内导出后用 GIS 工具打开、再导回 round-trip 一致；专项覆盖 Multipoint `.shp` 第 32 字节、`.prj`/`.cpg`、非 ASCII 字段名截断为 10 字符。
+
+
+
+
