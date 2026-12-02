@@ -1,54 +1,99 @@
-using Esri.ArcGISRuntime.Geometry;
-using Esri.ArcGISRuntime.Mapping;
-using FzLib.Programming;
-using MapBoard.Extension;
-using MapBoard.Model;
-using MapBoard.UI.Dialog;
+﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Location;
+using Esri.ArcGISRuntime.UI;
+using Esri.ArcGISRuntime.UI.Controls;
 using MapBoard.Mapping;
-using MapBoard.Util;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Panels;
+using MapBoard.UI.Dialog;
+using MapBoard.UI.Services;
+using MapBoard.Wpf;
 using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using Esri.ArcGISRuntime.UI.Controls;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
-using MapBoard.Wpf;
-using Esri.ArcGISRuntime.UI;
-using System.Collections.ObjectModel;
-using System.Windows.Data;
-using System.Globalization;
-using Esri.ArcGISRuntime.Location;
-using Windows.Devices.Enumeration;
-using System.ComponentModel;
-using MapBoard.UI.Model;
+using System.Windows.Threading;
 
 namespace MapBoard.UI
 {
     /// <summary>
-    /// 地图侧边工具栏
+    /// 地图侧边工具栏。
     /// </summary>
+    /// <remarks>
+    /// 状态（坐标/比例尺文本、缩放百分比、定位模式与属性）在 <see cref="SidePanelViewModel"/>；
+    /// 这里保留四组展开/收起动画、指北针角度、缩放条的鼠标命中测试、子面板初始化与「设置」对话框。
+    /// 地图读数的采样按需进行：有请求时启动 50 ms 的 <see cref="DispatcherTimer"/>，队列空即停（D25）。
+    /// </remarks>
     public partial class MapViewSidePanel : UserControlBase
     {
         /// <summary>
-        /// 线程锁
+        /// 刷新合并窗口。与迁移前一致：连续鼠标移动/视角变化时最多每 50 ms 计算一次。
         /// </summary>
-        private object lockObj = new object();
-        private Action setScaleAction;
-        private Action updateScaleAndPositionAction;
+        private const double RefreshIntervalMilliseconds = 50;
+
+        private readonly DispatcherTimer refreshTimer;
+
+        /// <summary>
+        /// 鼠标位置（已投到 WGS84）。视角变化没有新位置时复用它，与迁移前一致。
+        /// </summary>
+        private MapPoint location;
+
+        /// <summary>
+        /// 挂起的刷新请求携带的鼠标位置；null 表示“沿用上一次的位置”。
+        /// </summary>
+        private Point? pendingPosition;
+
+        private bool hasPendingScaleUpdate;
+
+        /// <summary>
+        /// 挂起的目标比例尺（缩放条拖动产生）。
+        /// </summary>
+        private double? pendingTargetScale;
+
+        private bool isUnloaded;
+
+        private bool mapEventsAttached;
+
+        private LocationDisplay locationDisplay;
+
+        private LocationDataSource locationDataSource;
 
         public MapViewSidePanel()
         {
             InitializeComponent();
+
+            // UserControlBase 的构造函数已经把 DataContext 设成控件自身，这里必须覆盖成 ViewModel。
+            // 设置传两次是刻意的：构造参数给 VM 的计算用（MaxScale），基类的 init 属性给 XAML 绑
+            // {Binding Settings.ShowSideXxx} 用（ViewModelBase 的约定）。
+            ISettingsService settings = AppServices.GetRequiredService<ISettingsService>();
+            ViewModel = new SidePanelViewModel(settings, AppServices.GetService<ILoggerAdapter>())
+            {
+                Settings = settings,
+            };
+            DataContext = ViewModel;
+
+            refreshTimer = new DispatcherTimer(DispatcherPriority.Normal)
+            {
+                Interval = TimeSpan.FromMilliseconds(RefreshIntervalMilliseconds),
+            };
+            refreshTimer.Tick += RefreshTimer_Tick;
+
+            ViewModel.ScaleRequested += ViewModel_ScaleRequested;
+            ViewModel.AutoPanModeRequested += ViewModel_AutoPanModeRequested;
+
+            Loaded += SidePanel_Loaded;
+            Unloaded += SidePanel_Unloaded;
         }
+
+        /// <summary>
+        /// 侧栏的状态。
+        /// </summary>
+        public SidePanelViewModel ViewModel { get; }
 
         /// <summary>
         /// 地图
@@ -62,18 +107,10 @@ namespace MapBoard.UI
         public void Initialize(GeoView mapView)
         {
             MapView = mapView;
-            mapView.ViewpointChanged += MapView_ViewpointChanged;
-            mapView.PreviewMouseMove += MapView_PreviewMouseMove;
+            AttachMapEvents();
             searchPanel.Initialize(mapView);
             routePanel.Initialize(mapView);
             reGeoCodePanel.Initialize(mapView);
-            if (mapView is MapView m)
-            {
-                m.LocationDisplay.AutoPanModeChanged += LocationDisplay_AutoPanModeChanged;
-                m.LocationDisplay.LocationChanged += (s, e) => UpdateLocation();
-                m.LocationDisplay.DataSource.StatusChanged += (s, e) => UpdateLocation();
-                m.LocationDisplay.DataSource.HeadingChanged += (s, e) => UpdateLocation();
-            }
             if (this.GetWindow().GetType() != typeof(MainWindow))
             {
                 btnBaseLayerSetting.Visibility = Visibility.Collapsed;
@@ -84,73 +121,203 @@ namespace MapBoard.UI
         #region 右下角坐标和比例尺
 
         /// <summary>
-        /// 鼠标位置
+        /// 面板进入可视树：恢复“已卸载”标记并重新挂上地图事件（卸载后再加载时用）。
         /// </summary>
-        private MapPoint location;
-
-        /// <summary>
-        /// 鼠标位置纬度
-        /// </summary>
-        public string Latitude { get; set; }
-
-        /// <summary>
-        /// 鼠标位置经度
-        /// </summary>
-        public string Longitude { get; set; }
-
-        /// <summary>
-        /// 比例尺（1:?）
-        /// </summary>
-        public string Scale { get; set; }
-
-        /// <summary>
-        /// 比例尺长度（米）
-        /// </summary>
-        public string ScaleBarLength { get; set; }
-
-        /// <summary>
-        /// 更新比例尺和位置
-        /// </summary>
-        /// <param name="position"></param>
-        public void UpdateScaleAndPosition(Point? position = null)
+        private void SidePanel_Loaded(object sender, RoutedEventArgs e)
         {
-            if (!IsLoaded
-                || MapView == null
-                || MapView is not Esri.ArcGISRuntime.UI.Controls.MapView
-                || (MapView as MapView).Map == null)
+            isUnloaded = false;
+            AttachMapEvents();
+        }
+
+        /// <summary>
+        /// 面板离开可视树：停掉按需定时器、丢弃挂起的请求并退订所有地图事件。
+        /// 之后不会再有定时器回调，也不会再收到地图事件。
+        /// </summary>
+
+        private void SidePanel_Unloaded(object sender, RoutedEventArgs e)
+        {
+            isUnloaded = true;
+            StopRefreshTimer();
+            hasPendingScaleUpdate = false;
+            pendingPosition = null;
+            pendingTargetScale = null;
+            location = null;
+            DetachMapEvents();
+        }
+
+        /// <summary>
+        /// 挂上地图事件。重复调用不会重复订阅（<see cref="Initialize"/> 与 Loaded 都会调它）。
+        /// </summary>
+        private void AttachMapEvents()
+        {
+            if (mapEventsAttached || MapView == null)
             {
                 return;
             }
-            var view = MapView as MapView;
+            mapEventsAttached = true;
 
-            //为了防止执行太频繁，使用定时执行
-            updateScaleAndPositionAction = () =>
+            MapView.ViewpointChanged += MapView_ViewpointChanged;
+            MapView.PreviewMouseMove += MapView_PreviewMouseMove;
+
+            if (MapView is MapView mapView)
             {
-                if (position.HasValue)
+                locationDisplay = mapView.LocationDisplay;
+                if (locationDisplay != null)
                 {
-                    location = view.ScreenToLocation(position.Value);
-                }
-                if (location != null)
-                {
-                    location = GeometryEngine.Project(location, SpatialReferences.Wgs84) as MapPoint;
-                    Latitude = location.Y.ToString("0.000000");
-                    Longitude = location.X.ToString("0.000000");
-                    ScaleBarLength = (view.UnitsPerPixel * ActualWidth * Math.Cos(Math.PI / 180 * location.Y)).ToString("0.00m");
-                }
-                Scale = view.MapScale > 10000 ? (view.MapScale / 10000).ToString("0.00万") : view.MapScale.ToString("0");
-                var level = 5 * (20 + Math.Log(view.Map.MaxScale / view.MapScale, 2));
-                if (level < 0)
-                {
-                    level = 0;
-                }
-                ScaleLevel = level.ToString("0") + "%";
+                    // B7 漏了这里的退订：LocationDisplay 比侧栏活得久时旧订阅会一直挂着
+                    locationDisplay.AutoPanModeChanged += LocationDisplay_AutoPanModeChanged;
+                    locationDisplay.LocationChanged += LocationDisplay_LocationChanged;
 
-                if (!sldScale.IsMouseOver)
-                {
-                    mapScalePercent = level;
-                    this.Notify(nameof(MapScalePercent));
+                    locationDataSource = locationDisplay.DataSource;
+                    if (locationDataSource != null)
+                    {
+                        locationDataSource.StatusChanged += LocationDisplay_StatusChanged;
+                        locationDataSource.HeadingChanged += LocationDisplay_HeadingChanged;
+                    }
                 }
-            };
+            }
+        }
+
+        /// <summary>
+        /// 退订所有地图事件。与 <see cref="AttachMapEvents"/> 成对。
+        /// </summary>
+        private void DetachMapEvents()
+        {
+            if (!mapEventsAttached)
+            {
+                return;
+            }
+            mapEventsAttached = false;
+
+            if (MapView != null)
+            {
+                MapView.ViewpointChanged -= MapView_ViewpointChanged;
+                MapView.PreviewMouseMove -= MapView_PreviewMouseMove;
+            }
+
+            if (locationDisplay != null)
+            {
+                locationDisplay.AutoPanModeChanged -= LocationDisplay_AutoPanModeChanged;
+                locationDisplay.LocationChanged -= LocationDisplay_LocationChanged;
+            }
+
+            if (locationDataSource != null)
+            {
+                locationDataSource.StatusChanged -= LocationDisplay_StatusChanged;
+                locationDataSource.HeadingChanged -= LocationDisplay_HeadingChanged;
+            }
+
+            locationDisplay = null;
+            locationDataSource = null;
+        }
+
+        /// <summary>
+        /// 请求一次坐标/比例尺刷新。同一个 50 ms 窗口内的多次请求只保留最后一次（合并 + 节流）。
+        /// </summary>
+        private void RequestScaleUpdate(Point? position)
+        {
+            if (isUnloaded || !TryGetMapView(out _))
+            {
+                return;
+            }
+            pendingPosition = position;
+            hasPendingScaleUpdate = true;
+            StartRefreshTimerIfNeeded();
+        }
+
+        /// <summary>
+        /// 定时器只在有挂起请求时运行；空闲时它是停的（D25：不再是常驻的 20 Hz 循环）。
+        /// </summary>
+        private void StartRefreshTimerIfNeeded()
+        {
+            if (!isUnloaded && !refreshTimer.IsEnabled)
+            {
+                refreshTimer.Start();
+            }
+        }
+
+        private void StopRefreshTimer()
+        {
+            if (refreshTimer.IsEnabled)
+            {
+                refreshTimer.Stop();
+            }
+        }
+
+        /// <summary>
+        /// 取出挂起的请求并执行。先停表再取：执行期间游标空转不会重复进来，新请求会重新 Start。
+        /// </summary>
+        private void RefreshTimer_Tick(object sender, EventArgs e)
+        {
+            refreshTimer.Stop();
+
+            if (isUnloaded)
+            {
+                return;
+            }
+
+            bool hasScaleUpdate = hasPendingScaleUpdate;
+            Point? position = pendingPosition;
+            double? targetScale = pendingTargetScale;
+            hasPendingScaleUpdate = false;
+            pendingPosition = null;
+            pendingTargetScale = null;
+
+            if (hasScaleUpdate)
+            {
+                UpdateScaleAndPosition(position);
+            }
+
+            if (targetScale.HasValue && MapView is MapView mapView)
+            {
+                _ = mapView.SetViewpointScaleAsync(targetScale.Value);
+            }
+        }
+
+        /// <summary>
+        /// 视图侧采样地图读数并交给 ViewModel 计算。
+        /// </summary>
+        /// <param name="position">鼠标位置；null 表示沿用上一次的位置。</param>
+        private void UpdateScaleAndPosition(Point? position)
+        {
+            if (!TryGetMapView(out MapView mapView))
+            {
+                return;
+            }
+
+            if (position.HasValue)
+            {
+                location = mapView.ScreenToLocation(position.Value);
+            }
+
+            double? latitude = null;
+            double? longitude = null;
+            if (location != null)
+            {
+                if (GeometryEngine.Project(location, SpatialReferences.Wgs84) is MapPoint projected)
+                {
+                    location = projected;
+                    latitude = projected.Y;
+                    longitude = projected.X;
+                }
+            }
+
+            ViewModel.UpdateScale(new MapScaleInputs(
+                mapView.MapScale,
+                mapView.UnitsPerPixel,
+                ActualWidth,
+                latitude,
+                longitude,
+                sldScale.IsMouseOver));
+        }
+
+        /// <summary>
+        /// 取一个可用的地图视图。比例尺计算要求视图已加载、地图已创建。
+        /// </summary>
+        private bool TryGetMapView(out MapView view)
+        {
+            view = MapView as MapView;
+            return IsLoaded && view != null && view.Map != null;
         }
 
         /// <summary>
@@ -160,9 +327,9 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private void MapView_PreviewMouseMove(object sender, MouseEventArgs e)
         {
-            if (IsLoaded && MapView.IsLoaded && MapView.IsMouseOver)
+            if (MapView != null && MapView.IsLoaded && MapView.IsMouseOver)
             {
-                UpdateScaleAndPosition(e.GetPosition(MapView));
+                RequestScaleUpdate(e.GetPosition(MapView));
             }
         }
 
@@ -173,95 +340,50 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private void MapView_ViewpointChanged(object sender, EventArgs e)
         {
-            if (MapView is MapView m)
+            if (MapView is MapView mapView)
             {
-                (vbxRotate.RenderTransform as RotateTransform).Angle = -m.MapRotation;
-                if (IsLoaded && MapView.IsLoaded)
+                if (vbxRotate.RenderTransform is RotateTransform rotateTransform)
                 {
-                    UpdateScaleAndPosition();
+                    rotateTransform.Angle = -mapView.MapRotation;
+                }
+                if (MapView.IsLoaded)
+                {
+                    RequestScaleUpdate(null);
                 }
             }
         }
 
         /// <summary>
-        /// 定期更新右下角坐标和比例尺信息
+        /// 用户拖动缩放条：把目标比例尺交给定时器合并执行。
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void UserControlBase_Loaded(object sender, RoutedEventArgs e)
+        private void ViewModel_ScaleRequested(object sender, ScaleRequestedEventArgs e)
         {
-            // 卸载/关闭时取消：原来的 using 只有在循环退出时才 Dispose，而循环只在 timer 被 Dispose 时退出，
-            // 等于永不退出——窗口关掉后这个 20Hz 循环仍在跑（B7 修的 L3）
-            using var cts = new CancellationTokenSource();
-            void OnUnloaded(object s, RoutedEventArgs args) => cts.Cancel();
-            Unloaded += OnUnloaded;
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(0.05));
+            if (isUnloaded)
+            {
+                return;
+            }
+            pendingTargetScale = e.TargetScale;
+            StartRefreshTimerIfNeeded();
+        }
 
-            try
+        /// <summary>
+        /// 用户切换定位的罗盘模式。
+        /// </summary>
+        private void ViewModel_AutoPanModeRequested(object sender, int e)
+        {
+            if (isUnloaded)
             {
-                //在到达指定周期后执行方法
-                while (await timer.WaitForNextTickAsync(cts.Token))
-                {
-                    lock (lockObj)
-                    {
-                        if (updateScaleAndPositionAction != null)
-                        {
-                            Dispatcher.InvokeAsync(updateScaleAndPositionAction);
-                            updateScaleAndPositionAction = null;
-                        }
-                        if (setScaleAction != null)
-                        {
-                            Dispatcher.InvokeAsync(setScaleAction);
-                            setScaleAction = null;
-                        }
-                    }
-                }
+                return;
             }
-            catch (OperationCanceledException)
+            if (MapView is MapView mapView && mapView.LocationDisplay != null)
             {
-                // 面板已卸载，正常收尾
-            }
-            finally
-            {
-                Unloaded -= OnUnloaded;
+                mapView.LocationDisplay.AutoPanMode = (LocationDisplayAutoPanMode)e;
             }
         }
 
         #endregion 右下角坐标和比例尺
 
         #region 缩放按钮和缩放条
-
-        /// <summary>
-        /// 地图缩放的百分比
-        /// </summary>
-        private double mapScalePercent = 0;
-
-        /// <summary>
-        /// 地图缩放的百分比
-        /// </summary>
-        public double MapScalePercent
-        {
-            get => mapScalePercent;
-
-            set
-            {
-                if (mapScalePercent is < 0 or > 100)
-                {
-                    throw new ArgumentOutOfRangeException();
-                }
-                mapScalePercent = value;
-                double target = Config.Instance.MaxScale / Math.Pow(2, value / 5 - 20);
-                if (MapView is MapView m)
-                {
-                    setScaleAction = () => m.SetViewpointScaleAsync(target);
-                }
-            }
-        }
-
-        /// <summary>
-        /// 地图缩放的百分比字符串
-        /// </summary>
-        public string ScaleLevel { get; set; }
 
         /// <summary>
         /// 展开或收拢缩放条
@@ -314,10 +436,10 @@ namespace MapBoard.UI
         /// <exception cref="NotSupportedException"></exception>
         private async void ZoomInOutButton_Click(object sender, MouseButtonEventArgs e)
         {
-            if (MapView is MapView m)
+            if (MapView is MapView mapView)
             {
                 double r = ((sender as FrameworkElement).Tag as string).Equals("1") ? 1.0 / 3 : 3;
-                await m.SetViewpointScaleAsync(m.MapScale * r);
+                await mapView.SetViewpointScaleAsync(mapView.MapScale * r);
             }
         }
 
@@ -427,9 +549,9 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private async void RotatePanel_PreviewMouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (MapView is MapView m)
+            if (MapView is MapView mapView)
             {
-                await m.SetViewpointRotationAsync(0);
+                await mapView.SetViewpointRotationAsync(0);
             }
         }
 
@@ -517,35 +639,6 @@ namespace MapBoard.UI
         private bool isUpdatingLocation = false;
 
         /// <summary>
-        /// 罗盘类型（<see cref="LocationDisplayAutoPanMode"/>）
-        /// </summary>
-        private int panMode = 0;
-
-        /// <summary>
-        /// 位置属性
-        /// </summary>
-        public ObservableCollection<PropertyNameValue> LocationProperties { get; } = new ObservableCollection<PropertyNameValue>();
-
-        ///位置状态
-        public string LocationStatus { get; set; }
-
-        /// <summary>
-        /// 罗盘类型（<see cref="LocationDisplayAutoPanMode"/>）
-        /// </summary>
-        public int PanMode
-        {
-            get => panMode;
-            set
-            {
-                if (panMode != value)
-                {
-                    panMode = value;
-                    (MapView as MapView).LocationDisplay.AutoPanMode = (LocationDisplayAutoPanMode)value;
-                }
-            }
-        }
-
-        /// <summary>
         /// 单击关闭位置面板按钮
         /// </summary>
         /// <param name="sender"></param>
@@ -576,11 +669,11 @@ namespace MapBoard.UI
         /// </summary>
         private void InitializeLocationInfos()
         {
-            Debug.Assert(MapView is MapView);
-
-            var ld = (MapView as MapView).LocationDisplay;
             UpdateLocation();
-            PanMode = (int)ld.AutoPanMode;
+            if (MapView is MapView mapView)
+            {
+                ViewModel.PanMode = (int)mapView.LocationDisplay.AutoPanMode;
+            }
         }
 
         /// <summary>
@@ -590,7 +683,22 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private void LocationDisplay_AutoPanModeChanged(object sender, LocationDisplayAutoPanMode e)
         {
-            PanMode = (int)e;
+            ViewModel.PanMode = (int)e;
+        }
+
+        private void LocationDisplay_LocationChanged(object sender, Esri.ArcGISRuntime.Location.Location e)
+        {
+            UpdateLocation();
+        }
+
+        private void LocationDisplay_StatusChanged(object sender, LocationDataSourceStatus e)
+        {
+            UpdateLocation();
+        }
+
+        private void LocationDisplay_HeadingChanged(object sender, double e)
+        {
+            UpdateLocation();
         }
 
         /// <summary>
@@ -640,106 +748,102 @@ namespace MapBoard.UI
         }
 
         /// <summary>
-        /// 直接在当前线程执行并返回已完成的任务。
-        /// 这是给“原来丢进 Task.Run、但对象有线程亲和性”的代码用的最小改动：
-        /// 定位对象（LocationDisplay/Location）只能在 UI 线程读，放线程池里读属于跨线程访问。
+        /// 更新当前位置。地图的定位对象只能在 UI 线程读，这个事件也都是 UI 线程上来的，
+        /// 所以这里直接读、整理成字符串与键值对后交给 ViewModel（ViewModel 不引用 ArcGIS 类型）。
         /// </summary>
-        private static Task ExecuteOnUiThreadAsync(Action action)
-        {
-            action();
-            return Task.CompletedTask;
-        }
-
-        /// <summary>
-        /// 更新当前位置
-        /// </summary>
-        /// <exception cref="NotImplementedException"></exception>
         private void UpdateLocation()
         {
+            // 面板已经卸载（地图被 Teardown 拆过）时，排队进来的回调不能再读 LocationDisplay/DataSource
+            if (isUnloaded)
+            {
+                return;
+            }
+            // 定位数据源的状态/朝向事件不保证在 UI 线程触发，而本方法会直接改绑定到 ListView 的
+            // ObservableCollection（跨线程改集合会抛 NotSupportedException）。先编组再干活。
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.InvokeAsync(UpdateLocation);
+                return;
+            }
             if (!isLocationPanelOpened || isUpdatingLocation)
             {
                 return;
             }
-            Dispatcher.Invoke(async () =>
+
+            MapView mapView = MapView as MapView;
+            if (mapView == null)
             {
-                List<PropertyNameValue> newProperties = new List<PropertyNameValue>();
-                isUpdatingLocation = true;
-                var ld = (MapView as MapView).LocationDisplay;
-                await ExecuteOnUiThreadAsync(() =>
+                return;
+            }
+
+            LocationDisplay display = mapView.LocationDisplay;
+            if (display?.DataSource == null)
+            {
+                return;
+            }
+
+            isUpdatingLocation = true;
+            try
+            {
+                ViewModel.ApplyLocationStatus(display.DataSource.Status switch
                 {
-                    Esri.ArcGISRuntime.Location.Location l = ld.Location;
-                    LocationStatus = ld.DataSource.Status switch
-                    {
-                        LocationDataSourceStatus.Stopped => "已停止",
-                        LocationDataSourceStatus.Starting => "正在定位",
-                        LocationDataSourceStatus.Started => "已定位",
-                        LocationDataSourceStatus.Stopping => "正在停止",
-                        LocationDataSourceStatus.FailedToStart => "定位失败",
-                        _ => throw new NotImplementedException()
-                    };
-
-                    if (l != null)
-                    {
-                        newProperties.Add(new PropertyNameValue("经度", l.Position.X.ToString("0.000000°")));
-                        newProperties.Add(new PropertyNameValue("纬度", l.Position.Y.ToString("0.000000°")));
-                        newProperties.Add(new PropertyNameValue("水平精度", l.HorizontalAccuracy.ToString("0m")));
-                        if (l.Position.Z != 0 && !double.IsNaN(l.VerticalAccuracy))
-                        {
-                            newProperties.Add(new PropertyNameValue("海拔", l.Position.Z.ToString("0m")));
-                            newProperties.Add(new PropertyNameValue("垂直精度", l.VerticalAccuracy.ToString("0m")));
-                        }
-                    }
-                    if (!double.IsNaN(ld.Heading))
-                    {
-                        newProperties.Add(new PropertyNameValue("指向", ld.Heading.ToString("0.0°")));
-                    }
-                    if (l != null)
-                    {
-                        if (l.Timestamp.HasValue)
-                        {
-                            newProperties.Add(new PropertyNameValue("定位时间", l.Timestamp.Value.LocalDateTime.ToString()));
-                        }
-                        newProperties.Add(new PropertyNameValue("过时定位", l.IsLastKnown ? "是" : "否"));
-
-                        if (l.AdditionalSourceProperties.ContainsKey("positionSource"))
-                        {
-                            newProperties.Add(new PropertyNameValue("来源", l.AdditionalSourceProperties["positionSource"].ToString()));
-                        }
-                        foreach (var key in l.AdditionalSourceProperties.Keys.Where(p => p != "positionSource"))
-                        {
-                            object value = l.AdditionalSourceProperties[key];
-                            if (value is double d)
-                            {
-                                value = d.ToString("0.00");
-                            }
-                            newProperties.Add(new PropertyNameValue(key, value.ToString()));
-                        }
-                    }
+                    LocationDataSourceStatus.Stopped => "已停止",
+                    LocationDataSourceStatus.Starting => "正在定位",
+                    LocationDataSourceStatus.Started => "已定位",
+                    LocationDataSourceStatus.Stopping => "正在停止",
+                    LocationDataSourceStatus.FailedToStart => "定位失败",
+                    _ => throw new NotImplementedException()
                 });
-                foreach (var property in newProperties)
+
+                List<(string Name, string Value)> newProperties = new List<(string Name, string Value)>();
+                Esri.ArcGISRuntime.Location.Location l = display.Location;
+                if (l != null)
                 {
-                    var oldProperty = LocationProperties.FirstOrDefault(p => p.Name == property.Name);
-                    if (oldProperty != null)
+                    newProperties.Add(("经度", l.Position.X.ToString("0.000000°")));
+                    newProperties.Add(("纬度", l.Position.Y.ToString("0.000000°")));
+                    newProperties.Add(("水平精度", l.HorizontalAccuracy.ToString("0m")));
+                    if (l.Position.Z != 0 && !double.IsNaN(l.VerticalAccuracy))
                     {
-                        oldProperty.Value = property.Value;
-                    }
-                    else
-                    {
-                        LocationProperties.Add(property);
+                        newProperties.Add(("海拔", l.Position.Z.ToString("0m")));
+                        newProperties.Add(("垂直精度", l.VerticalAccuracy.ToString("0m")));
                     }
                 }
-                foreach (var property in LocationProperties.ToList())
+                if (!double.IsNaN(display.Heading))
                 {
-                    if (!newProperties.Any(p => p.Name == property.Name))
+                    newProperties.Add(("指向", display.Heading.ToString("0.0°")));
+                }
+                if (l != null)
+                {
+                    if (l.Timestamp.HasValue)
                     {
-                        LocationProperties.Remove(property);
+                        newProperties.Add(("定位时间", l.Timestamp.Value.LocalDateTime.ToString()));
+                    }
+                    newProperties.Add(("过时定位", l.IsLastKnown ? "是" : "否"));
+
+                    if (l.AdditionalSourceProperties.ContainsKey("positionSource"))
+                    {
+                        newProperties.Add(("来源", l.AdditionalSourceProperties["positionSource"].ToString()));
+                    }
+                    foreach (var key in l.AdditionalSourceProperties.Keys.Where(p => p != "positionSource"))
+                    {
+                        object value = l.AdditionalSourceProperties[key];
+                        if (value is double d)
+                        {
+                            value = d.ToString("0.00");
+                        }
+                        newProperties.Add((key, value.ToString()));
                     }
                 }
+
+                ViewModel.ApplyLocationProperties(newProperties);
+            }
+            finally
+            {
+                // 迁移前这里若中途抛异常（例如未知的定位状态），标记会永远停在“正在更新”，面板从此不再刷新
                 isUpdatingLocation = false;
-            });
+            }
         }
 
         #endregion 定位
-
     }
 }

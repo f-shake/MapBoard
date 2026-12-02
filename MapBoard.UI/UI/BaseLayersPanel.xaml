@@ -6,7 +6,7 @@
     xmlns:dd="urn:gong-wpf-dragdrop"
     xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
     xmlns:local="clr-namespace:MapBoard"
-    xmlns:m="clr-namespace:MapBoard"
+    xmlns:m="clr-namespace:MapBoard;assembly=MapBoard.Presentation"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:mui="clr-namespace:MapBoard.UI"
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
@@ -164,8 +164,9 @@
             Grid.Row="2"
             dd:DragDrop.IsDragSource="{Binding SimpleMode, Converter={StaticResource InverseBoolConverter}}"
             dd:DragDrop.IsDropTarget="{Binding SimpleMode, Converter={StaticResource InverseBoolConverter}}"
-            fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Source={x:Static m:Config.Instance}, Path=SmoothScroll}"
+            fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Settings.SmoothScroll}"
             ItemsSource="{Binding BaseLayers}"
+            SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
             ScrollViewer.CanContentScroll="False"
             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemContainerStyle>

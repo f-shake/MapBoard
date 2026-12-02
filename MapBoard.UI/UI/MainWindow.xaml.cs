@@ -31,6 +31,9 @@ using FzLib.Programming;
 using System.Windows.Threading;
 using WinRT;
 using Esri.ArcGISRuntime.UI.Editing;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Caption;
+using MapBoard.UI.Services;
 
 namespace MapBoard.UI
 {
@@ -59,11 +62,6 @@ namespace MapBoard.UI
         };
 
         /// <summary>
-        /// 窗口是否允许关闭
-        /// </summary>
-        private bool canClosing = true;
-
-        /// <summary>
         /// 窗口是否正在关闭
         /// </summary>
         private bool closing = false;
@@ -72,6 +70,21 @@ namespace MapBoard.UI
         /// 窗口打开后需要加载的地图包
         /// </summary>
         public string LoadFile { get; set; } = null;
+
+        /// <summary>
+        /// 主窗口的状态与编排。就绪状态、绘制按钮形态、导入导出、关窗保存与备份都在它那里。
+        /// </summary>
+        public MainWindowViewModel ViewModel { get; private set; }
+
+        /// <summary>
+        /// 地图视图。导入导出服务要用它的当前视野截图。
+        /// </summary>
+        public MainMapView MapView => arcMap;
+
+        /// <summary>
+        /// 当前工程的图层集合。
+        /// </summary>
+        public MapLayerCollection Layers => arcMap.Layers;
 
         /// <summary>
         /// 加载扩展插件时发生的异常，等窗口渲染完成后再提示（见 ContentRendered 的说明）
@@ -101,6 +114,10 @@ namespace MapBoard.UI
             InitializeComponent();
 
             mapInfo.Initialize(arcMap);
+            // ViewModel 要等 arcMap.LoadAsync() 之后才建得出来（交互门面在加载结束时才有实例）。
+            // 在那之前把 DataContext 置空：否则 XAML 里的绑定会先对着窗口自身求解一次，
+            // 为每个已迁到 ViewModel 的属性记一条“找不到属性”的绑定错误（会算进绑定基线）。
+            DataContext = null;
             if (extensionEx != null)
             {
                 // 此时窗口还没渲染，弹 ContentDialog 会永久挂起，交给 ContentRendered 处理
@@ -114,10 +131,24 @@ namespace MapBoard.UI
         /// <returns></returns>
         protected override async Task InitializeAsync()
         {
-            arcMap.BoardTaskChanged += (s, e) => this.Notify(nameof(IsReady));
-
             //加载地图
             await arcMap.LoadAsync();
+
+            // ViewModel 必须等地图加载完成之后才建：交互门面在 LoadAsync 的末尾才被创建，
+            // 而就绪状态、绘制按钮形态都要从门面读
+            ViewModel = new MainWindowViewModel(
+                arcMap.Layers,
+                arcMap.Interaction,
+                AppServices.GetRequiredService<IMapFileService>(),
+                AppServices.GetRequiredService<IDialogService>(),
+                AppServices.GetRequiredService<INotificationService>(),
+                AppServices.GetRequiredService<ILoadingService>(),
+                AppServices.GetService<ILoggerAdapter>())
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
+            DataContext = ViewModel;
+
             layerSettings.Initialize(arcMap);
             layersPanel.Initialize(arcMap);
             //初始化各操作工具条
@@ -127,33 +158,11 @@ namespace MapBoard.UI
                 bar.Initialize();
             }
 
-            //注册事件
-            arcMap.Selection.CollectionChanged += (p1, p2) => ResetDrawAndSelectButton();
-            arcMap.Layers.LayerPropertyChanged += (s, e) =>
-            {
-                switch (e.PropertyName)
-                {
-                    case nameof(LayerInfo.LayerVisible) when e.Layer == arcMap.Layers.Selected:
-                    case nameof(MapLayerInfo.GeometryType) when e.Layer == arcMap.Layers.Selected:
-                        ResetDrawAndSelectButton();
-                        break;
-
-                    default:
-                        break;
-                }
-            };
-            arcMap.Layers.PropertyChanged += (s, e) =>
-            {
-                if (e.PropertyName == nameof(MapLayerCollection.Selected))
-                {
-                    ResetDrawAndSelectButton();
-                }
-            };
+            //注册事件（只留纯控件相关的那一条；地图/图层状态由 ViewModel 自己订阅）
             (attributesBar.RenderTransform as TranslateTransform).Changed += (s, e) =>
             {
                 (bdMapInfo.RenderTransform as TranslateTransform).X = (s as TranslateTransform).X - attributesBar.Width;
             };
-            ResetDrawAndSelectButton();
             // 提示框必须等窗口首次渲染完成后再弹：ContentDialog 需要窗口宿主，
             // 在初始化过程中弹会永久挂起（CommonDialog 的静态串行队列还会把后续提示一起堵死）。
             // 同理，构造函数里的扩展加载失败提示、LoadFile（.mbmpkg 文件关联启动）的询问与报错
@@ -175,7 +184,7 @@ namespace MapBoard.UI
                 await ShowLoadErrorsAsync();
                 if (LoadFile != null)
                 {
-                    LoadMbmpkg(LoadFile);
+                    await ViewModel.LoadMbmpkgAsync(LoadFile);
                 }
             }
             catch (Exception ex)
@@ -218,68 +227,13 @@ namespace MapBoard.UI
         }
 
         /// <summary>
-        /// 地图是否已经初始化完成
-        /// </summary>
-        public bool IsReady => arcMap != null && arcMap.CurrentTask == BoardTask.Ready;
-
-        /// <summary>
-        /// 重置绘制和选择按钮的可见性
-        /// </summary>
-        private void ResetDrawAndSelectButton()
-        {
-            if (!CheckAccess())
-            {
-                Dispatcher.Invoke(ResetDrawAndSelectButton);
-                return;
-            }
-            this.Notify(nameof(IsReady));
-            grdDraw.Children.OfType<SplitButton>()
-                   .ForEach(p => p.Visibility = Visibility.Collapsed);
-            if (arcMap.Layers.Selected != null
-                && arcMap.Layers.Selected is IMapLayerInfo
-               && arcMap.Layers.Selected.Interaction.CanEdit)
-            {
-                UIElement btn = arcMap.Layers.Selected.GeometryType switch
-                {
-                    GeometryType.Multipoint => splBtnMultiPoint,
-                    GeometryType.Point => splBtnPoint,
-                    GeometryType.Polyline => splBtnPolyline,
-                    GeometryType.Polygon => splBtnPolygon,
-                    _ => null
-                };
-                if (btn != null)
-                {
-                    btn.Visibility = Visibility.Visible;
-                }
-            }
-            else
-            {
-                btnDraw.Visibility = Visibility.Visible;
-            }
-        }
-
-        /// <summary>
         /// 选择全部按钮
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
         private async void SelectAllMenu_Click(object sender, RoutedEventArgs e)
         {
-            if (arcMap.Layers.Selected != null)
-            {
-                await DoAsync(async () =>
-                {
-                    var features = await arcMap.Layers.Selected.QueryFeaturesAsync(new QueryParameters());
-                    if (features.Any())
-                    {
-                        arcMap.Selection.Select(features, true);
-                    }
-                    else
-                    {
-                        SnakeBar.ShowError(this, "该图层为空");
-                    }
-                }, "正在全选");
-            }
+            await ViewModel.SelectAllAsync();
         }
 
         /// <summary>
@@ -307,33 +261,25 @@ namespace MapBoard.UI
                 return;
             }
             e.Cancel = true;
-            if (!canClosing)
+            if (ViewModel == null)
             {
+                // 初始化连 ViewModel 都没走到（例如地图加载失败）：只把设置落盘，不动图层数据也不备份
+                Config.Save();
+                Hide();
+                closing = true;
+                arcMap?.Teardown();
+                Close();
                 return;
             }
-            Config.Save();
-            if (programInitialized && arcMap.Layers != null)
+            // 保存/备份的编排在 ViewModel：初始化是否完成由窗口基类决定，这里告知它
+            ViewModel.IsProgramInitialized = programInitialized;
+            if (!await ViewModel.CanCloseAsync())
             {
-                arcMap.Layers.Save();
-            }
-            if (arcMap.CurrentTask == BoardTask.Draw)
-            {
-                await CommonDialog.ShowErrorDialogAsync("请先结束绘制");
                 return;
             }
             Hide();
-            if (Config.BackupWhenExit)
-            {
-                try
-                {
-                    await Package.BackupAsync(arcMap.Layers, Config.MaxBackupCount);
-                }
-                catch (Exception ex)
-                {
-                    App.Log.Error(ex);
-                }
-            }
             closing = true;
+            ViewModel.Dispose();
             // 备份完成之后才拆解：拆解会退订 Config、停掉交互门面并把自己从视图注册表里摘掉，
             // 但不碰图层数据。取消这一步，重开主窗口时旧地图视图会被事件链一直钉住（B7）
             arcMap.Teardown();
@@ -436,10 +382,7 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private void ClearHistoriesButton_Click(object sender, RoutedEventArgs e)
         {
-            foreach (var layer in arcMap.Layers.OfType<IMapLayerInfo>())
-            {
-                layer.Histories.Clear();
-            }
+            ViewModel.ClearHistories();
         }
 
         /// <summary>
@@ -519,27 +462,9 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private async void ExportMenu_Click(object sender, RoutedEventArgs e)
         {
-            if (!arcMap.Layers.Any())
-            {
-                SnakeBar.ShowError("没有任何数据");
-                return;
-            }
-            canClosing = false;
+            // 菜单项的 Tag 就是类型编号，解析留在视图；导出与否、走哪条路在 ViewModel
             ExportMapType type = (ExportMapType)int.Parse((sender as FrameworkElement).Tag as string);
-            string path = type switch
-            {
-                ExportMapType.MapPackageFtp => await CommonDialog.ShowInputDialogAsync("FTP地址", Config.LastFTP),
-                _ => IOUtility.GetExportMapPath(type, this)
-            };
-            if (!string.IsNullOrWhiteSpace(path))
-            {
-                await DoAsync(async p =>
-                {
-                    await IOUtility.ExportMapAsync(this, path, arcMap, arcMap.Layers, type);
-                }, "正在导出");
-            }
-
-            canClosing = true;
+            await ViewModel.ExportAsync(type);
         }
 
         /// <summary>
@@ -559,20 +484,10 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private async void ImportMenu_Click(object sender, RoutedEventArgs e)
         {
-#if RELEASEWITHOUTGDAL
-            await CommonDialog.ShowErrorDialogAsync($"当前版本的{nameof(MapBoard)}不包含GDAL，无法使用FileGDB相关功能");
-            return;
-#else
-            var type = (ImportMapType)int.Parse((sender as FrameworkElement).Tag as string);
-            string path = IOUtility.GetImportMapPath(type, this);
-            if (path != null)
-            {
-                await DoAsync(async p =>
-                 {
-                     await IOUtility.ImportMapAsync(this, path, arcMap.Layers, type, p);
-                 }, "正在导入");
-            }
-#endif
+            // RELEASEWITHOUTGDAL 的编译期分支不再写在这里：它搬到了 IMapFileService.SupportsFileGeodatabase
+            // （实现侧用编译期符号回答），这样“没有 GDAL 就任何导入都不给做”的原有行为对共享层也成立
+            ImportMapType type = (ImportMapType)int.Parse((sender as FrameworkElement).Tag as string);
+            await ViewModel.ImportAsync(type);
         }
 
         /// <summary>
@@ -592,15 +507,7 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private async void OpenFolderButton_Click(object sender, RoutedEventArgs e)
         {
-            string path = ((sender as FrameworkElement).Tag as string) switch
-            {
-                "1" => FolderPaths.DataPath,
-                "2" => FzLib.Application.ApplicationInfo.ProgramDirectoryPath,
-                "3" => Path.GetDirectoryName(FolderPaths.ConfigPath),
-                "4" => FolderPaths.BackupPath,
-                _ => throw new ArgumentOutOfRangeException()
-            };
-            await IOUtility.TryOpenInShellAsync(path);
+            await ViewModel.OpenFolderAsync((sender as FrameworkElement).Tag as string);
         }
 
         /// <summary>
@@ -611,26 +518,6 @@ namespace MapBoard.UI
         private void OpenFolderButton_Click(SplitButton sender, SplitButtonClickEventArgs args)
         {
             OpenFolderButton_Click(sender, (RoutedEventArgs)null);
-        }
-
-        /// <summary>
-        /// 加载mbmpkg地图包
-        /// </summary>
-        /// <param name="path"></param>
-        public async void LoadMbmpkg(string path)
-        {
-            if (!File.Exists(path))
-            {
-                await CommonDialog.ShowErrorDialogAsync("找不到文件" + path);
-                return;
-            }
-            if (await CommonDialog.ShowYesNoDialogAsync("加载地图包", "是否加载地图包？这将会覆盖当前的所有图层"))
-            {
-                await DoAsync(async p =>
-                {
-                    await IOUtility.ImportMapAsync(this, path, arcMap.Layers, ImportMapType.MapPackageOverwrite, p);
-                }, "正在导入");
-            }
         }
 
         #endregion 导入导出区事件

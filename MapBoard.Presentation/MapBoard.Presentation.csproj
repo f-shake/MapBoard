@@ -29,6 +29,8 @@
   <ItemGroup>
     <!-- ViewModelBase 与 [ObservableProperty] 的来源；桌面与安卓共用 -->
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <!-- Config 搬进来之后要自己读写 config.json（B9）。虽然能从 Core 传递过来，但不该依赖传递可见性 -->
+    <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
 
   <ItemGroup>

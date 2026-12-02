@@ -1,5 +1,7 @@
 using MapBoard.Mapping.Model;
+using MapBoard.Presentation.Services;
 using MapBoard.Presentation.ViewModels;
+using MapBoard.UI.Services;
 using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Linq;
@@ -16,7 +18,10 @@ namespace MapBoard.UI.Dialog
     {
         public SelectLayerDialog(MapLayerCollection layers, Func<MapLayerInfo, bool> filter, bool excludeSelectedLayer)
         {
-            ViewModel = new SelectLayerViewModel(layers, filter, excludeSelectedLayer);
+            ViewModel = new SelectLayerViewModel(layers, filter, excludeSelectedLayer)
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
             ViewModel.SelectedLayer = ViewModel.Layers.FirstOrDefault();
             InitializeComponent();
             DataContext = ViewModel;

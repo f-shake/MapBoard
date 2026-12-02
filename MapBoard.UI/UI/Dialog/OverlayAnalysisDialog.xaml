@@ -5,7 +5,7 @@
     xmlns:commondialog="clr-namespace:MapBoard.Wpf.CommonDialog;assembly=MapBoard.Wpf"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
-    xmlns:m="clr-namespace:MapBoard"
+    xmlns:m="clr-namespace:MapBoard;assembly=MapBoard.Presentation"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:md="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
@@ -63,7 +63,7 @@
             <ListView
                 MinWidth="240"
                 MaxHeight="240"
-                fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Source={x:Static m:Config.Instance}, Path=SmoothScroll}"
+                fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Settings.SmoothScroll}"
                 ItemsSource="{Binding Layers}"
                 SelectedItem="{Binding SelectedLayer}">
                 <ListView.ItemTemplate>

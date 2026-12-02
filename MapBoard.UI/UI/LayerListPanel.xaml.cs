@@ -1,341 +1,384 @@
-﻿using FzLib.Programming;
-using MapBoard.Model;
+using GongSolutions.Wpf.DragDrop;
+using iNKORE.UI.WPF.Modern.Controls;
 using MapBoard.Mapping;
+using MapBoard.Mapping.Model;
+using MapBoard.Model;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Panels;
+using MapBoard.UI.Menu;
+using MapBoard.UI.Services;
+using MapBoard.Wpf;
+using ListViewItem = System.Windows.Controls.ListViewItem;
+using MapBoard.Wpf.CommonDialog;
 using System;
-using System.Collections.ObjectModel;
+using System.Collections;
+using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
-using System.Windows.Media;
-using MapBoard.Mapping.Model;
 using System.Windows.Input;
-using System.Collections;
-using System.Collections.Generic;
-using iNKORE.UI.WPF.Modern.Controls;
-using GongSolutions.Wpf.DragDrop;
-using MapBoard.Wpf;
-using System.Threading.Tasks;
-using System.Diagnostics;
-using MapBoard.UI.Menu;
+using System.Windows.Media;
 
 namespace MapBoard.UI
 {
     /// <summary>
-    /// 图层列表
+    /// 图层列表。状态、合成列表（真实图层 + 加载失败占位）、选中同步、分组都在
+    /// <see cref="LayerListPanelViewModel"/>；这里只保留控件操作。
     /// </summary>
     public partial class LayerListPanel : UserControlBase, IDropTarget
     {
-        private bool changingSelection = false;
-
         /// <summary>
-        /// 是否正在修改分组可见
+        /// 是否正在由视图回写选中项（避免 SelectionChanged 与 VM 互相触发）。
         /// </summary>
-        private bool isChangingGroupVisible = false;
+        private bool changingSelection;
 
         /// <summary>
-        /// 帮助类
+        /// 帮助类。
         /// </summary>
         private LayerListPanelHelper layerListHelper;
 
         /// <summary>
-        /// 图层列表的视图类型
+        /// 当前宿主窗口；Loaded 时记下来，Unloaded 时用它退订 SizeChanged。
         /// </summary>
-        private int viewType = 0;
+        private Window hostWindow;
 
         public LayerListPanel()
         {
+            // UserControlBase 的构造函数会把 DataContext 设成控件自身，而本面板的绑定全在 VM 上。
+            // 在 InitializeComponent 之前置空，避免解析 XAML 时按控件自身去解析 Items/Groups/ViewType
+            // 这些已经搬走的属性，往绑定错误基线里加噪音。
+            DataContext = null;
             InitializeComponent();
-            SetListDataTemplate();
-            Config.Instance.PropertyChanged += Config_PropertyChanged;
         }
 
         /// <summary>
-        /// 分组
+        /// 面板的状态。
         /// </summary>
-        public ObservableCollection<GroupInfo> Groups { get; } = new ObservableCollection<GroupInfo>();
+        public LayerListPanelViewModel ViewModel { get; private set; }
 
         /// <summary>
-        /// 图层
+        /// 地图。
         /// </summary>
-        public MapLayerCollection Layers => MapView.Layers;
+        public MainMapView MapView { get; private set; }
 
         /// <summary>
-        /// 地图
+        /// 图层集合（拖放、占位删除后保存用）。
         /// </summary>
-        public MainMapView MapView { get; set; }
+        public MapLayerCollection Layers => MapView?.Layers;
 
         /// <summary>
-        /// 图层视图类型
+        /// 初始化。
         /// </summary>
-        public int ViewType
+        public void Initialize(MainMapView mapView)
         {
-            get => viewType;
-            set
+            if (mapView == null)
             {
-                viewType = value;
-                Config.Instance.LastLayerListGroupType = value;
-                dataGrid.GroupStyle.Clear();
-                UpdateView();
+                throw new ArgumentNullException(nameof(mapView));
             }
+            MapView = mapView;
+            ViewModel = new LayerListPanelViewModel(
+                mapView.Layers,
+                AppServices.GetRequiredService<ISettingsService>(),
+                AppServices.GetService<ILoggerAdapter>());
+            ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+            DataContext = ViewModel;
+            SetListDataTemplate();
+            UpdateView();
+            SyncSelectionFromViewModel();
+            //初始化图层列表相关操作
+            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, mapView);
         }
 
         /// <summary>
-        /// 拖放以改变图层顺序，在拖放过程中触发
+        /// 卸载后又重新加载时，把 ViewModel 与列表重新接起来（<see cref="LayerListPanel_Unloaded"/> 会把它们清空）。
         /// </summary>
-        /// <param name="dropInfo"></param>
-        void IDropTarget.DragOver(IDropInfo dropInfo)
+        private void RepostViewModelIfNeeded()
         {
-            if (MapView.CurrentTask != BoardTask.Ready //需要在没有选择或绘制时
-                || ViewType != 0                                          //试图类型为顺序
-                || dropInfo.TargetItem == dropInfo.Data    //拖放后顺序发生改变
-             )                               //仅拖放单个图层
+            if (ViewModel != null || MapView == null)
             {
                 return;
             }
-            var item = (dropInfo.Data is IList ? (dropInfo.Data as IList)[0] : dropInfo.Data) as IMapLayerInfo;
+            ViewModel = new LayerListPanelViewModel(
+                MapView.Layers,
+                AppServices.GetRequiredService<ISettingsService>(),
+                AppServices.GetService<ILoggerAdapter>());
+            ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+            DataContext = ViewModel;
+            SetListDataTemplate();
+            UpdateView();
+            SyncSelectionFromViewModel();
+            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, MapView);
+        }
+
+        /// <summary>
+        /// 拖放以改变图层顺序，在拖放过程中触发。
+        /// </summary>
+        void IDropTarget.DragOver(IDropInfo dropInfo)
+        {
+            if (MapView == null || ViewModel == null)
+            {
+                return;
+            }
+            if (MapView.CurrentTask != BoardTask.Ready //需要在没有选择或绘制时
+                || ViewModel.ViewType != 0             //视图类型为顺序
+                || dropInfo.TargetItem is UnloadedLayerEntry) // 占位项不能作为拖放目标
+            {
+                return;
+            }
+            object dragged = dropInfo.Data is IList list && list.Count > 0 ? list[0] : dropInfo.Data;
+            if (dragged is not IMapLayerInfo)// 占位项不能被拖动
+            {
+                return;
+            }
+            if (ReferenceEquals(dropInfo.TargetItem, dropInfo.Data))//拖放后顺序不会发生改变
+            {
+                return;
+            }
 
             dropInfo.Effects = DragDropEffects.Move;
             dropInfo.DropTargetAdorner = DropTargetAdorners.Insert;
         }
 
         /// <summary>
-        /// 拖放以改变图层顺序，在鼠标释放中触发
+        /// 拖放以改变图层顺序，在鼠标释放中触发。
         /// </summary>
-        /// <param name="dropInfo"></param>
         void IDropTarget.Drop(IDropInfo dropInfo)
         {
-            List<int> oldIndexs = dropInfo.Data is IMapLayerInfo m ?
-                 new List<int>() { Layers.IndexOf(m) }
-                 : (dropInfo.Data as IList).Cast<IMapLayerInfo>().Select(Layers.IndexOf).ToList();
-
-            Layers.Move(oldIndexs, dropInfo.InsertIndex);
-        }
-
-        /// <summary>
-        /// 生成分组多选框
-        /// </summary>
-        public void GenerateGroups()
-        {
-            Groups.Clear();
-            if (Layers.Any(p => string.IsNullOrEmpty(p.Group)))
-            {
-                Groups.Add(new GroupInfo("（无）",
-                    GetGroupVisible(Layers.Where(p => string.IsNullOrEmpty(p.Group))), true));
-            }
-            foreach (var layers in Layers
-                .Where(p => !string.IsNullOrEmpty(p.Group))
-               .GroupBy(p => p.Group))
-            {
-                Groups.Add(new GroupInfo(layers.Key, GetGroupVisible(layers)));
-            }
-        }
-
-        /// <summary>
-        /// 初始化
-        /// </summary>
-        /// <param name="mapView"></param>
-        public void Initialize(MainMapView mapView)
-        {
-            MapView = mapView;
-            //设置图层列表的数据源并初始化选中的图层
-            dataGrid.ItemsSource = mapView.Layers;
-            dataGrid.SelectedItem = mapView.Layers.Selected;
-            GenerateGroups();
-
-            if (Config.Instance.LastLayerListGroupType is >= 0 and < 3)
-            {
-                ViewType = Config.Instance.LastLayerListGroupType;
-            }
-
-            Layers.PropertyChanged += (p1, p2) =>
-            {
-                if (p2.PropertyName == nameof(MapLayerCollection.Selected) && !changingSelection)
-                {
-                    dataGrid.SelectedItem = mapView.Layers.Selected;
-                }
-            };
-            Layers.CollectionChanged += Layers_CollectionChanged;
-            Layers.LayerPropertyChanged += Layers_LayerPropertyChanged;
-            //初始化图层列表相关操作
-            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, mapView);
-        }
-
-        /// <summary>
-        /// 单击分组可见多选框
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void CheckBox_Click(object sender, RoutedEventArgs e)
-        {
-            GroupInfo group = (sender as FrameworkElement).DataContext as GroupInfo;
-            isChangingGroupVisible = true;
-            GetLayersByGroup(group).ForEach(p => p.LayerVisible = group.Visible.Value);
-            isChangingGroupVisible = false;
-        }
-
-        /// <summary>
-        /// 视图简洁模式
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void Config_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName == nameof(Config.Instance.UseCompactLayerList))
-            {
-                SetListDataTemplate();
-            }
-        }
-
-        /// <summary>
-        /// 获取分组可见情况
-        /// </summary>
-        /// <param name="layers"></param>
-        /// <returns>true为可见，false为不可见，null为部分可见</returns>
-        private bool? GetGroupVisible(IEnumerable<ILayerInfo> layers)
-        {
-            int count = layers.Count();
-            int visibleCount = layers.Where(p => p.LayerVisible).Count();
-            if (visibleCount == 0)
-            {
-                return false;
-            }
-            if (count == visibleCount)
-            {
-                return true;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// 根据分组获取该分组的所有图层
-        /// </summary>
-        /// <param name="group"></param>
-        /// <returns></returns>
-        private IEnumerable<ILayerInfo> GetLayersByGroup(GroupInfo group)
-        {
-            if (group.IsNull)
-            {
-                return Layers.Where(p => string.IsNullOrEmpty(p.Group));
-            }
-            else
-            {
-                return Layers.Where(p => p.Group == group.Name);
-            }
-        }
-
-        /// <summary>
-        /// 加载完成后，增加尺寸响应，更新视图
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void LayerListPanel_Loaded(object sender, RoutedEventArgs e)
-        {
-            this.GetWindow().SizeChanged += (s, e) => UpdateLayout(e.NewSize.Height);
-            UpdateLayout(this.GetWindow().ActualHeight);
-        }
-
-        /// <summary>
-        /// 图层集合变化
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void Layers_CollectionChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-        {
-            GenerateGroups();
-        }
-
-        /// <summary>
-        /// 图层集合中某一图层属性变化
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void Layers_LayerPropertyChanged(object sender, LayerCollection.LayerPropertyChangedEventArgs e)
-        {
-            if (e.PropertyName == nameof(LayerInfo.Group))
-            {
-                GenerateGroups();
-            }
-            if (e.PropertyName == nameof(LayerInfo.LayerVisible) && !isChangingGroupVisible)
-            {
-                foreach (var group in Groups)
-                {
-                    group.Visible = GetGroupVisible(GetLayersByGroup(group));
-                }
-            }
-        }
-
-        /// <summary>
-        /// 图层项右键，用于显示菜单
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void ListItemPreviewMouseRightButtonUp(object sender, MouseButtonEventArgs e)
-        {
-            if (MapView.CurrentTask != BoardTask.Ready)
+            if (MapView == null || ViewModel == null)
             {
                 return;
             }
-            layerListHelper.ShowContextMenu();
+            if (dropInfo.TargetItem is UnloadedLayerEntry || dropInfo.Data is UnloadedLayerEntry)
+            {
+                return;
+            }
+
+            List<int> oldIndexs;
+            if (dropInfo.Data is IMapLayerInfo layer)
+            {
+                oldIndexs = [Layers.IndexOf(layer)];
+            }
+            else if (dropInfo.Data is IList list)
+            {
+                // 多选里可能混着占位项，只移动真实图层
+                oldIndexs = list.OfType<IMapLayerInfo>().Select(Layers.IndexOf).ToList();
+            }
+            else
+            {
+                return;
+            }
+            if (oldIndexs.Count == 0 || oldIndexs.Any(p => p < 0))
+            {
+                return;
+            }
+
+            // dropInfo.InsertIndex 是合成列表（含占位项）里的位置，MapLayerCollection.Move 要的是
+            // 真实图层里的位置，所以要先找到插入点之后的第一个真实图层作为锚点。
+            Layers.Move(oldIndexs, GetLayersInsertIndex(dropInfo.InsertIndex));
         }
 
         /// <summary>
-        /// 图层列表右键按下时，就使列表项被选中
+        /// 单击分组可见多选框。
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
+        private void CheckBox_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is GroupInfo group && ViewModel != null)
+            {
+                ViewModel.SetGroupVisible(group);
+            }
+        }
+
         /// <summary>
-        /// 选中的图层变化事件。图层列表选中项不使用绑定。
+        /// 把合成列表里的插入位置换算成真实图层里的插入位置。
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
+        private int GetLayersInsertIndex(int itemsInsertIndex)
+        {
+            int start = itemsInsertIndex < 0 ? 0 : itemsInsertIndex;
+            for (int i = start; i < ViewModel.Items.Count; i++)
+            {
+                if (ViewModel.Items[i] is IMapLayerInfo layer)
+                {
+                    return Layers.IndexOf(layer);
+                }
+            }
+            return Layers.Count;
+        }
+
+        /// <summary>
+        /// 加载完成后，增加尺寸响应，更新视图。
+        /// </summary>
+        private void LayerListPanel_Loaded(object sender, RoutedEventArgs e)
+        {
+            // Unloaded 里把 ViewModel 释放并置空了，而 Loaded/Unloaded 在 WPF 里可以成对多次
+            // （将来宿主换成 TabControl、或内容被换出再换回）：不重建的话列表会永久空白，
+            // 而且没有任何报错——拖放、右键菜单全被 null 检查静默吞掉。
+            RepostViewModelIfNeeded();
+            hostWindow = this.GetWindow();
+            if (hostWindow != null)
+            {
+                hostWindow.SizeChanged -= HostWindow_SizeChanged;
+                hostWindow.SizeChanged += HostWindow_SizeChanged;
+                UpdateLayout(hostWindow.ActualHeight);
+            }
+            else
+            {
+                UpdateLayout(ActualHeight);
+            }
+        }
+
+        /// <summary>
+        /// 卸载时退订设置与图层集合的事件（L2）。
+        /// </summary>
+        private void LayerListPanel_Unloaded(object sender, RoutedEventArgs e)
+        {
+            if (hostWindow != null)
+            {
+                hostWindow.SizeChanged -= HostWindow_SizeChanged;
+                hostWindow = null;
+            }
+            if (ViewModel != null)
+            {
+                ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+                ViewModel.Dispose();
+                ViewModel = null;
+            }
+            layerListHelper = null;
+            DataContext = null;
+        }
+
+        /// <summary>
+        /// 图层项右键按下：先选中被点的那一行。占位项的「删除」菜单要靠
+        /// <c>SelectedItem</c> 认出来；真实图层也不会再对着上一次的选中项弹菜单。
+        /// </summary>
+        private void ListItemPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource is not DependencyObject source)
+            {
+                return;
+            }
+            if (ItemsControl.ContainerFromElement(dataGrid, source) is not ListViewItem item)
+            {
+                return;
+            }
+            // 已经是选中项（尤其是多选中的一项）时不要破坏多选
+            if (!item.IsSelected)
+            {
+                dataGrid.SelectedItem = item.DataContext;
+            }
+        }
+
+        /// <summary>
+        /// 图层项右键，用于显示菜单。
+        /// </summary>
+        private void ListItemPreviewMouseRightButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (MapView == null || ViewModel == null || MapView.CurrentTask != BoardTask.Ready)
+            {
+                return;
+            }
+            layerListHelper?.ShowContextMenu();
+        }
+
+        /// <summary>
+        /// 选中的图层变化事件。列表的选中项不绑定，由这里转交 VM 做双向同步。
+        /// </summary>
         private void SelectedLayer_Changed(object sender, SelectionChangedEventArgs e)
         {
-            if (MapView.CurrentTask != BoardTask.Ready && e.RemovedItems.Count > 0)
+            if (changingSelection || ViewModel == null || MapView == null)
+            {
+                return;
+            }
+            if (MapView.CurrentTask != BoardTask.Ready
+                && e.RemovedItems.Count > 0
+                && dataGrid.Items.Contains(e.RemovedItems[0]))// 合成列表重建时被移除的项不能再选回去
             {
                 dataGrid.SelectionChanged -= SelectedLayer_Changed;
-
-                dataGrid.SelectedItem = e.RemovedItems[0];
-
-                dataGrid.SelectionChanged += SelectedLayer_Changed;
+                try
+                {
+                    dataGrid.SelectedItem = e.RemovedItems[0];
+                }
+                finally
+                {
+                    dataGrid.SelectionChanged += SelectedLayer_Changed;
+                }
             }
 
             changingSelection = true;
-            if (dataGrid.SelectedItems.Count == 1)
+            try
             {
-                Layers.Selected = dataGrid.SelectedItem as MapLayerInfo;
+                // 多选或占位项都会被 VM 视为“没有当前图层”；占位项本身允许保留高亮，方便右键删除
+                ViewModel.SetSelection(dataGrid.SelectedItems);
             }
-            else
+            finally
             {
-                Layers.Selected = null;
+                changingSelection = false;
             }
-            if (Layers.Selected != null)
+
+            if (dataGrid.SelectedItem is IMapLayerInfo selected && ReferenceEquals(ViewModel.SelectedItem, selected))
             {
-                (sender as System.Windows.Controls.ListView).ScrollIntoView(Layers.Selected);
+                dataGrid.ScrollIntoView(selected);
             }
-            changingSelection = false;
         }
 
         /// <summary>
-        /// 设置列表的模板，普通或简洁模式
+        /// 设置列表的模板，普通或简洁模式。
         /// </summary>
         private void SetListDataTemplate()
         {
-            if (Config.Instance.UseCompactLayerList)
+            if (dataGrid == null)
             {
-                dataGrid.ItemTemplate = FindResource("dtCompact") as DataTemplate;
+                return;
             }
-            else
+            dataGrid.ItemTemplateSelector = new LayerItemTemplateSelector
             {
-                dataGrid.ItemTemplate = FindResource("dtNormal") as DataTemplate;
+                IsCompact = ViewModel?.UseCompactLayerList ?? false,
+                NormalTemplate = FindResource("dtNormal") as DataTemplate,
+                CompactTemplate = FindResource("dtCompact") as DataTemplate,
+                UnloadedNormalTemplate = FindResource("dtUnloadedNormal") as DataTemplate,
+                UnloadedCompactTemplate = FindResource("dtUnloadedCompact") as DataTemplate,
+            };
+            if (ViewModel != null)
+            {
+                // 容器不会因为换了选择器就自动按新模板重建，刷一次视图强制重建
+                CollectionViewSource.GetDefaultView(ViewModel.Items).Refresh();
+                SyncSelectionFromViewModel();
             }
         }
 
         /// <summary>
-        /// 单击分组标签
+        /// 把 VM 的选中项同步回列表。
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
+        private void SyncSelectionFromViewModel()
+        {
+            if (changingSelection || ViewModel == null)
+            {
+                return;
+            }
+            if (ViewModel.SelectedItem is not IMapLayerInfo layer)
+            {
+                // 占位行允许保留高亮；多选时也不主动清空列表的选中
+                return;
+            }
+            changingSelection = true;
+            try
+            {
+                if (!ReferenceEquals(dataGrid.SelectedItem, layer))
+                {
+                    dataGrid.SelectedItem = layer;
+                }
+                dataGrid.ScrollIntoView(layer);
+            }
+            finally
+            {
+                changingSelection = false;
+            }
+        }
+
+        /// <summary>
+        /// 单击分组标签。
+        /// </summary>
         private void TextBlock_MouseUp(object sender, MouseButtonEventArgs e)
         {
             TextBox txt = FindResource("flyoutContent") as TextBox;
@@ -366,9 +409,40 @@ namespace MapBoard.UI
         }
 
         /// <summary>
-        /// 根据视图高度，更新视图布局
+        /// 删除一条加载失败的图层占位。
         /// </summary>
-        /// <param name="height"></param>
+        private async void UnloadedLayerDelete_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is not UnloadedLayerEntry entry || ViewModel == null)
+            {
+                return;
+            }
+            try
+            {
+                ViewModel.RemoveUnloaded(entry);
+                try
+                {
+                    // 从配置里删掉还不够，要落盘，下次启动才不会又写回这条图层（D17）
+                    Layers.Save();
+                }
+                catch
+                {
+                    // 落盘失败就把占位放回去：界面与磁盘必须一致，下面的“未做任何更改”才成立（D63）
+                    Layers.RestoreUnloaded(entry);
+                    throw;
+                }
+                App.Log.Info($"已删除加载失败的图层配置：{entry.Name ?? entry.Layer?.SourceName}");
+            }
+            catch (Exception ex)
+            {
+                App.Log.Error("删除加载失败的图层配置失败", ex);
+                await CommonDialog.ShowErrorDialogAsync(ex, "删除图层失败，未做任何更改");
+            }
+        }
+
+        /// <summary>
+        /// 根据视图高度，更新视图布局。
+        /// </summary>
         private void UpdateLayout(double height)
         {
             var r = FindResource("bdGroups") as Border;
@@ -393,32 +467,97 @@ namespace MapBoard.UI
         }
 
         /// <summary>
-        /// 更新视图
+        /// 更新分组视图。
         /// </summary>
-        /// <exception cref="Exception"></exception>
-        /// <exception cref="ArgumentOutOfRangeException"></exception>
         private void UpdateView()
         {
-            CollectionView view = (CollectionView)CollectionViewSource.GetDefaultView(dataGrid.ItemsSource) ?? throw new Exception();
+            if (ViewModel == null)
+            {
+                return;
+            }
+            CollectionView view = (CollectionView)CollectionViewSource.GetDefaultView(ViewModel.Items)
+                ?? throw new Exception();
+            dataGrid.GroupStyle.Clear();
             view.GroupDescriptions.Clear();
-            switch (ViewType)
+            switch (ViewModel.ViewType)
             {
                 case 0://顺序
+                    view.Filter = null;
                     break;
 
                 case 1://组别
+                    // 占位项没有 Group，留在分组里会被归进一个空组；分组视图下把它们从集合里过滤掉
+                    view.Filter = IsRealLayer;
                     dataGrid.GroupStyle.Add(new GroupStyle() { ContainerStyle = FindResource("groupStyle") as Style });
-                    view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(LayerInfo.Group)));
+                    view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ILayerInfo.Group)));
                     break;
 
                 case 2://类型
+                    view.Filter = IsRealLayer;
                     dataGrid.GroupStyle.Add(new GroupStyle() { ContainerStyle = FindResource("groupStyle") as Style });
                     view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(MapLayerInfo.GeometryType)));
                     break;
 
                 default:
-                    throw new ArgumentOutOfRangeException();
+                    view.Filter = null;
+                    break;
             }
+        }
+
+        private static bool IsRealLayer(object item) => item is IMapLayerInfo;
+
+        private void ViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            switch (e.PropertyName)
+            {
+                case nameof(LayerListPanelViewModel.ViewType):
+                    UpdateView();
+                    SyncSelectionFromViewModel();
+                    break;
+                case nameof(LayerListPanelViewModel.UseCompactLayerList):
+                    SetListDataTemplate();
+                    break;
+                case nameof(LayerListPanelViewModel.SelectedItem):
+                    SyncSelectionFromViewModel();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void HostWindow_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            UpdateLayout(e.NewSize.Height);
+        }
+    }
+
+    /// <summary>
+    /// 真实图层与 D63 占位项的模板选择：占位项没有 IsLoaded/Group/GeometryType，
+    /// 不能和真实图层共用模板（否则每条绑定都会在错误的类型上报“找不到属性”）。
+    /// </summary>
+    public sealed class LayerItemTemplateSelector : DataTemplateSelector
+    {
+        public bool IsCompact { get; set; }
+
+        public DataTemplate NormalTemplate { get; set; }
+
+        public DataTemplate CompactTemplate { get; set; }
+
+        public DataTemplate UnloadedNormalTemplate { get; set; }
+
+        public DataTemplate UnloadedCompactTemplate { get; set; }
+
+        public override DataTemplate SelectTemplate(object item, DependencyObject container)
+        {
+            if (item is UnloadedLayerEntry)
+            {
+                return IsCompact ? UnloadedCompactTemplate : UnloadedNormalTemplate;
+            }
+            if (item is IMapLayerInfo)
+            {
+                return IsCompact ? CompactTemplate : NormalTemplate;
+            }
+            return base.SelectTemplate(item, container);
         }
     }
 }

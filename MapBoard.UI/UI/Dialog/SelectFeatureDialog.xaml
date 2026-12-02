@@ -5,7 +5,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:dialog="clr-namespace:MapBoard.UI.Dialog"
     xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
-    xmlns:m="clr-namespace:MapBoard"
+    xmlns:m="clr-namespace:MapBoard;assembly=MapBoard.Presentation"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
     Title="选择图形"
@@ -24,7 +24,7 @@
         <ListView
             x:Name="lvw"
             Margin="4"
-            fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Source={x:Static m:Config.Instance}, Path=SmoothScroll}"
+            fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Settings.SmoothScroll}"
             DockPanel.Dock="Left"
             ItemsSource="{Binding SelectedFeatures}"
             SelectedItem="{Binding Selected}"

@@ -6,7 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:model="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
-    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern" xmlns:m="clr-namespace:MapBoard"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern" xmlns:m="clr-namespace:MapBoard;assembly=MapBoard.Presentation"
     xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
     Title="{Binding Title}"
     PrimaryButtonText="关闭" mc:Ignorable="d">
@@ -25,7 +25,7 @@
         </TextBlock>
         <DataGrid
             Grid.Row="2" MaxHeight="240"
-            fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Source={x:Static m:Config.Instance}, Path=SmoothScroll}"
+            fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Settings.SmoothScroll}"
             AutoGenerateColumns="False"
             CanUserAddRows="False"
             CanUserDeleteRows="False"

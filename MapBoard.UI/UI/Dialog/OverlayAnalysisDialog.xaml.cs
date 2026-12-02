@@ -1,6 +1,8 @@
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
+using MapBoard.Presentation.Services;
 using MapBoard.Presentation.ViewModels;
+using MapBoard.UI.Services;
 using MapBoard.Wpf.CommonDialog;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,7 +17,10 @@ namespace MapBoard.UI.Dialog
     {
         public OverlayAnalysisDialog(MapLayerCollection layers, IMapLayerInfo mainLayer)
         {
-            ViewModel = new OverlayAnalysisViewModel(layers, mainLayer);
+            ViewModel = new OverlayAnalysisViewModel(layers, mainLayer)
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
             InitializeComponent();
             DataContext = ViewModel;
         }

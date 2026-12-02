@@ -38,7 +38,10 @@ namespace MapBoard.UI.Extension
         /// <inheritdoc />
         protected override void OnViewInitialized()
         {
-            ViewModel = new SearchPanelViewModel(poiService, new OverlayService(MapView as IMapBoardGeoView), dialog, logger, SupportsMapPicking);
+            ViewModel = new SearchPanelViewModel(poiService, new OverlayService(MapView as IMapBoardGeoView), dialog, logger, SupportsMapPicking)
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
             DataContext = ViewModel;
         }
 

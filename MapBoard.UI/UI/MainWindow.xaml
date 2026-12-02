@@ -8,7 +8,7 @@
     xmlns:local="clr-namespace:MapBoard.UI"
     xmlns:map="clr-namespace:MapBoard.Mapping"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:root="clr-namespace:MapBoard"
+    xmlns:root="clr-namespace:MapBoard;assembly=MapBoard.Presentation"
     xmlns:sys="clr-namespace:System;assembly=System.Runtime"
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
     xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
@@ -20,7 +20,6 @@
     ui:TitleBar.ExtendViewIntoTitleBar="True"
     ui:WindowHelper.UseModernWindowStyle="True"
     Closing="Window_Closing"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
     SizeChanged="WindowBase_SizeChanged"
     WindowStartupLocation="CenterScreen"
     WindowState="Maximized"
@@ -94,7 +93,7 @@
                             <MenuItem
                                 Header="显示设备位置"
                                 IsCheckable="True"
-                                IsChecked="{Binding Source={x:Static root:Config.Instance}, Path=ShowLocation}">
+                                IsChecked="{Binding Settings.ShowLocation}">
                                 <MenuItem.Icon>
                                     <ui:FontIcon Glyph="&#xE81D;" />
                                 </MenuItem.Icon>
@@ -419,19 +418,25 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Grid x:Name="grdDraw">
+                            <!--
+                                显示哪一种绘制按钮由 ViewModel 决定；按钮本身、绘制工具对象与 StartDraw 仍留在视图。
+                                FallbackValue=Collapsed 覆盖“ViewModel 还没建出来（DataContext 为 null）”的那一瞬：
+                                否则四个专用按钮会以默认的 Visible 叠在通用「绘制」按钮上。
+                            -->
                             <ui:SplitButton
                                 x:Name="btnDraw"
                                 HorizontalAlignment="Stretch"
                                 Content="绘制"
                                 IsEnabled="False"
-                                Tag="always" />
+                                Tag="always"
+                                Visibility="{Binding ShowGenericDrawButton, Converter={StaticResource Bool2VisibilityConverter}}" />
 
                             <ui:SplitButton
                                 x:Name="splBtnPolyline"
                                 HorizontalAlignment="Stretch"
                                 Click="DrawButtons_Click"
                                 Content="折线"
-                                Visibility="Collapsed">
+                                Visibility="{Binding ShowPolylineDrawButton, Converter={StaticResource Bool2VisibilityConverter}, FallbackValue=Collapsed}">
                                 <ui:SplitButton.Flyout>
                                     <ui:MenuFlyout>
                                         <MenuItem
@@ -445,7 +450,7 @@
                                 HorizontalAlignment="Stretch"
                                 Click="DrawButtons_Click"
                                 Content="多边形"
-                                Visibility="Collapsed">
+                                Visibility="{Binding ShowPolygonDrawButton, Converter={StaticResource Bool2VisibilityConverter}, FallbackValue=Collapsed}">
                                 <ui:SplitButton.Flyout>
                                     <ui:MenuFlyout>
                                         <MenuItem
@@ -472,13 +477,13 @@
                                 HorizontalAlignment="Stretch"
                                 Click="DrawButtons_Click"
                                 Content="点"
-                                Visibility="Collapsed" />
+                                Visibility="{Binding ShowPointDrawButton, Converter={StaticResource Bool2VisibilityConverter}, FallbackValue=Collapsed}" />
                             <ui:SplitButton
                                 x:Name="splBtnMultiPoint"
                                 HorizontalAlignment="Stretch"
                                 Click="DrawButtons_Click"
                                 Content="多点"
-                                Visibility="Collapsed" />
+                                Visibility="{Binding ShowMultiPointDrawButton, Converter={StaticResource Bool2VisibilityConverter}, FallbackValue=Collapsed}" />
                         </Grid>
                         <Button
                             x:Name="btnSelect"

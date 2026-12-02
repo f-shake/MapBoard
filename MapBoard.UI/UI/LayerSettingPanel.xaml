@@ -11,7 +11,6 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
     xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
     mc:Ignorable="d">
     <UserControl.Resources>
         <Ellipse
@@ -279,7 +278,8 @@
                                     Text="{Binding SelectedKey.Key}" />
                                 <Button
                                     x:Name="btnClasses"
-                                    Grid.Column="4">
+                                    Grid.Column="4"
+                                    IsEnabled="{Binding IsClassesButtonEnabled}">
                                     <Button.Content>
                                         <TextBlock>
                                             <Run Text="{Binding Keys.Count, Mode=OneWay}" />
@@ -288,10 +288,7 @@
                                     </Button.Content>
                                     <ui:FlyoutService.Flyout>
                                         <ui:Flyout>
-                                            <Grid
-                                                Width="320"
-                                                Margin="8"
-                                                Background="{Binding Background}">
+                                            <Grid Width="320" Margin="8">
                                                 <Grid.RowDefinitions>
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="8" />
@@ -320,10 +317,8 @@
                                                                         Width="300"
                                                                         HorizontalAlignment="Stretch"
                                                                         VerticalAlignment="Center"
-                                                                        Checked="KeyFieldCheckBox_CheckedOrUnchecked"
                                                                         Content="{Binding ObjectData.DisplayName}"
-                                                                        IsChecked="{Binding Path=IsSelected}"
-                                                                        Unchecked="KeyFieldCheckBox_CheckedOrUnchecked" />
+                                                                        IsChecked="{Binding Path=IsSelected}" />
 
                                                                 </StackPanel>
                                                             </DataTemplate>
@@ -805,9 +800,7 @@
                                 </Button.Content>
                                 <ui:FlyoutService.Flyout>
                                     <ui:Flyout>
-                                        <Grid
-                                            Margin="8"
-                                            Background="{Binding Background}">
+                                        <Grid Margin="8">
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="8" />

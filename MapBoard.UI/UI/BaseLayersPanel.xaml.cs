@@ -1,30 +1,15 @@
-using Esri.ArcGISRuntime.Mapping;
-using Esri.ArcGISRuntime.UI.Controls;
-using MapBoard.Mapping;
 using MapBoard.Model;
-using MapBoard.UI;
-using MapBoard.UI.Component;
-using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Panels;
+using MapBoard.UI.Services;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
 
 namespace MapBoard.UI
 {
     /// <summary>
-    /// 底图图层面板
+    /// 底图图层面板。状态与列表在 <see cref="BaseLayersPanelViewModel"/>；
+    /// 这里只留控件相关的部分：<c>SimpleMode</c> 依赖属性、<c>ListView.ScrollIntoView</c> 与四个事件处理器。
     /// </summary>
     public partial class BaseLayersPanel : UserControlBase
     {
@@ -34,41 +19,31 @@ namespace MapBoard.UI
         public static DependencyProperty SimpleModeProperty = DependencyProperty.Register(nameof(SimpleMode),
                                                                                           typeof(bool),
                                                                                           typeof(BaseLayersPanel),
-                                                                                          new PropertyMetadata(false, new PropertyChangedCallback((d, e) => (d as BaseLayersPanel).SetBaseLayersData())));
+                                                                                          new PropertyMetadata(false, new PropertyChangedCallback(OnSimpleModeChanged)));
 
         public BaseLayersPanel()
         {
-            SetBaseLayersData();
+            ViewModel = new BaseLayersPanelViewModel(AppServices.GetRequiredService<IBaseLayerService>())
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
+            // 必须在 InitializeComponent 之前：XAML 里的绑定直接对着 ViewModel 求值
+            DataContext = ViewModel;
             InitializeComponent();
         }
 
         /// <summary>
-        /// 所有底图图层
+        /// 面板的状态与操作。
         /// </summary>
-        public ObservableCollection<BaseLayerInfo> BaseLayers { get; private set; }
-
-        /// <summary>
-        /// 错误信息
-        /// </summary>
-        public string ErrorMessage { get; private set; }
-
-        public BaseLayerInfo SelectedItem
-        {
-            get => grd.SelectedItem as BaseLayerInfo;
-            set => grd.SelectedItem = value;
-        }
-
-        /// <summary>
-        /// 选择的底图
-        /// </summary>
-        public List<BaseLayerInfo> SelectedItems
-        {
-            get => grd.SelectedItems.Cast<BaseLayerInfo>().ToList();
-        }
+        public BaseLayersPanelViewModel ViewModel { get; }
 
         /// <summary>
         /// 简单视图模式。启用时，仅显示名称、透明度、可视开关，不可拖动。
         /// </summary>
+        /// <remarks>
+        /// 仍是依赖属性：宿主 XAML 里写着 <c>SimpleMode="True"</c>（<c>MapViewSidePanel.xaml</c>），
+        /// 回调把值转给 ViewModel，由它重建列表。
+        /// </remarks>
         public bool SimpleMode
         {
             get => (bool)GetValue(SimpleModeProperty);
@@ -76,7 +51,7 @@ namespace MapBoard.UI
         }
 
         /// <summary>
-        /// 将指定项目移动到视图
+        /// 将指定项目移动到视图。只能由控件完成，所以留在视图里（设置页新增底图后调用）。
         /// </summary>
         /// <param name="item"></param>
         public void ScrollIntoView(BaseLayerInfo item)
@@ -85,13 +60,13 @@ namespace MapBoard.UI
         }
 
         /// <summary>
-        /// 单击图层高级设置按钮
+        /// 单击图层高级设置按钮：清空上一次的错误文案
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
         private void AdvancedLayerPropertiesButton_Click(object sender, RoutedEventArgs e)
         {
-            ErrorMessage = null;
+            ViewModel.ClearErrorMessage();
         }
 
         /// <summary>
@@ -101,16 +76,7 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private void ApplyLayerPropertiesButton_Click(object sender, RoutedEventArgs e)
         {
-            var baseLayer = (sender as FrameworkElement).DataContext as BaseLayerInfo;
-            try
-            {
-                ChangeLayerProperty(baseLayer, (arc, b) => b.ApplyBaseLayerStyles(arc));
-                ErrorMessage = null;
-            }
-            catch (Exception ex)
-            {
-                ErrorMessage = ex.Message;
-            }
+            ViewModel.ApplyAdvancedStyles((sender as FrameworkElement)?.DataContext as BaseLayerInfo);
         }
 
         /// <summary>
@@ -120,45 +86,7 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private void BaseLayerVisibleSwitch_Toggled(object sender, RoutedEventArgs e)
         {
-            var baseLayer = (sender as FrameworkElement).DataContext as BaseLayerInfo;
-            ChangeLayerProperty(baseLayer, (arc, b) => arc.IsVisible = b.Visible);
-        }
-
-        /// <summary>
-        /// 改变图层属性
-        /// </summary>
-        /// <param name="baseLayer"></param>
-        /// <param name="layerAction"></param>
-        private void ChangeLayerProperty(BaseLayerInfo baseLayer, Action<Layer, BaseLayerInfo> layerAction)
-        {
-            // B7：改用可注入的注册表。原来的两个 static 实例列表只增不减，
-            // 关掉的窗口会连同 ArcGIS 原生资源一直被钉住。
-            var registry = MapBoard.UI.Services.AppServices.GetService<IMapViewRegistry>();
-            if (registry == null)
-            {
-                return;
-            }
-            foreach (var view in registry.Views)
-            {
-                if (view is MapView m)
-                {
-                    var basemap = m.Map.Basemap;
-                    var arcBaseLayer = basemap.BaseLayers.FirstOrDefault(p => p.Id == baseLayer.TempID.ToString());
-                    if (arcBaseLayer != null)
-                    {
-                        layerAction(arcBaseLayer, baseLayer);
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// 设置底图数据源
-        /// </summary>
-        private void SetBaseLayersData()
-        {
-            BaseLayers = new ObservableCollection<BaseLayerInfo>(SimpleMode ?
-                Config.Instance.BaseLayers.Where(p => p.Enable) : Config.Instance.BaseLayers);
+            ViewModel.SetVisible((sender as FrameworkElement)?.DataContext as BaseLayerInfo);
         }
 
         /// <summary>
@@ -168,8 +96,15 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private void Slider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            var baseLayer = (sender as FrameworkElement).DataContext as BaseLayerInfo;
-            ChangeLayerProperty(baseLayer, (arc, b) => arc.Opacity = b.Opacity);
+            ViewModel.SetOpacity((sender as FrameworkElement)?.DataContext as BaseLayerInfo);
+        }
+
+        private static void OnSimpleModeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is BaseLayersPanel panel && panel.ViewModel != null)
+            {
+                panel.ViewModel.SimpleMode = (bool)e.NewValue;
+            }
         }
     }
 }

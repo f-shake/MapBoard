@@ -1,4 +1,4 @@
-using MapBoard.Wpf;
+﻿using MapBoard.Wpf;
 using MapBoard.Wpf.CommonDialog;
 using System;
 using System.ComponentModel;
@@ -15,7 +15,7 @@ namespace MapBoard.UI
     /// <summary>
     /// 所有窗口的基类
     /// </summary>
-    public abstract class WindowBase : Window, INotifyPropertyChanged
+    public abstract class WindowBase : Window
     {
         /// <summary>
         /// 窗口的加载覆盖层
@@ -24,7 +24,6 @@ namespace MapBoard.UI
 
         public WindowBase()
         {
-            DataContext = this;
             WindowCreated?.Invoke(this, EventArgs.Empty);
         }
 
@@ -32,8 +31,6 @@ namespace MapBoard.UI
         /// 窗口设置完DataContext、构造函数结束时通知
         /// </summary>
         public static event EventHandler WindowCreated;
-
-        public event PropertyChangedEventHandler PropertyChanged;
 
         /// <summary>
         /// 窗口是否已经被关闭

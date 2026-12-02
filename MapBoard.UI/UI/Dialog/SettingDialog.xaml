@@ -3,7 +3,6 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:m="clr-namespace:MapBoard"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:system="clr-namespace:System;assembly=mscorlib"
     xmlns:u="clr-namespace:MapBoard.UI"
@@ -14,7 +13,7 @@
     Height="600"
     ui:WindowHelper.UseModernWindowStyle="True"
     Closing="DialogWindowBase_Closing"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
+    IsEnabled="{Binding IsEnabled}"
     Loaded="Window_Loaded"
     ResizeMode="CanResize"
     mc:Ignorable="d">
@@ -53,7 +52,7 @@
                         <ui:ToggleSwitch
                             ui:ControlHelper.Description="开启后，可滚动区域滚动时将启用动画"
                             ui:ControlHelper.Header="平滑滚动"
-                            IsOn="{Binding Config.SmoothScroll}" />
+                            IsOn="{Binding Settings.SmoothScroll}" />
                         <TextBlock Opacity="0.7">
                             开启后，会大大降低呈现大量数据的表格的性能
                         </TextBlock>
@@ -64,15 +63,11 @@
                         Orientation="Horizontal"
                         Spacing="16">
                         <CheckBox
-                            Click="FileAssociateCheckBox_Click"
                             Content="关联地图包格式"
-                            IsChecked="{Binding FormatMbmpkgAssociated}"
-                            Tag="mbmpkg" />
+                            IsChecked="{Binding FormatMbmpkgAssociated}" />
                         <CheckBox
-                            Click="FileAssociateCheckBox_Click"
                             Content="关联GPX格式"
-                            IsChecked="{Binding FormatGpxAssociated}"
-                            Tag="gpx" />
+                            IsChecked="{Binding FormatGpxAssociated}" />
                     </ikw:SimpleStackPanel>
                 </GroupBox>
 
@@ -80,7 +75,7 @@
                     <ComboBox
                         HorizontalAlignment="Stretch"
                         IsEditable="True"
-                        Text="{Binding Config.LocationClipboardFormat}">
+                        Text="{Binding Settings.LocationClipboardFormat}">
                         <ComboBox.ItemsSource>
                             <x:Array Type="{x:Type system:String}">
                                 <system:String>{经度},{纬度}</system:String>
@@ -105,7 +100,7 @@
                     HorizontalAlignment="Stretch"
                     ui:ControlHelper.Header="用户代理（通用）"
                     IsEditable="True"
-                    Text="{Binding Config.HttpUserAgent}">
+                    Text="{Binding Settings.HttpUserAgent}">
                     <ComboBox.ItemsSource>
                         <x:Array Type="{x:Type system:String}">
                             <system:String>Mozilla/5.0 (Windows NT 6.2; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) QQ/3.3.8.22043 TIM2.0/3.3.8.22043 Chrome/43.0.2357.134 Safari/537.36 QBCore/3.43.1298.400 QQBrowser/9.0.2524.400</system:String>
@@ -138,7 +133,7 @@
                     Minimum="100"
                     SmallChange="100"
                     SpinButtonPlacementMode="Compact"
-                    Text="{Binding Config.HttpTimeOut}" />
+                    Text="{Binding Settings.HttpTimeOut}" />
                 <ui:NumberBox
                     ui:ControlHelper.Header="网络图层加载超时（毫秒）"
                     LargeChange="1000"
@@ -146,7 +141,7 @@
                     Minimum="100"
                     SmallChange="1000"
                     SpinButtonPlacementMode="Compact"
-                    Value="{Binding Config.ServerLayerLoadTimeout}" />
+                    Value="{Binding Settings.ServerLayerLoadTimeout}" />
             </ikw:SimpleStackPanel>
         </TabItem>
         <TabItem Header="数据">
@@ -183,10 +178,10 @@
                                 Text="自动备份选项：" />
                             <CheckBox
                                 Content="退出时自动备份"
-                                IsChecked="{Binding Config.BackupWhenExit}" />
+                                IsChecked="{Binding Settings.BackupWhenExit}" />
                             <CheckBox
                                 Content="导入时自动备份"
-                                IsChecked="{Binding Config.BackupWhenReplace}" />
+                                IsChecked="{Binding Settings.BackupWhenReplace}" />
                         </ikw:SimpleStackPanel>
                         <ikw:SimpleStackPanel
                             Orientation="Horizontal"
@@ -196,7 +191,7 @@
                                 Text="最大备份数：" />
                             <TextBox
                                 VerticalAlignment="Center"
-                                Text="{Binding Config.MaxBackupCount}" />
+                                Text="{Binding Settings.MaxBackupCount}" />
                             <TextBlock VerticalAlignment="Center">
                                 <Run>当前共</Run>
                                 <Run Text="{Binding CurrentBackupCount, Mode=OneWay}" />
@@ -257,7 +252,7 @@
                             <Button
                                 Click="DeleteButton_Click"
                                 Content="删除"
-                                IsEnabled="{Binding ElementName=grd, Path=SelectedItem, Converter={StaticResource NotNullConverter}}" />
+                                IsEnabled="{Binding BaseLayers.SelectedItem, Converter={StaticResource NotNullConverter}}" />
                             <Button
                                 Click="OkButton_Click"
                                 Content="应用并重启" />
@@ -266,7 +261,7 @@
                             x:Name="cbbCoords"
                             Grid.Row="4"
                             ui:ControlHelper.Header="底图坐标系"
-                            SelectedItem="{Binding Config.BasemapCoordinateSystem}" />
+                            SelectedItem="{Binding Settings.BasemapCoordinateSystem}" />
                     </Grid>
                 </GroupBox>
                 <GroupBox
@@ -277,15 +272,17 @@
                         Spacing="16">
                         <ui:ToggleSwitch
                             Header="启用缓存"
-                            IsOn="{Binding Config.EnableBasemapCache}" />
+                            IsOn="{Binding Settings.EnableBasemapCache}" />
                         <Button
                             VerticalAlignment="Bottom"
                             Click="DeleteAllBasemapCachesButton_Click"
-                            Content="清除缓存" />
+                            Content="清除缓存"
+                            IsEnabled="{Binding IsCacheOperationRunning, Converter={StaticResource InverseBoolConverter}}" />
                         <Button
                             VerticalAlignment="Bottom"
                             Click="ImportCachesButton_Click"
-                            Content="导入并合并缓存" />
+                            Content="导入并合并缓存"
+                            IsEnabled="{Binding IsCacheOperationRunning, Converter={StaticResource InverseBoolConverter}}" />
                         <ProgressBar
                             Width="180"
                             Margin="0,0,0,12"
@@ -310,7 +307,7 @@
                         <ikw:SimpleStackPanel Spacing="8">
                             <CheckBox
                                 Click="WatermarkCheckBox_Click"
-                                IsChecked="{Binding Config.HideWatermark}">
+                                IsChecked="{Binding Settings.HideWatermark}">
                                 <TextBlock>
                                     <Run>尝试隐藏</Run>
                                     <Run FontStyle="Italic">Licensed For Developer Use Only</Run>
@@ -320,22 +317,22 @@
                             <WrapPanel Orientation="Horizontal">
                                 <CheckBox
                                     Content="指北针"
-                                    IsChecked="{Binding Config.ShowSideCompass}" />
+                                    IsChecked="{Binding Settings.ShowSideCompass}" />
                                 <CheckBox
                                     Content="底图快速设置"
-                                    IsChecked="{Binding Config.ShowSideBaseLayers}" />
+                                    IsChecked="{Binding Settings.ShowSideBaseLayers}" />
                                 <CheckBox
                                     Content="缩放条"
-                                    IsChecked="{Binding Config.ShowSideScaleBar}" />
+                                    IsChecked="{Binding Settings.ShowSideScaleBar}" />
                                 <CheckBox
                                     Content="放大缩小按钮"
-                                    IsChecked="{Binding Config.ShowSideScaleButton}" />
+                                    IsChecked="{Binding Settings.ShowSideScaleButton}" />
                                 <CheckBox
                                     Content="搜索"
-                                    IsChecked="{Binding Config.ShowSideSearch}" />
+                                    IsChecked="{Binding Settings.ShowSideSearch}" />
                                 <CheckBox
                                     Content="定位"
-                                    IsChecked="{Binding Config.ShowSideLocation}" />
+                                    IsChecked="{Binding Settings.ShowSideLocation}" />
                             </WrapPanel>
                         </ikw:SimpleStackPanel>
                     </GroupBox>
@@ -343,7 +340,7 @@
                     <GroupBox Header="属性">
                         <CheckBox
                             Content="在绘制下一个图形时，保留之前的属性"
-                            IsChecked="{Binding Config.RemainAttribute}" />
+                            IsChecked="{Binding Settings.RemainAttribute}" />
                     </GroupBox>
                     <GroupBox Header="选择">
                         <ikw:SimpleStackPanel
@@ -351,11 +348,11 @@
                             Spacing="8">
                             <CheckBox
                                 Content="不需要按Ctrl，直接单击以选择"
-                                IsChecked="{Binding Config.TapToSelect}" />
+                                IsChecked="{Binding Settings.TapToSelect}" />
                             <CheckBox
                                 Content="可以选择全部图层"
-                                IsChecked="{Binding Config.TapToSelectAllLayers}"
-                                Visibility="{Binding Config.TapToSelect, Converter={StaticResource Bool2VisibilityConverter}}" />
+                                IsChecked="{Binding Settings.TapToSelectAllLayers}"
+                                Visibility="{Binding Settings.TapToSelect, Converter={StaticResource Bool2VisibilityConverter}}" />
                         </ikw:SimpleStackPanel>
                     </GroupBox>
 
@@ -365,12 +362,12 @@
                             Spacing="8">
                             <ui:ToggleSwitch
                                 ui:ControlHelper.Header="缩略图兼容模式"
-                                IsOn="{Binding Config.ThumbnailCompatibilityMode}"
+                                IsOn="{Binding Settings.ThumbnailCompatibilityMode}"
                                 OffContent="无论是否能够显示，均不进行转换"
                                 OnContent="对于较新的格式，将进行转换后显示" />
                             <TextBlock
                                 Opacity="0.7"
-                                Visibility="{Binding Config.ThumbnailCompatibilityMode, Converter={StaticResource Bool2VisibilityConverter}}">
+                                Visibility="{Binding Settings.ThumbnailCompatibilityMode, Converter={StaticResource Bool2VisibilityConverter}}">
                                 <Run>开启后，若图像为HEIF或AVIF格式，则会生成小尺寸的JPG进行显示</Run>
                                 <LineBreak />
                                 <Run>这能够在没有安装相关插件的计算机中正常显示缩略图，但会稍慢</Run>
@@ -388,7 +385,7 @@
                 VerticalScrollBarVisibility="Auto">
                 <GroupBox Header="API服务Token设置">
                     <ikw:SimpleStackPanel Spacing="16">
-                        <ItemsControl ItemsSource="{Binding Config.ApiTokens}">
+                        <ItemsControl ItemsSource="{Binding Settings.ApiTokens}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Grid>

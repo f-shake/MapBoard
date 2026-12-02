@@ -21,9 +21,14 @@ namespace MapBoard.UI.Dialog
             ViewModel = new FeatureHistoryViewModel(
                 layer,
                 AppServices.GetRequiredService<IDialogService>(),
-                AppServices.GetService<ILoggerAdapter>());
-            InitializeComponent();
+                AppServices.GetService<ILoggerAdapter>())
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
+            // DataContext 要在 InitializeComponent 之前设好：本窗口继承自 WindowBase，构造函数里已经把
+            // DataContext 指到了窗口自身，晚设一步的话 XAML 里的 {Binding Settings.Xxx} 会先对着窗口求解一次
             DataContext = ViewModel;
+            InitializeComponent();
             Title = "操作历史记录 - " + layer.Name;
             layer.Histories.CollectionChanged += Histories_CollectionChanged;
             arcMap.BoardTaskChanged += ArcMap_BoardTaskChanged;

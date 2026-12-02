@@ -1,4 +1,4 @@
-<Project>
+﻿<Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
@@ -27,14 +27,9 @@
     <PackageVersion Include="Esri.ArcGISRuntime.Maui" Version="200.8.3" />
     <PackageVersion Include="Esri.ArcGISRuntime.Toolkit.Maui" Version="200.8.3" />
     <PackageVersion Include="Esri.ArcGISRuntime.WPF" Version="200.8.3" />
-    <PackageVersion Include="Fody" Version="6.9.3">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageVersion>
     <PackageVersion Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
     <PackageVersion Include="MetadataExtractor" Version="2.9.3" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageVersion Include="PropertyChanged.Fody" Version="4.1.0" />
     <PackageVersion Include="CommunityToolkit.Maui" Version="14.1.0" />
     <PackageVersion Include="FubarDev.FtpServer" Version="3.1.2" />
     <PackageVersion Include="FubarDev.FtpServer.FileSystem.DotNet" Version="3.1.2" />

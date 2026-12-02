@@ -190,7 +190,8 @@ namespace MapBoard
         {
             Microsoft.Extensions.DependencyInjection.ServiceCollection services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
             services.AddSingleton<MapBoard.Presentation.Services.IDialogService, MapBoard.UI.Services.DialogService>();
-            services.AddSingleton<MapBoard.Presentation.Services.ISettingsService, MapBoard.UI.Services.SettingsService>();
+            // B9：Config 自己就是 ISettingsService（它继承 ObservableObject），不再需要包装类
+            services.AddSingleton<MapBoard.Presentation.Services.ISettingsService>(Config.Instance);
             services.AddSingleton<MapBoard.Presentation.Services.INotificationService, MapBoard.UI.Services.NotificationService>();
             services.AddSingleton<MapBoard.Presentation.Services.ILoadingService, MapBoard.UI.Services.LoadingService>();
             services.AddSingleton<MapBoard.Presentation.Services.IFileDialogService, MapBoard.UI.Services.FileDialogService>();
@@ -199,6 +200,12 @@ namespace MapBoard
             services.AddSingleton<MapBoard.Presentation.Services.IRouteSearchService, MapBoard.UI.Services.RouteSearchService>();
             services.AddSingleton<MapBoard.Presentation.Services.IReGeoCodeService, MapBoard.UI.Services.ReGeoCodeService>();
             services.AddSingleton<MapBoard.Mapping.IMapViewRegistry, MapBoard.Mapping.MapViewRegistry>();
+            // B9 工作包 D：设置页/底图面板迁移后需要的三项
+            services.AddSingleton<MapBoard.Presentation.Services.INavigator, MapBoard.UI.Services.Navigator>();
+            services.AddSingleton<MapBoard.Presentation.Services.IBaseLayerService, MapBoard.UI.Services.BaseLayerService>();
+            services.AddSingleton<MapBoard.Presentation.Services.ITileCacheService, MapBoard.UI.Services.TileCacheService>();
+            // B9 工作包 H：主窗口的导入/导出编排（路径选择 + 动作，Window 由实现自己从当前主窗口取）
+            services.AddSingleton<MapBoard.Presentation.Services.IMapFileService, MapBoard.UI.Services.MapFileService>();
             Microsoft.Extensions.DependencyInjection.ServiceProvider provider = services.BuildServiceProvider();
             MapBoard.UI.Services.AppServices.Initialize(provider);
         }

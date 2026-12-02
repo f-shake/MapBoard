@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -52,8 +52,19 @@ namespace MapBoard.UI.Menu
         public void ShowContextMenu()
         {
             ContextMenu menu = new ContextMenu();
-            IMapLayerInfo layer = MapView.Layers.Selected;
-            MapLayerInfo[] layers = list.SelectedItems.Cast<MapLayerInfo>().ToArray();
+
+            // D63：占位项背后只有配置 DTO，没有可操作的图层对象，只给「删除」
+            if (list.SelectedItem is UnloadedLayerEntry unloadedEntry)
+            {
+                AddToMenu(menu, "删除", () => DeleteUnloadedLayerAsync(unloadedEntry));
+                menu.IsOpen = true;
+                return;
+            }
+
+            // 列表里可能混着占位项，转为纯真实图层的集合再走原有菜单
+            MapLayerInfo[] layers = list.SelectedItems.OfType<MapLayerInfo>().ToArray();
+            // 单选时以实际选中的图层为准；Layers.Selected 在占位项/多选时可能已经是空的
+            IMapLayerInfo layer = layers.Length == 1 ? layers[0] : MapView.Layers.Selected;
             if (list.SelectedItems.Count == 1)//单选
             {
                 //menu.Items.Add(new MenuItem()
@@ -69,7 +80,11 @@ namespace MapBoard.UI.Menu
                 //        Margin = new Thickness(0, 0, 0, 24)
                 //    }
                 //});
-                if (!layer.IsLoaded)
+                if (layer == null)
+                {
+                    // 选中的对象已经不在图层集合里，没有可展示的菜单
+                }
+                else if (!layer.IsLoaded)
                 {
                     AddToMenu(menu, "删除", () => DeleteLayersAsync(layers));
                     AddToMenu(menu, "重新加载", () => ReloadLayerAsync(layer));
@@ -107,28 +122,35 @@ namespace MapBoard.UI.Menu
                                 }
                             };
                             menu.Items.Add(subMenu);
-                            //需要获取所有要素后，再显示菜单
-                            layer.GetAllFeaturesAsync().ContinueWith(featuresTask =>
+                            // D36：菜单构造时不再全量查询要素；第一次展开「地理分析」时才查，
+                            // 子菜单先显示「正在加载」，查完再替换成真正的分析项。
+                            bool isGeoAnalysisLoaded = false;
+                            subMenu.SubmenuOpened += async (s, e) =>
                             {
-                                MainWindow.Dispatcher.Invoke(() => subMenu.Items.Clear());
-                                if (featuresTask.IsCompletedSuccessfully)
+                                if (isGeoAnalysisLoaded)
                                 {
-                                    var features = featuresTask.Result;
-                                    MainWindow.Dispatcher.Invoke(() =>
+                                    return;
+                                }
+                                // 先置标记再查询：展开事件可能在查询未完成时再次触发
+                                isGeoAnalysisLoaded = true;
+                                try
+                                {
+                                    Feature[] features = await layer.GetAllFeaturesAsync();
+                                    subMenu.Items.Clear();
+                                    var menuHelper = new FeatureLayerMenuHelper(MainWindow, MapView, layer, features);
+                                    foreach (var item in menuHelper.GetEditMenus(header => $"正在进行{header}操作"))
                                     {
-                                        subMenu.Header = "地理分析";
-                                        var menuHelper = new FeatureLayerMenuHelper(MainWindow, MapView, layer, features);
-                                        foreach (var item in menuHelper.GetEditMenus(header => $"正在进行{header}操作"))
-                                        {
-                                            subMenu.Items.Add(item);
-                                        }
-                                    });
+                                        subMenu.Items.Add(item);
+                                    }
                                 }
-                                else
+                                catch (Exception ex)
                                 {
-                                    MainWindow.Dispatcher.Invoke(() => subMenu.Items.Add(new MenuItem { Header = "加载失败" }));
+                                    // Debug 构建没有全局异常处理，async void 里的异常必须自己兜住
+                                    App.Log.Error("加载地理分析菜单失败", ex);
+                                    subMenu.Items.Clear();
+                                    subMenu.Items.Add(new MenuItem { Header = "加载失败" });
                                 }
-                            });
+                            };
                         }
                     }
                     AddToMenu<IMapLayerInfo>(menu, "筛选显示图形", layer, SetDefinitionExpression, !string.IsNullOrEmpty(layer.DefinitionExpression));
@@ -184,12 +206,16 @@ namespace MapBoard.UI.Menu
             }
             else//多选
             {
-                if (layers.All(p => p.IsLoaded)
+                if (layers.Length > 1
+                    && layers.All(p => p.IsLoaded)
                     && layers.Select(p => p.GeometryType).Distinct().Count() == 1)
                 {
                     AddToMenu(menu, "合并", () => LayerUtility.UnionAsync(layers, MapView.Layers));
                 }
-                AddToMenu(menu, "删除", () => DeleteLayersAsync(layers));
+                if (layers.Length > 0)
+                {
+                    AddToMenu(menu, "删除", () => DeleteLayersAsync(layers));
+                }
             }
             if (menu.Items.Count > 0)
             {
@@ -334,7 +360,9 @@ namespace MapBoard.UI.Menu
         /// <returns></returns>
         private async Task DeleteLayersAsync(IList<IMapLayerInfo> layers)
         {
-            if (list.SelectedItems.Count == 0)
+            // 用传入集合判断而不是 list.SelectedItems.Count：多选里可能只有占位项，
+            // 那时真实图层集合是空的，不能当成“有选中项”往下走
+            if (layers == null || layers.Count == 0)
             {
                 SnakeBar.ShowError("没有选择任何图层");
                 return;
@@ -386,6 +414,33 @@ namespace MapBoard.UI.Menu
                 return;
             }
             App.Log.Info($"删除图层耗时：图层={layers.Count}，总计={watch.ElapsedMilliseconds}ms");
+        }
+
+        /// <summary>
+        /// 删除一条加载失败的占位记录（D63）。只删配置、不删数据库表，随后立即落盘。
+        /// </summary>
+        private async Task DeleteUnloadedLayerAsync(UnloadedLayerEntry entry)
+        {
+            try
+            {
+                MapView.Layers.RemoveUnloaded(entry);
+                try
+                {
+                    MapView.Layers.Save();
+                }
+                catch
+                {
+                    // 与 LayerListPanel 的那条路径一致：落盘失败就回滚占位，保证弹框文案属实（D63）
+                    MapView.Layers.RestoreUnloaded(entry);
+                    throw;
+                }
+                App.Log.Info($"已删除加载失败的图层配置：{entry.Name ?? entry.Layer?.SourceName}");
+            }
+            catch (Exception ex)
+            {
+                App.Log.Error("删除加载失败的图层配置失败", ex);
+                await CommonDialog.ShowErrorDialogAsync(ex, "删除图层失败，未做任何更改");
+            }
         }
 
         /// <summary>

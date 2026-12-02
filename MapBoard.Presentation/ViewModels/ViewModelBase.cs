@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using MapBoard.Presentation.Services;
 using System;
 
 namespace MapBoard.Presentation.ViewModels
@@ -15,6 +16,17 @@ namespace MapBoard.Presentation.ViewModels
         private bool isBusy;
 
         private string errorMessage;
+
+        /// <summary>
+        /// 设置。视图构造完 ViewModel 后用对象初始化器赋值（<c>new XxxViewModel(...) { Settings = settings }</c>）。
+        /// </summary>
+        /// <remarks>
+        /// 用 <c>init</c> 而不是构造参数，是为了不动已有二十多个 ViewModel 的构造函数——
+        /// 它们各自需要的上下文（图层集合、地图门面）本来就千差万别，为一个「人人都有」的设置项
+        /// 去改所有签名不划算。XAML 绑的是 <c>{Binding Settings.SmoothScroll}</c> 这类路径，
+        /// 没赋值时绑定静默失败（与以前的 x:Static 解析失败一样是空的，不会崩）。
+        /// </remarks>
+        public ISettingsService Settings { get; init; }
 
         /// <summary>
         /// 是否有正在进行的异步操作。视图可用它禁用按钮。

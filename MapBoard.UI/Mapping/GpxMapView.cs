@@ -1,4 +1,4 @@
-using Esri.ArcGISRuntime.Geometry;
+﻿using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Symbology;
 using Esri.ArcGISRuntime.UI;
@@ -21,7 +21,6 @@ using System.Windows.Input;
 using MapBoard.Model;
 using MapBoard.Mapping.Model;
 using MapBoard.UI.Services;
-using PropertyChanged;
 using System.Windows.Controls;
 using Point = System.Windows.Point;
 using System.Windows.Controls.Primitives;
@@ -32,7 +31,6 @@ namespace MapBoard.Mapping
     /// <summary>
     /// GPX地图
     /// </summary>
-    [DoNotNotify]
     public class GpxMapView : MapView, IMapBoardGeoView
     {
         /// <summary>

@@ -51,7 +51,10 @@ namespace MapBoard.UI.Extension
                 logger,
                 layers,
                 p => p.ToMapPoint(),
-                SupportsMapPicking);
+                SupportsMapPicking)
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
             DataContext = ViewModel;
             SubscribeLocationDisplay();
         }

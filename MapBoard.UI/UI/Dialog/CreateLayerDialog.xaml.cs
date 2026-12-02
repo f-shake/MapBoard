@@ -25,7 +25,10 @@ namespace MapBoard.UI.Dialog
             ViewModel = new CreateLayerViewModel(
                 layers,
                 layer,
-                AppServices.GetService<ILoggerAdapter>());
+                AppServices.GetService<ILoggerAdapter>())
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
             InitializeComponent();
             DataContext = ViewModel;
             EsriLayers = esriLayers;

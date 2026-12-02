@@ -1,4 +1,4 @@
-using Esri.ArcGISRuntime.Data;
+﻿using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI;
@@ -12,7 +12,6 @@ using MapBoard.Presentation.Services;
 using MapBoard.UI;
 using MapBoard.UI.Services;
 using MapBoard.Util;
-using PropertyChanged;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -30,7 +29,6 @@ namespace MapBoard.Mapping
     /// <summary>
     /// 主地图画板地图
     /// </summary>
-    [DoNotNotify]
     public class MainMapView : MapView, IMapBoardGeoView
     {
         /// <summary>

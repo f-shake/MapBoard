@@ -1,4 +1,4 @@
-using Esri.ArcGISRuntime.Data;
+﻿using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Rasters;
@@ -54,7 +54,8 @@ namespace MapBoard.Mapping
         /// <returns></returns>
         public static async Task ExportImageAsync(this GeoView view, string path, ImageFormat format, Thickness cut)
         {
-            var result = await view.GetImageAsync(cut);
+            // GetImageAsync 返回的 Bitmap 由调用方负责释放（D29）
+            using Bitmap result = await view.GetImageAsync(cut);
             result.Save(path, format);
         }
 
@@ -86,35 +87,32 @@ namespace MapBoard.Mapping
         /// <returns></returns>
         public static async Task<Bitmap> GetImageAsync(this GeoView view, Thickness cut)
         {
+            // 注意：Esri 200.8.3 的 RuntimeImage 没有实现 IDisposable（只实现 ILoadable），
+            // 拿不到可释放的句柄，它的原生图像只能等 GC 终结器回收，所以这里无法 using 它。
             RuntimeImage image = await view.ExportImageAsync();
             var bitmapSource = await image.ToImageSourceAsync() as BitmapSource;
-            int width = bitmapSource.PixelWidth;
-            int height = bitmapSource.PixelHeight;
-            int stride = width * ((bitmapSource.Format.BitsPerPixel + 7) / 8);
-            var memoryBlockPointer = Marshal.AllocHGlobal(height * stride);
-            bitmapSource.CopyPixels(new Int32Rect(0, 0, width, height), memoryBlockPointer, height * stride, stride);
-            Bitmap result = null;
+
+            // BitmapSource 属于创建它的线程（一般是 UI 线程），冻结之后才允许在后台线程读像素，
+            // 否则 Task.Run 里的 CopyPixels 会抛“调用线程无法访问此对象”
+            if (bitmapSource != null && bitmapSource.CanFreeze && !bitmapSource.IsFrozen)
+            {
+                bitmapSource.Freeze();
+            }
+
+            // 不裁剪的判定语义与原来一致（cut.Equals(new Thickness(0))），此时连 DPI 换算都省掉
+            if (cut.Equals(new Thickness(0)))
+            {
+                return await Task.Run(() => Wpf.Imaging.BitmapSourceHelper.ToBitmap(bitmapSource, 0, 0, 0, 0));
+            }
+
             //考虑DPI
             PresentationSource source = PresentationSource.FromVisual(view);
             int cutLeft = (int)(source.CompositionTarget.TransformToDevice.M11 * cut.Left);
             int cutRight = (int)(source.CompositionTarget.TransformToDevice.M11 * cut.Right);
             int cutTop = (int)(source.CompositionTarget.TransformToDevice.M22 * cut.Top);
             int cutBottom = (int)(source.CompositionTarget.TransformToDevice.M22 * cut.Bottom);
-            await Task.Run(() =>
-            {
-                Bitmap bitmap = new Bitmap(width, height, stride, PixelFormat.Format32bppPArgb, memoryBlockPointer);
-                if (cut.Equals(new Thickness(0)))
-                {
-                    result = bitmap;
-                }
-                Bitmap newBitmap = new Bitmap(width - cutLeft - cutRight, height - cutTop - cutBottom, PixelFormat.Format32bppPArgb);
-                Graphics graphics = Graphics.FromImage(newBitmap);
-                var rect = new Rectangle(0, 0, newBitmap.Width, newBitmap.Height);
-                graphics.DrawImage(bitmap, rect, cutLeft, cutTop, newBitmap.Width, newBitmap.Height, GraphicsUnit.Pixel);
-                graphics.Save();
-                result = newBitmap;
-            });
-            return result;
+
+            return await Task.Run(() => Wpf.Imaging.BitmapSourceHelper.ToBitmap(bitmapSource, cutLeft, cutTop, cutRight, cutBottom));
         }
 
         /// <summary>

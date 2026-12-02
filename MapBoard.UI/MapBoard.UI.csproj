@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <OutputType>WinExe</OutputType>
@@ -80,10 +80,6 @@
     <PackageReference Include="Esri.ArcGISRuntime.WPF" />
     <PackageReference Include="FzLib" />
     <PackageReference Include="FluentFTP" />
-    <PackageReference Include="Fody">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
     <PackageReference Include="gong-wpf-dragdrop" />
     <PackageReference Include="JKang.IpcServiceFramework.Client.Tcp" />
     <PackageReference Include="JKang.IpcServiceFramework.Hosting.Tcp" />
@@ -92,7 +88,6 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="iNKORE.UI.WPF.Modern" />
     <PackageReference Include="Newtonsoft.Json" />
-    <PackageReference Include="PropertyChanged.Fody" />
     <PackageReference Include="MaxRev.Gdal.WindowsRuntime.Minimal" Condition="'$(Configuration)' != 'ReleaseWithoutGDAL'" />
   </ItemGroup>
   <ItemGroup>

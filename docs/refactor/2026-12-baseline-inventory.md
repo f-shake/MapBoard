@@ -1,4 +1,4 @@
-# MapBoard 重构底账（2026-12 盘点）
+﻿# MapBoard 重构底账（2026-12 盘点）
 
 > 用途：让计划里的“修问题 / 删功能 / MVVM 覆盖 / 泄漏清理”有可勾销的清单，不再是数字摘要。
 > 来源：2026-12-01 对 `origin/dev @ 6359ac6` 的只读审计（6 个子代理 + 人工复核），每条带文件与行号。
@@ -54,18 +54,18 @@
 
 | ID | 问题 | 桶 | 处理 |
 |---|---|---|---|
-| D25 | 侧栏 50ms PeriodicTimer + while 永不停 | UI 生命周期 | 随 MVVM（B9） |
+| D25 | 侧栏 50ms `PeriodicTimer` + `while`（台账描述不完整：它同时是坐标/比例尺刷新与缩放滑块动作的**唯一消费者**，删了功能就停） | UI 生命周期 | **已修（B9）**：常驻循环换成「有请求才启动、队列空即停」的按需 `DispatcherTimer`；计算下沉到 `MapScaleCalculator` 纯函数 |
 | D26 | GPX 图表 Timer 从不 Dispose | UI 生命周期 | **已随图表整删（B2）** |
 | D27 | 瓦片缓存任务/PeriodicTimer 永不取消 | Core | **已修（B7）**：`XYZTiledLayer` 实现 `IDisposable`，刷盘循环持令牌可停；换底图、加载失败、关窗三条路径都显式释放 |
 | D28 | 每张瓦片 new HttpClient + 同步读流（**描述已过时**） | Core | **已修（B7）**：实测 HttpClient 早已是每图层一个、读流是异步；真实浪费是**每张瓦片新建 `TileCacheDbContext`**。改为上下文池（`TileCacheDbContextPool`）+ 进程级共享 `SocketsHttpHandler`（每图层仍各自持客户端）+ Magick 解码移线程池 + `cacheDic` 封顶 2000 |
-| D29 | 截图 AllocHGlobal 不释放 | UI 导出 | 随修（B9） |
+| D29 | 截图 `AllocHGlobal` 不释放（实际同一方法里 `Bitmap`/`Graphics`/`RuntimeImage` 也没释放，每次泄漏「宽×高×4」字节） | UI 导出 | **已修（B9）**：像素转换抽到 `MapBoard.Wpf.Imaging.BitmapSourceHelper`，全程托管缓冲 + GDI+ 自持副本，不再申请非托管内存；`ExportImageAsync` 用 `using` 释放返回位图。`RuntimeImage` 在 Esri 200.8.3 里没实现 `IDisposable`，只能等终结器（已注明） |
 | D30 | 拼接 Bitmap/Graphics 不 Dispose | 下载器 | **已随功能删除（B2）** |
 | D31 | 下载断点逻辑错误（暂停后重来） | 下载器 | **已随功能删除（B2）** |
 | D32 | 导入瓦片缓存与静态 DbContext 同时写 | Core | **已修（B2，随 CacheableWebTiledLayer 删除）** |
 | D33 | 图层属性变化同步整写 layers.json | Core | **已修（B2，只对会写盘的属性保存）** |
 | D34 | Load/Reload 重复订阅事件 | Core | **已修（B7）**：真正的位置在 `MapLayerInfo.ApplyProperties`（先退订再订阅）与 `MgdbMapLayerInfo.GetTable`（匿名 lambda 改命名处理器）；`MapLayerCollection.Clear`/`LoadAsync` 与 `Model/LayerCollection` 的 Reset 也补了退订 |
 | D35 | 四个地图视图 static Instances 只增不减（**数量过时，实为 2 个**） | UI | **已修（B7）**：两个 static 列表连同 `static BoardTask` 一起删除，改为可注入的 `IMapViewRegistry`（弱引用），视图 `Loaded`/`Unloaded` 登记与注销 |
-| D36 | 右键图层菜单全量查询要素 | UI | 本轮修（B9） |
+| D36 | 右键图层菜单全量查询要素 | UI | **已修（B9）**：`GetAllFeaturesAsync` 从「构造菜单时」挪到「『地理分析』子菜单首次展开时」，保留“正在加载”占位与失败项 |
 | D37 | OpenLayers 零宽范围算 Infinity | Core | 已修（B0） |
 | D38 | 导入导出临时目录从不清理 | Core | **已修（B6）**：包导出/导入、FTP 临时包、OpenLayers 临时 kmz 都在 `finally` 里删（只删本次创建的，不动 `%TEMP%` 历史残留） |
 | D39 | 属性表保存无 try/catch | UI | **已修（B8）**：`AttributeTableViewModel.SaveAsync` 用 `try/catch/finally`，失败时恢复按钮与未保存计数并弹提示 |
@@ -85,7 +85,7 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D44 | 停止下载后确认关闭要点两次 | `TileDownloaderWindow.xaml.cs:806-820` | **已随功能删除（B2）** |
 | D45 | 照片预览临时文件泄漏 | `MapBoard.Core/IO/Formats/Photo.cs:55` | **已修（B6）**：改用随机名不再留 0 字节基文件，预览窗口隐藏/关闭时删除 |
 | D46 | GPX 导出 PNG 的 Graphics/Bitmap 不 Dispose | `GpxWindow.xaml.cs:313-322` | **已修（B2，截图改用 ArcGIS 导出并释放资源）** |
-| D47 | `MapScalePercent` 越界校验查错字段 | `MapViewSidePanel.xaml.cs:248-254` | 本轮修（B9） |
+| D47 | `MapScalePercent` 越界校验查错字段 | `MapViewSidePanel.xaml.cs:248-254` | **已修（B9）**：校验对象改成 `value` 并钳到 0~100，`NaN` 直接忽略；原来只有下限钳制、上限靠 ArcGIS 自身约束 |
 | D48 | `IsSelected` 改值不发 PropertyChanged | `FeatureAttributeCollection.cs:37-48` | **已修（B6）**：改由 `SetProperty` 通知 |
 | D49 | 查询前强制显示图层不恢复 | `QueryFeaturesDialog.xaml.cs:169` | **已修（B8）**：记下原可见性，`finally` 里恢复（并判空） |
 | D50 | GPX 图表每点一个 Geometry + 每点一次 Dispatcher.Invoke | `TimeBasedChartHelper.cs:809-826` | **已随图表整删（B2）** |
@@ -100,22 +100,24 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D60 | 多点 shapefile 的 `.shp` 与 `.shx` 头部类型字节不一致：旧 EGIS 实现只能建“点”骨架，事后只把 `.shp` 第 32 字节改成 8，`.shx` 仍是 1（实测 Esri 写入要素后也不会修正），第三方工具做文件完整性检查会报不一致 | 旧 `MapBoard.Core/IO/Formats/Shapefile.cs`（`CreateEgisShapefileAsync` 的多点特例） | **已修（B3）**：新 `ShapefileSkeletonWriter` 对多点两个文件的类型字节都写 8；golden 测试对这一组保留一处说明性例外（其余字节仍逐字节比对） |
 | D61 | 导出 shapefile 的包围盒只回填 `.shp` 头部，`.shx` 头部仍全 0；GDAL/QGIS 读图层范围时会看 `.shx` 头（`addFeatures` 只追加索引、不回填头部），于是图层范围被读成 (0,0)-(0,0)，“缩放到图层”落到空区域。注意这是从 EGIS 时代延续的既有缺陷，非 B3 引入 | `MapBoard.Core/IO/Formats/Shapefile.cs`（`UpdateExtentAsync`） | **已修（B3，阶段四验证发现）**：同时回填 `.shp` 与 `.shx` 第 36 字节起的 32 字节（规范要求两文件头除文件长度字段外一致）；单测断言两文件包围盒逐字节相同；导出产物经 `ogrinfo` 复验范围正确 |
 | D62 | `CommonDialog.ShowAsync` 的串行队列在异常时不释放：前一个对话框的 `base.ShowAsync()` 抛异常（典型场景是宿主窗口已关闭）后，`ShowTask` 与静态 `CurrentDialog` 都不会被清空，之后**所有**提示都会永久卡在 `await CurrentDialog.ShowTask` 上——与 D53 是同一类病灶的第二个坑 | `MapBoard.Wpf/CommonDialog/CommonDialog.cs`（B5 前在 `libs/ModernWpf.FzExtension.dll`） | **已修（B5）**：`ShowAsync` 用 `try/finally` 清 `ShowTask` 与 `CurrentDialog` |
-| D63 | 加载失败的图层在界面上完全消失：用户既看不到它、也无法手动删除，只能等下次启动再失败一遍（B6 修 D17 时只做到“配置不丢”，可见占位需要界面改动） | `MapBoard.UI/UI/LayerListPanel*`（B9 迁移该面板时落地） | **本轮修（B9）**：作为可见占位出现在图层列表，灰显并禁止选中/编辑/查询，但允许手动删除 |
+| D63 | 加载失败的图层在界面上完全消失：用户既看不到它、也无法手动删除，只能等下次启动再失败一遍（B6 修 D17 时只做到“配置不丢”，可见占位需要界面改动） | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs`（`UnloadedLayers`）+ `MapBoard.UI/UI/LayerListPanel*` | **已修（B9）**：`UnloadedLayers` 改成带变更通知的可观察集合（`UnloadedLayerEntry`：原索引 + 配置 DTO + 错误摘要），新增 `RemoveUnloaded`（只删配置、不删表）；图层列表把它们作为灰显占位插进列表、禁止选中、只提供「删除」 |
 | D64 | `FeatureAttribute.Value` 的 setter 对 Integer/Float/Date/DateTime 直接强转，属性值为 null 时抛 NRE——于是 `FeatureAttributeCollection.Empty()` 对任何非文本字段都崩（属性表“新增一行”就走这条路） | `MapBoard.Model/FeatureAttribute.cs`（`Value` 的 setter） | **已修（B6，复核第 1 轮顺带发现）**：空值按 null 写入各 typed 字段 |
 | D65 | GPX 视图的多选修饰键算而不用：`GpxMapView` 里按 Ctrl/Shift 算出 `multiple` 后从未使用，GPX 点实际不支持多选，与界面提示不符 | `MapBoard.UI/Mapping/GpxMapView.cs`（点识别分支） | **本轮不修（B7 登记）**：属交互语义变更，留 B8/B9 一起定；B7 的 12 条快捷键清单只覆盖主地图 |
 
-> **B8 新登记（2026-12-02）**：**D66** GPX 工具箱复用的侧栏注入 `GpxMapView`，点“地图选点”抛异常、RoutePanel“导入”传 null 图层集合——**已修（B8）**：`ExtensionPanelBase.SupportsMapPicking` + 按钮隐藏；**D67** 属性表 `isLoaded` 先置真再 `await`，失败后缓存里留空白实例——**已修（B8）**；**D68** `SelectFeatureDialog`/`ShowImageDialog` 事件不退订、`owner.Closing` 每次重挂——**已修（B8）**；**D69** `SelectionBar` 删除按钮的 `IsEnabled` 绑定被代码赋值覆盖——**已修（B8）**；**D70** `SearchPanel`/`ReGeoCodePanel` 半径钳制被 setter 最后一行覆盖——**已修（B8）**；**D71** 三个扩展面板的 `Overlay.ShowPois/ShowRoutes` 返回 Task 被丢弃——**已修（B8）**；**D72** `ShowImageDialog` 的 `owner.Closing` 匿名 lambda 每次重开再挂一个——**已修（B8）**，与 D68 同源、合并登记，编号保留不复用；**D73** 死代码 `AutoPopulateAll`、`AttributeTableDialog.AddButton`、`DefinitionExpressionDialog.ArcMap_BoardTaskChanged`——**已删（B8）**；**D74** `SettingDialog.xaml:260` 绑定的 `grd` 不存在——留 B9。
+> **B8 新登记（2026-12-02）**：**D66** GPX 工具箱复用的侧栏注入 `GpxMapView`，点“地图选点”抛异常、RoutePanel“导入”传 null 图层集合——**已修（B8）**：`ExtensionPanelBase.SupportsMapPicking` + 按钮隐藏；**D67** 属性表 `isLoaded` 先置真再 `await`，失败后缓存里留空白实例——**已修（B8）**；**D68** `SelectFeatureDialog`/`ShowImageDialog` 事件不退订、`owner.Closing` 每次重挂——**已修（B8）**；**D69** `SelectionBar` 删除按钮的 `IsEnabled` 绑定被代码赋值覆盖——**已修（B8）**；**D70** `SearchPanel`/`ReGeoCodePanel` 半径钳制被 setter 最后一行覆盖——**已修（B8）**；**D71** 三个扩展面板的 `Overlay.ShowPois/ShowRoutes` 返回 Task 被丢弃——**已修（B8）**；**D72** `ShowImageDialog` 的 `owner.Closing` 匿名 lambda 每次重开再挂一个——**已修（B8）**，与 D68 同源、合并登记，编号保留不复用；**D73** 死代码 `AutoPopulateAll`、`AttributeTableDialog.AddButton`、`DefinitionExpressionDialog.ArcMap_BoardTaskChanged`——**已删（B8）**；**D74** `SettingDialog.xaml:260` 绑定的 `grd` 不存在——**已修（B9）**：改绑设置页 VM 的 `BaseLayers.SelectedItem`（`grd` 在 `BaseLayersPanel` 自己的名字域里，跨 UserControl 的 `ElementName` 本来就解析不到，删除按钮此前恒可用）。
 
-## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的视图后 37 个，其中 34 个迁移【B6 8 + B8 18 + B9 8】+ 3 个不迁移；安卓另有 18 个 XAML）
+> **B9 新登记（2026-12-02）**：**D75** `ExtensionUtility.HttpGetAsync` 每次请求 `new HttpClient()` 且从不释放（与 B7 修掉的瓦片层是同一个毛病，B7 漏了这一处）——**已修（B9）**：改进程级共享客户端，超时交给每次请求的 `CancellationTokenSource`，User-Agent 改用每请求的 `HttpRequestMessage.Headers`（不再往共享客户端的 `DefaultRequestHeaders` 里累积）；**D76** `Config` 用 `static readonly string path = FolderPaths.ConfigPath` 做字段初始化，导致「碰到 Config 这个类型」就会触发 `FolderPaths` 的静态构造函数（建目录、读环境变量），单测里连 `new Config()` 都不敢写——**已修（B9）**：路径改成属性，只有 `Instance`/`Save` 才求值。 **D77** 设置页的「暗色」主题写进去的是 `-1`，而消费方只认 `0/1/2`（`-1` 落到 `ElementTheme.Default`），所以选暗色在亮色系统上完全不生效；反过来把 `config.json` 按注释改成 `2` 又会让打开设置页时 getter 抛 `ArgumentOutOfRangeException`——**已修（B9，复核发现）**：统一写 `2`，读的时候兼容旧的 `-1`。
+
+## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的视图后 37 个，其中 32 个迁移【B6 8 + B8 18 + B9 6】+ 5 个不迁移；安卓另有 18 个 XAML）
 
 | 批次 | View | 迁移类型 |
 |---|---|---|
 | B6 样板 | BufferDialog、CoordinateTransformationDialog、CopyAttributesDialog、SelectLayerDialog、SmoothDialog、ItemsOperaionErrorsDialog、QuerySqlBuilderDialog、OverlayAnalysisDialog（8 个） | Dialog VM + IDialogService |
 | B8 | AddWmsLayerDialog、CreateLayerDialog、ExportLayerDialog、AttributeTableDialog、DefinitionExpressionDialog、FeatureHistoryDialog、SelectFeatureDialog、ShowImageDialog、QueryFeaturesDialog、SearchPanel、ReGeoCodePanel、RoutePanel、AttributesBar、EditionBar、GetGeometryBar、MeasureBar、SelectionBar、GpxWindow 外壳（18 个） | Dialog/Panel/Bar VM + 服务（**已完成**，见 [B8 计划](2026-12-B8-plan.md)） |
-| B9 | SettingDialog、BaseLayersPanel、LayerListPanel、LayerSettingPanel、MapViewSidePanel、MainWindow、SplashWindow、App（8 个） | Panel/Main VM + INavigator |
+| B9 | SettingDialog、BaseLayersPanel、LayerListPanel、LayerSettingPanel、MapViewSidePanel、MainWindow（6 个；原列的 SplashWindow 与 App 改归“不迁移”） | Panel/Main VM + INavigator（**已完成**，见 [B9 计划](2026-12-B9-plan.md)） |
 | B2 删除 | BrowseSceneWindow、GpxBrowseWindow、TileDownloaderWindow、BoundaryInputTable、ImportTableDialog（5 个；`ImportTableDialog` 是零调用死窗口，原误列入 B8） | 功能整删 |
 | B10/B11 | MAUI 18 个 XAML（现有 11 个 VM 并层或规范化） | 安卓 VM |
-| 不迁移 | ColorPicker、ColorPickerTextBox、AdvancedColorPickerDialog（3 个；`TimeBasedChartHelper` 已在 B2 整文件删除） | 保留 code-behind（边界见计划 §3.3） |
+| 不迁移 | ColorPicker、ColorPickerTextBox、AdvancedColorPickerDialog（控件自绘）、SplashWindow（启动窗，独立 STA 线程 + 静态工厂，没有可绑定状态）、App（`Application` 生命周期；启动编排已抽到 `INavigator`）（共 5 个；`TimeBasedChartHelper` 已在 B2 整文件删除） | 保留 code-behind（边界见计划 §3.3） |
 
 ## C. 功能删除面（B2）
 
@@ -129,13 +131,13 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | ID | 链条 | 位置 |
 |---|---|---|
 | L1 | `MainMapView.instances` static → MainMapView → ArcGIS 图层 → 原生 MGDB 句柄 | `MapBoard.UI/Mapping/MainMapView.cs:43,62` |
-| L2 | `Config.Instance.PropertyChanged` 订阅不退订 → 地图/面板/窗口 | `MainView.cs:73`、`MapViewSidePanel.xaml.cs:51`、`LayerListPanel.xaml.cs:50`、`TileDownloaderMapView.cs:82` |
+| L2 | `Config.Instance.PropertyChanged` 订阅不退订 → 地图/面板/窗口 | **已修（B9）**。实测只有 `LayerListPanel.xaml.cs:50` 是真泄漏（面板迁 VM 后订阅改挂在 VM 上，`Dispose` 时退订）；`MainMapView.cs:74` 那条在 `Teardown()` 里已正确退订；台账原列的 `MainView.cs:73` **该文件从来不存在**，`MapViewSidePanel.xaml.cs:51` 与 `TileDownloaderMapView.cs:82` 已在 B2 删除 |
 | L3 | 20Hz `PeriodicTimer` 在 `async void` 死循环，Dispose 永不执行 | `MapViewSidePanel.xaml.cs:209-230` |
 | L4 | GPX 图表 `System.Threading.Timer` 无 Dispose | `TimeBasedChartHelper.cs:36,78-93` | **已随图表整删销号（B2）** |
 | L5 | 已关闭对话框被图层反向引用（`Unattached` 不退订） | `LayerDialogBase.cs:35-39,73-78` |
 | L6 | 瓦片图层被永不取消的后台任务钉住 | `XYZTiledLayer.cs:148-151,185` |
 | L7 | 编辑历史 `Histories` 无上限 | `MapLayerInfo.cs:256,461-465` | **已修（B2，上限 20 条）** |
-| L8 | 扩展 `Assembly.LoadFile` 重复加载、静态列表只增 | `ExtensionUtility.cs:24-27,57-101` |
+| L8 | 扩展 `Assembly.LoadFile` 重复加载、静态列表只增 | **已修（B9）**：按 DLL 全路径记账（`loadedDlls`），失败的不进集合、下次调用重试（`failedDlls`）；「能否搜索」与「要不要重试」拆成两个标记；`all` 初始化（`All` 不再 NRE）；加载加锁；`HttpGetAsync` 改用进程级 `HttpClient`（原来是每请求 new 且不释放，见 D75） |
 
 ## E. 测试样本与数据隔离
 

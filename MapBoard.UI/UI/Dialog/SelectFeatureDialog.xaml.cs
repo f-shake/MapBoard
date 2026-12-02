@@ -4,6 +4,7 @@ using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.Presentation.Services;
 using MapBoard.Presentation.ViewModels.Dialogs;
+using MapBoard.UI.Services;
 using System;
 using System.Collections.ObjectModel;
 using System.Windows;
@@ -25,9 +26,14 @@ namespace MapBoard.UI.Dialog
             MapView = mapView;
             Layers = layers;
             WindowStartupLocation = WindowStartupLocation.Manual;
-            ViewModel = new SelectFeatureViewModel(mapView.Interaction, layers);
-            InitializeComponent();
+            ViewModel = new SelectFeatureViewModel(mapView.Interaction, layers)
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
+            // DataContext 要在 InitializeComponent 之前设好：本窗口继承自 WindowBase，构造函数里已经把
+            // DataContext 指到了窗口自身，晚设一步的话 XAML 里的 {Binding Settings.Xxx} 会先对着窗口求解一次
             DataContext = ViewModel;
+            InitializeComponent();
             ViewModel.RowsRebuilt += ViewModel_RowsRebuilt;
             mapView.Selection.CollectionChanged += Selection_CollectionChanged;
             mapView.BoardTaskChanged += MapView_BoardTaskChanged;

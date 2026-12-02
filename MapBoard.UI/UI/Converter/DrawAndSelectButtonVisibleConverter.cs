@@ -1,4 +1,4 @@
-﻿using MapBoard.Mapping.Model;
+using MapBoard.Mapping.Model;
 using System;
 using System.Globalization;
 using System.Windows.Data;
@@ -20,7 +20,13 @@ namespace MapBoard.UI.Converter
         /// <returns></returns>
         public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
         {
-            if ((bool)values[0] && values[1] is MapLayerInfo layer)
+            // values[0] 可能是 DependencyProperty.UnsetValue：
+            // 窗口刚构造、ViewModel 还没建立（B9 起视图的 DataContext 是 VM 而不是自身），
+            // 或者路径暂时解析不到时，WPF 会把 UnsetValue 塞进 MultiBinding 的 values。
+            // 以前这里直接 (bool)values[0]，一撞上就是 InvalidCastException——
+            // 而且它抛在绑定引擎里，Release 由全局处理器接住，Debug 直接终止进程（B9 实测踩到）。
+            bool isReady = values.Length > 0 && values[0] is bool ready && ready;
+            if (isReady && values.Length > 1 && values[1] is MapLayerInfo layer)
             {
                 return layer.IsLoaded && layer.LayerVisible;
             }

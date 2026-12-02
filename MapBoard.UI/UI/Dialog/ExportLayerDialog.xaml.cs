@@ -19,7 +19,10 @@ namespace MapBoard.UI.Dialog
         public ExportLayerDialog(MapLayerCollection layers, IMapLayerInfo layer, EsriLayerCollection esriLayers) : base()
         {
             Debug.Assert(layers != null);
-            ViewModel = new ExportLayerViewModel(layers, layer, AppServices.GetService<ILoggerAdapter>());
+            ViewModel = new ExportLayerViewModel(layers, layer, AppServices.GetService<ILoggerAdapter>())
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
             InitializeComponent();
             DataContext = ViewModel;
             EsriLayers = esriLayers;

@@ -1,39 +1,30 @@
-using FzLib.Programming;
-using MapBoard.Wpf.Dialog;
-using MapBoard.Model;
+﻿using iNKORE.UI.WPF.Modern.Controls;
+using MapBoard.IO;
 using MapBoard.Mapping;
-using MapBoard.Wpf.CommonDialog;
+using MapBoard.Mapping.Model;
+using MapBoard.Model;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Dialogs;
+using MapBoard.UI.Services;
+using MapBoard.Util;
+using MapBoard.Wpf.Program;
+using Microsoft.Win32;
+using Newtonsoft.Json;
 using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Globalization;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media.Imaging;
-using MapBoard.IO;
-using MapBoard.Mapping.Model;
-using iNKORE.UI.WPF.Modern.Controls;
-using MapBoard.Util;
-using System.ComponentModel;
-using MapBoard.Wpf.Program;
-using Esri.ArcGISRuntime.Mapping;
-using Esri.ArcGISRuntime.UI.Controls;
-using Microsoft.Win32;
 using CommonDialog = MapBoard.Wpf.CommonDialog.CommonDialog;
-using Microsoft.EntityFrameworkCore;
-using Newtonsoft.Json;
 
 namespace MapBoard.UI.Dialog
 {
     /// <summary>
-    /// 设置对话框
+    /// 设置对话框。状态与业务动作在 <see cref="SettingDialogViewModel"/>；
+    /// 这里只留窗口/控件相关的部分：文件选择框的 owner、文件关联的注册表读写、数据目录切换、
+    /// 默认底图菜单的构建，以及关闭时的窗口操作。
     /// </summary>
     public partial class SettingDialog : DialogWindowBase
     {
@@ -48,18 +39,44 @@ namespace MapBoard.UI.Dialog
         private const string MbmpkgID = "MapBoard_mbmpkg";
 
         /// <summary>
-        /// 是否可以关闭窗口
+        /// 创建设置对话框。构造签名保持不变（主窗口与侧栏都按这个签名调）。
         /// </summary>
-        private bool canClose = true;
-
+        /// <param name="owner">宿主窗口。</param>
+        /// <param name="layers">当前工程的图层集合（「立即备份」用）。</param>
+        /// <param name="tabIndex">初始选中的页签。</param>
         public SettingDialog(Window owner, MapLayerCollection layers, int tabIndex = 0) : base(owner)
         {
-            FormatMbmpkgAssociated = FileFormatAssociationUtility.IsAssociated("mbmpkg", MbmpkgID);
-            FormatGpxAssociated = FileFormatAssociationUtility.IsAssociated("gpx", gpxID);
-
-            InitializeComponent();
-            cbbCoords.ItemsSource = Enum.GetValues(typeof(CoordinateSystem)).Cast<CoordinateSystem>();
             Layers = layers;
+
+            // 文件关联的当前状态读注册表，属于平台侧；VM 只接收初值与后续的勾选变化
+            bool gpxAssociated = FileFormatAssociationUtility.IsAssociated("gpx", gpxID);
+            bool mbmpkgAssociated = FileFormatAssociationUtility.IsAssociated("mbmpkg", MbmpkgID);
+
+            ViewModel = new SettingDialogViewModel(
+                AppServices.GetRequiredService<IBaseLayerService>(),
+                AppServices.GetRequiredService<ITileCacheService>(),
+                AppServices.GetRequiredService<INavigator>(),
+                AppServices.GetRequiredService<IDialogService>(),
+                AppServices.GetService<ILoggerAdapter>(),
+                formatGpxAssociated: gpxAssociated,
+                formatMbmpkgAssociated: mbmpkgAssociated)
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
+            ViewModel.GpxAssociationChanged += (s, associated) =>
+                SetFileAssociation("gpx", gpxID, "GPS轨迹文件", associated);
+            ViewModel.MbmpkgAssociationChanged += (s, associated) =>
+                SetFileAssociation("mbmpkg", MbmpkgID, "地图画板地图包", associated);
+
+            // DataContext 必须在 InitializeComponent 之前设好，否则 XAML 里的 {Binding Settings.Xxx} 会先对着窗口自身求解一次
+            DataContext = ViewModel;
+            InitializeComponent();
+
+            // 底图列表控件自己建了一份 ViewModel；设置页的增删、选中与「应用并重启」必须操作同一份集合，
+            // 否则界面上改的列表与写回设置的列表是两份
+            ViewModel.AttachBaseLayers(baseLayers.ViewModel);
+
+            cbbCoords.ItemsSource = Enum.GetValues(typeof(CoordinateSystem)).Cast<CoordinateSystem>();
             tab.SelectedIndex = tabIndex;
 
             var helper = new DesktopBridge.Helpers();
@@ -68,51 +85,16 @@ namespace MapBoard.UI.Dialog
                 grpFilePath.Visibility = Visibility.Collapsed;
             }
         }
-        /// <summary>
-        /// 配置
-        /// </summary>
-        public Config Config => Config.Instance;
 
         /// <summary>
-        /// 当前备份数量
+        /// 设置对话框的状态与业务动作。
         /// </summary>
-        public int CurrentBackupCount => Directory.EnumerateFiles(FolderPaths.BackupPath, "*.mbmpkg").Count();
-
-        /// <summary>
-        /// 是否设置了GPX格式关联
-        /// </summary>
-        public bool FormatGpxAssociated { get; set; }
-
-        /// <summary>
-        /// 是否设置了地图画板地图包格式关联
-        /// </summary>
-        public bool FormatMbmpkgAssociated { get; set; }
+        public SettingDialogViewModel ViewModel { get; }
 
         /// <summary>
         /// 所有图层
         /// </summary>
         public MapLayerCollection Layers { get; }
-
-        /// <summary>
-        /// 主题
-        /// </summary>
-        public int Theme
-        {
-            get => Config.Theme switch
-            {
-                0 => 0,
-                1 => 1,
-                -1 => 2,
-                _ => throw new ArgumentOutOfRangeException()
-            };
-            set => Config.Theme = value switch
-            {
-                0 => 0,
-                1 => 1,
-                2 => -1,
-                _ => throw new ArgumentOutOfRangeException()
-            };
-        }
 
         /// <summary>
         /// 点击新增底图图层按钮
@@ -121,9 +103,7 @@ namespace MapBoard.UI.Dialog
         /// <param name="args"></param>
         private void AddButton_Click(SplitButton sender, SplitButtonClickEventArgs args)
         {
-            BaseLayerInfo layerInfo = new BaseLayerInfo(BaseLayerType.WebTiledLayer, "");
-            baseLayers.BaseLayers.Add(layerInfo);
-            SelectAndScroll(layerInfo);
+            AddAndSelect(new BaseLayerInfo(BaseLayerType.WebTiledLayer, ""));
         }
 
         /// <summary>
@@ -151,8 +131,7 @@ namespace MapBoard.UI.Dialog
                     ".tpk" => new BaseLayerInfo(BaseLayerType.TpkLayer, path),
                     _ => new BaseLayerInfo(BaseLayerType.RasterLayer, path),
                 };
-                baseLayers.BaseLayers.Add(layerInfo);
-                SelectAndScroll(layerInfo);
+                AddAndSelect(layerInfo);
             }
         }
 
@@ -167,8 +146,7 @@ namespace MapBoard.UI.Dialog
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
                 BaseLayerInfo layerInfo = new BaseLayerInfo(BaseLayerType.WmsLayer, $"{dialog.ViewModel.Url}|{dialog.ViewModel.WmsLayerName}");
-                baseLayers.BaseLayers.Add(layerInfo);
-                SelectAndScroll(layerInfo);
+                AddAndSelect(layerInfo);
             }
         }
 
@@ -183,8 +161,7 @@ namespace MapBoard.UI.Dialog
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
                 BaseLayerInfo layerInfo = new BaseLayerInfo(BaseLayerType.WmtsLayer, $"{dialog.ViewModel.Url}|{dialog.ViewModel.WmsLayerName}");
-                baseLayers.BaseLayers.Add(layerInfo);
-                SelectAndScroll(layerInfo);
+                AddAndSelect(layerInfo);
             }
         }
 
@@ -193,9 +170,9 @@ namespace MapBoard.UI.Dialog
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
-        private void ApiRestartButton_Click(object sender, RoutedEventArgs e)
+        private async void ApiRestartButton_Click(object sender, RoutedEventArgs e)
         {
-            RestartMainWindow();
+            await RestartAsync();
         }
 
         /// <summary>
@@ -205,8 +182,12 @@ namespace MapBoard.UI.Dialog
         /// <param name="e"></param>
         private async void BackupButton_Click(object sender, RoutedEventArgs e)
         {
-            canClose = false;
-            (sender as Button).IsEnabled = false;
+            if (sender is not Button button)
+            {
+                return;
+            }
+            button.IsEnabled = false;
+            ViewModel.BeginBackup();
             try
             {
                 await Package.BackupAsync(Layers, Config.Instance.MaxBackupCount);
@@ -214,15 +195,15 @@ namespace MapBoard.UI.Dialog
             catch (Exception ex)
             {
                 App.Log.Error("备份失败", ex);
-                CommonDialog.ShowErrorDialogAsync(ex, "备份失败");
+                await CommonDialog.ShowErrorDialogAsync(ex, "备份失败");
             }
-            this.Notify(nameof(CurrentBackupCount));
-
-            (sender as Button).IsEnabled = true;
-            canClose = true;
+            finally
+            {
+                ViewModel.RefreshBackupCount();
+                button.IsEnabled = true;
+                ViewModel.EndBackup();
+            }
         }
-
-
 
         /// <summary>
         /// 单击删除底图缓存按钮
@@ -231,21 +212,7 @@ namespace MapBoard.UI.Dialog
         /// <param name="e"></param>
         private async void DeleteAllBasemapCachesButton_Click(object sender, RoutedEventArgs e)
         {
-            try
-            {
-                (sender as Button).IsEnabled = false;
-                await TileCacheDbContext.ClearCacheAsync();
-                await CommonDialog.ShowOkDialogAsync("清除缓存", "已清除缓存");
-            }
-            catch (Exception ex)
-            {
-                await CommonDialog.ShowErrorDialogAsync(ex, "清除缓存失败");
-                App.Log.Error("清除缓存", ex);
-            }
-            finally
-            {
-                (sender as Button).IsEnabled = true;
-            }
+            await ViewModel.ClearCachesAsync();
         }
 
         /// <summary>
@@ -255,13 +222,7 @@ namespace MapBoard.UI.Dialog
         /// <param name="e"></param>
         private void DeleteButton_Click(object sender, RoutedEventArgs e)
         {
-            if (baseLayers.SelectedItem != null)
-            {
-                foreach (var layer in baseLayers.SelectedItems.Cast<BaseLayerInfo>().ToList())
-                {
-                    baseLayers.BaseLayers.Remove(layer);
-                }
-            }
+            ViewModel.RemoveSelectedBaseLayers();
         }
 
         /// <summary>
@@ -271,12 +232,10 @@ namespace MapBoard.UI.Dialog
         /// <param name="e"></param>
         private void DialogWindowBase_Closing(object sender, CancelEventArgs e)
         {
-            if (!canClose)
+            if (!ViewModel.OnWindowClosing())
             {
                 e.Cancel = true;
-                return;
             }
-            Config.Instance.Save();
         }
 
         /// <summary>
@@ -293,50 +252,7 @@ namespace MapBoard.UI.Dialog
             string path = dialog.GetPath(this);
             if (path != null)
             {
-                Config.Save(path);
-            }
-        }
-
-        /// <summary>
-        /// 点击关联格式选择框
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        /// <exception cref="InvalidEnumArgumentException"></exception>
-        private void FileAssociateCheckBox_Click(object sender, RoutedEventArgs e)
-        {
-            var isChecked = (sender as CheckBox).IsChecked == true;
-            if (isChecked)
-            {
-                switch ((sender as CheckBox).Tag as string)
-                {
-                    case "mbmpkg":
-                        FileFormatAssociationUtility.SetAssociation("mbmpkg", MbmpkgID, "地图画板地图包", Path.Combine(FzLib.Application.ApplicationInfo.ProgramDirectoryPath, "res", "icon.ico"));
-                        break;
-
-                    case "gpx":
-                        FileFormatAssociationUtility.SetAssociation("gpx", gpxID, "GPS轨迹文件", Path.Combine(FzLib.Application.ApplicationInfo.ProgramDirectoryPath, "res", "icon.ico"));
-                        break;
-
-                    default:
-                        throw new InvalidEnumArgumentException();
-                }
-            }
-            else
-            {
-                switch ((sender as CheckBox).Tag as string)
-                {
-                    case "mbmpkg":
-                        FileFormatAssociationUtility.DeleteAssociation("mbmpkg", MbmpkgID);
-                        break;
-
-                    case "gpx":
-                        FileFormatAssociationUtility.DeleteAssociation("gpx", gpxID);
-                        break;
-
-                    default:
-                        throw new InvalidEnumArgumentException();
-                }
+                Config.Instance.Save(path);
             }
         }
 
@@ -356,7 +272,7 @@ namespace MapBoard.UI.Dialog
                 try
                 {
                     JsonConvert.PopulateObject(File.ReadAllText(path), Config.Instance);
-                    await CommonDialog.ShowOkDialogAsync("导入成功","导入成功，部分配置重启应用后应用");
+                    await CommonDialog.ShowOkDialogAsync("导入成功", "导入成功，部分配置重启应用后应用");
                 }
                 catch (Exception ex)
                 {
@@ -371,11 +287,10 @@ namespace MapBoard.UI.Dialog
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
-        private void OkButton_Click(object sender, RoutedEventArgs e)
+        private async void OkButton_Click(object sender, RoutedEventArgs e)
         {
-            Config.Instance.BaseLayers = baseLayers.BaseLayers.ToList();
-
-            RestartMainWindow();
+            ViewModel.ApplyBaseLayers();
+            await RestartAsync();
         }
 
         /// <summary>
@@ -424,53 +339,13 @@ namespace MapBoard.UI.Dialog
         }
 
         /// <summary>
-        /// 重启主窗口
-        /// </summary>
-        private void RestartMainWindow()
-        {
-            Config.Instance.Save();
-            App.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            (Owner as MainWindow).Close(true);
-            foreach (Window window in App.Current.Windows.Cast<Window>().ToList())
-            {
-                window.Close();
-            }
-            App.Current.MainWindow = new MainWindow();
-            App.Current.MainWindow.Show();
-            App.Current.ShutdownMode = ShutdownMode.OnLastWindowClose;
-            Close();
-        }
-
-        /// <summary>
-        /// 选择并定位
-        /// </summary>
-        /// <param name="item"></param>
-        private void SelectAndScroll(BaseLayerInfo item)
-        {
-            baseLayers.SelectedItem = item;
-            baseLayers.ScrollIntoView(item);
-        }
-
-        /// <summary>
         /// 点击水印选择框按钮
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
         private void WatermarkCheckBox_Click(object sender, RoutedEventArgs e)
         {
-            // B7：改用可注入的注册表（原来遍历两个只增不减的 static 实例列表）
-            var registry = MapBoard.UI.Services.AppServices.GetService<MapBoard.Mapping.IMapViewRegistry>();
-            if (registry == null)
-            {
-                return;
-            }
-            foreach (var map in registry.Views)
-            {
-                if (map is MapView m)
-                {
-                    m.SetHideWatermark();
-                }
-            }
+            ViewModel.RefreshWatermark();
         }
 
         /// <summary>
@@ -508,7 +383,7 @@ namespace MapBoard.UI.Dialog
                         };
                         menuItem.Click += (s, e) =>
                         {
-                            baseLayers.BaseLayers.Add(layer);
+                            ViewModel.AddBaseLayer(layer);
                         };
                         menu.Items.Add(menuItem);
                     }
@@ -530,48 +405,47 @@ namespace MapBoard.UI.Dialog
             {
                 return;
             }
-            canClose = false;
-            IsEnabled = false;
+            // 先把窗口带回前台再导入：出错时的 ContentDialog 以本窗口为宿主，窗口不在前台就看不见（B9 复核）
+            Activate();
+            await ViewModel.ImportCachesAsync(path);
+        }
 
-            try
+        /// <summary>
+        /// 添加底图并选中、滚动到它。选中由 ViewModel 负责，滚动只能由控件完成。
+        /// </summary>
+        private void AddAndSelect(BaseLayerInfo layerInfo)
+        {
+            ViewModel.AddBaseLayer(layerInfo);
+            ViewModel.BaseLayers.SelectedItem = layerInfo;
+            baseLayers.ScrollIntoView(layerInfo);
+        }
+
+        /// <summary>
+        /// 「应用并重启」：设置已由 ViewModel 落盘，这里只负责把窗口交给导航器，
+        /// 并在（导航器关掉所有窗口之后）确保本对话框已关闭。
+        /// </summary>
+        private async Task RestartAsync()
+        {
+            await ViewModel.RestartAsync();
+            if (!IsClosed)
             {
-                using var db1 = new TileCacheDbContext();
-                using var db2 = new TileCacheDbContext(path);
-                await Task.Run(() =>
-                {
-                    var db1Tiles = db1.Tiles.Select(p => p.TileUrl).ToHashSet();
-                    int count = db2.Tiles.Count();
-                    int index = 0;
-                    foreach (var tile in db2.Tiles)
-                    {
-                        index++;
-                        CacheImportProgress = 1.0 * index / count;
-                        if (!db1Tiles.Contains(tile.TileUrl))
-                        {
-                            tile.Id = 0;
-                            db1.Tiles.Add(tile);
-                        }
-                        if (index % 100 == 0)
-                        {
-                            db1.SaveChanges();
-                        }
-                    }
-                    db1.SaveChanges();
-                });
-            }
-            catch (Exception ex)
-            {
-                IsEnabled = true;
-                Activate();
-                await CommonDialog.ShowErrorDialogAsync(ex, "合并失败");
-            }
-            finally
-            {
-                canClose = true;
-                IsEnabled = true;
+                Close();
             }
         }
 
-        public double CacheImportProgress { get; set; } = 0;
+        /// <summary>
+        /// 写/删文件关联。注册表操作属于平台侧，留在视图。
+        /// </summary>
+        private static void SetFileAssociation(string extension, string id, string description, bool associated)
+        {
+            if (associated)
+            {
+                FileFormatAssociationUtility.SetAssociation(extension, id, description, Path.Combine(FzLib.Application.ApplicationInfo.ProgramDirectoryPath, "res", "icon.ico"));
+            }
+            else
+            {
+                FileFormatAssociationUtility.DeleteAssociation(extension, id);
+            }
+        }
     }
 }

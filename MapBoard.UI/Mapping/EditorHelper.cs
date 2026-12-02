@@ -1,4 +1,4 @@
-using Esri.ArcGISRuntime.Data;
+﻿using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI;
 using System;
@@ -24,7 +24,7 @@ namespace MapBoard.Mapping
     /// <summary>
     /// 图形编辑器帮助类
     /// </summary>
-    public class EditorHelper : INotifyPropertyChanged, IDisposable
+    public class EditorHelper : IDisposable
     {
         /// <summary>
         /// 正在编辑的要素
@@ -55,7 +55,6 @@ namespace MapBoard.Mapping
         /// </summary>
         public event EventHandler<GeometryUpdatedEventArgs> GeometryChanged;
 
-        public event PropertyChangedEventHandler PropertyChanged;
 
         /// <summary>
         /// 选择的结点发生改变

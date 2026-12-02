@@ -5,7 +5,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
     xmlns:local="clr-namespace:MapBoard.UI.Extension"
-    xmlns:m="clr-namespace:MapBoard"
+    xmlns:m="clr-namespace:MapBoard;assembly=MapBoard.Presentation"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:sys="clr-namespace:System;assembly=System.Runtime"
     xmlns:u="clr-namespace:MapBoard.UI"
@@ -153,7 +153,7 @@
         <ListView
             Grid.Row="4"
             Grid.ColumnSpan="99"
-            fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Source={x:Static m:Config.Instance}, Path=SmoothScroll}"
+            fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Settings.SmoothScroll}"
             ItemsSource="{Binding SearchResult}"
             ScrollViewer.CanContentScroll="False"
             SelectedItem="{Binding SelectedRoute}">

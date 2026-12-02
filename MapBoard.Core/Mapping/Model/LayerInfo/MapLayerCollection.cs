@@ -37,14 +37,15 @@ namespace MapBoard.Mapping.Model
 
         public MapLayerCollection()
         {
+            // 只包装一次：如果每次访问都新建包装，绑定方拿到的就不是同一个集合对象，订阅会全部落空（D63）
+            unloadedLayersView = new ReadOnlyObservableCollection<UnloadedLayerEntry>(unloadedLayers);
             // 空集合也要有底层列表：否则 OfType/foreach 会在 null 上迭代（空工程启动与单测都会踩到）
             SetLayers(new ObservableCollection<ILayerInfo>());
         }
 
-        private MapLayerCollection(ELayerCollection esriLayers)
+        private MapLayerCollection(ELayerCollection esriLayers) : this()
         {
             EsriLayers = esriLayers;
-            SetLayers(new ObservableCollection<ILayerInfo>());
         }
 
         /// <summary>
@@ -164,6 +165,8 @@ namespace MapBoard.Mapping.Model
             // 导入地图包时会把上一个工程的失败图层写进新工程的 layers.json——那条图层在新库里根本不存在，
             // 于是每次启动都失败一次，而且在界面上还删不掉（复核第 1 轮发现）
             unloadedLayers.Clear();
+            // 加载错误和失败图层是同一批结果，清空后不能留给下一个工程（否则旧工程的报错会一直挂着）
+            LoadErrors.Clear();
         }
 
         /// <summary>
@@ -197,12 +200,54 @@ namespace MapBoard.Mapping.Model
         /// <summary>
         /// 本次加载失败、但配置必须继续保留的图层（D17），连同它在原配置里的位置。
         /// </summary>
-        private readonly List<(int Index, ILayerInfo Layer)> unloadedLayers = new List<(int, ILayerInfo)>();
+        /// <remarks>
+        /// 用可观察集合而不是普通 List：图层列表要按它显示灰显占位，
+        /// 用户在界面上删掉一条时必须立刻收到变更通知（D63）。
+        /// </remarks>
+        private readonly ObservableCollection<UnloadedLayerEntry> unloadedLayers = new ObservableCollection<UnloadedLayerEntry>();
+
+        /// <summary>
+        /// <see cref="unloadedLayers"/> 的只读视图，只在构造时包装一次，保证对外始终是同一个集合对象。
+        /// </summary>
+        private readonly ReadOnlyObservableCollection<UnloadedLayerEntry> unloadedLayersView;
 
         /// <summary>
         /// 本次启动加载失败的图层配置。它们不在图层列表里，但会随保存写回 layers.json。
         /// </summary>
-        public IReadOnlyList<ILayerInfo> UnloadedLayers => unloadedLayers.Select(p => p.Layer).ToList();
+        /// <remarks>
+        /// 这是一个“活”集合：出现新的失败图层、或调用 <see cref="RemoveUnloaded"/> 时都会发出变更通知，
+        /// 界面可以直接绑定它显示灰显占位（D63）。只读是为了不让外部绕过保存与清理逻辑往里面塞东西。
+        /// </remarks>
+        public ReadOnlyObservableCollection<UnloadedLayerEntry> UnloadedLayers => unloadedLayersView;
+
+        /// <summary>
+        /// 从“加载失败但保留配置”的集合中移除一条（界面里删掉灰显占位时调用）。
+        /// </summary>
+        /// <remarks>
+        /// 只删配置，不删数据库表：失败图层的表可能根本不存在，也可能已经损坏，
+        /// 对它执行删表只会再抛一次异常；配置删掉之后，下次保存就不会再写回这条图层。
+        /// </remarks>
+        public void RemoveUnloaded(UnloadedLayerEntry entry)
+        {
+            unloadedLayers.Remove(entry);
+        }
+
+        /// <summary>
+        /// 把一条“加载失败但保留了配置”的记录放回去。
+        /// </summary>
+        /// <remarks>
+        /// 只给“删除落盘失败”的回滚用：界面先调 <see cref="RemoveUnloaded"/> 再 <see cref="LayerCollection.Save"/>，
+        /// 保存抛异常时占位已经从内存里没了，弹框却说“未做任何更改”——把这条放回去，
+        /// 内存与磁盘才重新一致，下次启动也不会因为磁盘里还有而让用户以为删过又冒出来（D63）。
+        /// </remarks>
+        public void RestoreUnloaded(UnloadedLayerEntry entry)
+        {
+            if (entry == null || unloadedLayers.Contains(entry))
+            {
+                return;
+            }
+            unloadedLayers.Add(entry);
+        }
 
         /// <summary>
         /// 写盘时把加载失败的图层配置一并写回，避免“打开一次就永久丢配置”（D17）。
@@ -218,9 +263,9 @@ namespace MapBoard.Mapping.Model
             {
                 return layers;
             }
-            foreach (var (index, layer) in unloadedLayers.OrderBy(p => p.Index))
+            foreach (UnloadedLayerEntry entry in unloadedLayers.OrderBy(p => p.Index))
             {
-                layers.Insert(System.Math.Clamp(index, 0, layers.Count), layer);
+                layers.Insert(System.Math.Clamp(entry.Index, 0, layers.Count), entry.Layer);
             }
             return layers;
         }
@@ -287,8 +332,9 @@ namespace MapBoard.Mapping.Model
         /// <returns></returns>
         public async Task LoadAsync(ELayerCollection esriLayers)
         {
-            // 同一个实例若被再次加载（例如将来支持"重新加载工程"），上一轮的失败图层不能带进新结果
+            // 同一个实例若被再次加载（例如将来支持“重新加载工程”），上一轮的失败图层和加载错误不能带进新结果
             unloadedLayers.Clear();
+            LoadErrors.Clear();
             IsBatchLoading = true;
 
             try
@@ -341,8 +387,8 @@ namespace MapBoard.Mapping.Model
                         // D17：图层加载失败时它不会进 LayerList，若保存时也不写回配置，
                         // 下一次关闭程序就把这条图层配置从 layers.json 里永久抹掉了（数据还在库里，配置没了）。
                         // 记下原索引，保存时原位插回，避免改变压盖顺序。
-                        // 本批只做到“不丢配置”，可见的占位与灰显登记为 D63（B9）。
-                        unloadedLayers.Add((i, layer));
+                        // 同时留一条可展示的记录：图层列表按它显示灰显占位，用户能看见也能删掉（D63）。
+                        unloadedLayers.Add(new UnloadedLayerEntry(i, layer, ex.Message));
                         LoadErrors.Add(new ItemsOperationError(layer.Name, ex));
                     }
                 }

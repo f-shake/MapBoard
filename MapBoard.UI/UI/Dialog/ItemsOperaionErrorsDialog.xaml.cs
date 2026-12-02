@@ -1,5 +1,7 @@
 using MapBoard.Model;
+using MapBoard.Presentation.Services;
 using MapBoard.Presentation.ViewModels;
+using MapBoard.UI.Services;
 using MapBoard.Wpf.CommonDialog;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -13,7 +15,10 @@ namespace MapBoard.UI.Dialog
     {
         public ItemsOperaionErrorsDialog(string title, ICollection<ItemsOperationError> errors)
         {
-            ViewModel = new ItemsOperationErrorsViewModel(title, errors);
+            ViewModel = new ItemsOperationErrorsViewModel(title, errors)
+            {
+                Settings = AppServices.GetRequiredService<ISettingsService>(),
+            };
             InitializeComponent();
             DataContext = ViewModel;
         }

@@ -1,8 +1,8 @@
-﻿<ResourceDictionary
+<ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
-    xmlns:m="clr-namespace:MapBoard"
+    xmlns:m="clr-namespace:MapBoard;assembly=MapBoard.Presentation"
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern">
     <Style
         BasedOn="{StaticResource DefaultTextBoxStyle}"
@@ -108,7 +108,7 @@
                                 IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
                                 Style="{StaticResource ExpanderDownHeaderStyle}" />
                             <ScrollViewer
-                                fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Source={x:Static m:Config.Instance}, Path=SmoothScroll}"
+                                fzc:SmoothScrollViewerHelper.SmoothScroll="{Binding Settings.SmoothScroll}"
                                 HorizontalScrollBarVisibility="Disabled"
                                 VerticalScrollBarVisibility="Auto">
                                 <ContentPresenter
