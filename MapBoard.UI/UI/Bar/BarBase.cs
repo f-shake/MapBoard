@@ -1,22 +1,23 @@
-﻿using MapBoard.Mapping;
+using MapBoard.Mapping;
 using System;
 using System.ComponentModel;
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using MapBoard.Mapping.Model;
 using MapBoard.Wpf;
 
 namespace MapBoard.UI.Bar
 {
     /// <summary>
-    /// 位于地图上方或右侧的条状操作面板
+    /// 位于地图上方或右侧的条状操作面板。
     /// </summary>
-    public abstract class BarBase : Grid, INotifyPropertyChanged
+    /// <remarks>
+    /// B8 把状态迁进各自 ViewModel 后，这个基类只负责展开/收拢动画与地图引用；
+    /// 不再实现 <c>INotifyPropertyChanged</c>，也不再暴露 <c>Attributes</c>/<c>Layers</c>
+    /// （XAML 现在绑的是 ViewModel）。
+    /// </remarks>
+    public abstract class BarBase : Grid
     {
         /// <summary>
         /// 展开动画
@@ -30,7 +31,12 @@ namespace MapBoard.UI.Bar
 
         public BarBase() : base()
         {
-            DataContext = this;
+            // 不把 DataContext 设成自己：各 Bar 的 ViewModel 要等 MainWindow 在 LoadAsync 之后
+            // 调用 Initialize() 才能建。这期间如果绑到 Bar 实例上，XAML 会为每个已迁走的属性
+            // 记一条“找不到属性”的绑定错误（BindingDiagnostics 会把它算进启动基线）。
+            // 设 null 阻断继承，等 Initialize() 里再设成 ViewModel。
+            DataContext = null;
+
             switch (ExpandDirection)
             {
                 case ExpandDirection.Down:
@@ -63,17 +69,10 @@ namespace MapBoard.UI.Bar
                 .AddTo(storyboard);
         }
 
-        public event PropertyChangedEventHandler PropertyChanged;
-
         /// <summary>
         /// 默认的伸出距离
         /// </summary>
         public static double DefaultBarDistance { get; } = 56;
-
-        /// <summary>
-        /// 要素属性
-        /// </summary>
-        public abstract FeatureAttributeCollection Attributes { get; }
 
         /// <summary>
         /// 展开距离
@@ -84,11 +83,6 @@ namespace MapBoard.UI.Bar
         /// 是否已经被展开
         /// </summary>
         public bool IsOpen { get; private set; }
-
-        /// <summary>
-        /// 图层
-        /// </summary>
-        public MapLayerCollection Layers => MapView?.Layers;
 
         /// <summary>
         /// 地图

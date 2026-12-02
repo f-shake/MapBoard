@@ -1,17 +1,16 @@
-﻿using Esri.ArcGISRuntime.Geometry;
-using Esri.ArcGISRuntime.UI.Editing;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
-using MapBoard.Util;
+using MapBoard.Presentation.Models;
+using MapBoard.Presentation.ViewModels.Bars;
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using static MapBoard.Mapping.EditorHelper;
+using PresentationGeometryUpdatedEventArgs = MapBoard.Presentation.Models.GeometryUpdatedEventArgs;
 
 namespace MapBoard.UI.Bar
 {
     /// <summary>
-    /// 测量条
+    /// 测量条。数值与模式判断在 <see cref="MeasureBarViewModel"/>；展开动画仍由 <see cref="BarBase"/> 播放。
     /// </summary>
     public partial class MeasureBar : BarBase
     {
@@ -21,65 +20,27 @@ namespace MapBoard.UI.Bar
         }
 
         /// <summary>
-        /// 面积值
+        /// 条的状态。
         /// </summary>
-        public string Area { get; set; }
-
-        /// <summary>
-        /// 面积标题
-        /// </summary>
-        public string AreaTitle { get; set; }
-
-        public override FeatureAttributeCollection Attributes => throw new System.NotImplementedException();
+        public MeasureBarViewModel ViewModel { get; private set; }
 
         public override double ExpandDistance => 28;
-
-        /// <summary>
-        /// 长度值
-        /// </summary>
-        public string Length { get; set; }
-
-        /// <summary>
-        /// 长度标题
-        /// </summary>
-        public string LengthTitle { get; set; }
 
         protected override ExpandDirection ExpandDirection => ExpandDirection.Down;
 
         public override void Initialize()
         {
-            MapView.BoardTaskChanged += BoardTaskChanged;
-            MapView.Editor.GeometryChanged += Editor_GeometryChanged;
+            ViewModel = new MeasureBarViewModel(MapView.Interaction);
+            DataContext = ViewModel;
+            ViewModel.OpenStateChanged += ViewModel_OpenStateChanged;
+            MapView.Interaction.StateChanged += Interaction_StateChanged;
+            MapView.Interaction.GeometryChanged += Interaction_GeometryChanged;
         }
 
-        /// <summary>
-        /// 如果在绘制并且模式为<see cref="EditMode.MeasureArea"/>或<see cref="EditMode.MeasureLength"/>，则展开
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void BoardTaskChanged(object sender, BoardTaskChangedEventArgs e)
+        private void ViewModel_OpenStateChanged(object sender, EventArgs e)
         {
-            if (e.NewTask == BoardTask.Draw)
+            if (ViewModel.ShouldBeOpen)
             {
-                switch (MapView.Editor.Mode)
-                {
-                    case EditMode.MeasureLength:
-                        LengthTitle = "长度：";
-                        AreaTitle = "";
-                        Length = "0米";
-                        Area = "";
-                        break;
-
-                    case EditMode.MeasureArea:
-                        LengthTitle = "周长：";
-                        AreaTitle = "面积：";
-                        Length = "0米";
-                        Area = "0平方米";
-                        break;
-
-                    default:
-                        return;
-                }
                 Expand();
             }
             else
@@ -88,44 +49,22 @@ namespace MapBoard.UI.Bar
             }
         }
 
-        /// <summary>
-        /// 单击取消按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void CancelButton_Click(object sender, RoutedEventArgs e)
+        private void Interaction_StateChanged(object sender, InteractionStateChangedEventArgs e)
         {
-            MapView.Editor.Cancel();
+            ViewModel.Refresh(e);
+        }
+
+        private void Interaction_GeometryChanged(object sender, PresentationGeometryUpdatedEventArgs e)
+        {
+            ViewModel.UpdateGeometry(e.Geometry);
         }
 
         /// <summary>
-        /// 图形改变，更新长度和面积
+        /// 单击取消按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void Editor_GeometryChanged(object sender, GeometryUpdatedEventArgs e)
+        private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
-            if (IsOpen)
-            {
-                if (e.Geometry is Polyline line)
-                {
-                    var length = line.GetLength();
-                    Length = length < 10000 ? $"{length:0.000}米" : $"{length / 1000:0.000}千米";
-                }
-                else if (e.Geometry is Polygon polygon)
-                {
-                    var length = polygon.GetLength();
-                    var area = polygon.GetArea();
-
-                    Length = length < 10000 ? $"{length:0.000}米" : $"{length / 1000:0.000}千米";
-                    Area = area < 1_000_000 ? $"{area:0.000}平方米" : $"{area / 1_000_000:0.000}平方千米";
-                }
-                else
-                {
-                    Length = "";
-                    Area = "";
-                }
-            }
+            ViewModel.Cancel();
         }
     }
 }

@@ -2,9 +2,6 @@ using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Controls;
 using MapBoard.Mapping;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 
 namespace MapBoard.UI.Extension
@@ -14,6 +11,14 @@ namespace MapBoard.UI.Extension
     /// </summary>
     public abstract class ExtensionPanelBase : UserControlBase
     {
+        protected ExtensionPanelBase()
+        {
+            // UserControlBase 会把 DataContext 设成控件自身；面板的 ViewModel 要等 Initialize()
+            // 才建，这期间绑到面板上会为每个已迁走的属性记一条“找不到路径”的绑定错误。
+            // 设 null 阻断继承，等 OnViewInitialized() 里再设成 ViewModel。
+            DataContext = null;
+        }
+
         /// <summary>
         /// 请求用户在地图上点击一个点
         /// </summary>
@@ -43,6 +48,14 @@ namespace MapBoard.UI.Extension
                 throw new NotSupportedException("应实现IMapBoardGeoView接口");
             }
             MapView = mapView;
+            OnViewInitialized();
+        }
+
+        /// <summary>
+        /// 地图注入完成后调用。子类在这里构造自己的 ViewModel。
+        /// </summary>
+        protected virtual void OnViewInitialized()
+        {
         }
 
         /// <summary>
@@ -54,5 +67,11 @@ namespace MapBoard.UI.Extension
         /// 覆盖层
         /// </summary>
         public OverlayHelper Overlay => (MapView as IMapBoardGeoView).Overlay;
+
+        /// <summary>
+        /// 当前宿主是否支持在地图上选点。GPX 工具箱注入的是没有编辑器的 <see cref="GpxMapView"/>，
+        /// 面板据此隐藏选点与导入按钮，避免点下去抛 <see cref="NotSupportedException"/>（N1）。
+        /// </summary>
+        public bool SupportsMapPicking => MapView is MainMapView;
     }
 }

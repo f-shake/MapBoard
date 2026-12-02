@@ -1,19 +1,23 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Editing;
-using FzLib.Programming;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
+using MapBoard.Presentation.Models;
+using MapBoard.Presentation.ViewModels.Bars;
 using MapBoard.Util;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using EditMode = MapBoard.Presentation.Models.EditMode;
+using MappingGeometryUpdatedEventArgs = MapBoard.Mapping.GeometryUpdatedEventArgs;
 
 namespace MapBoard.UI.Bar
 {
     /// <summary>
-    /// 编辑条
+    /// 编辑条。标题、提示与按钮可用性由这里算好写进 <see cref="EditionBarViewModel"/>；
+    /// 多部分几何的增删手术仍留在这里（D3 分层），命令走门面。
     /// </summary>
     public partial class EditionBar : BarBase
     {
@@ -24,151 +28,31 @@ namespace MapBoard.UI.Bar
             InitializeComponent();
         }
 
-        public override FeatureAttributeCollection Attributes => MapView.Editor.Attributes;
-
         /// <summary>
-        /// 是否能增加一部分
+        /// 条的状态。
         /// </summary>
-        public bool CanAddPart => IsOpen
-            && MapView.GeometryEditor.IsStarted
-            && MapView.GeometryEditor.Geometry is Multipart;
-
-        /// <summary>
-        /// 能否删除选中的结点
-        /// </summary>
-        public bool CanDeleteSelectedVertex => MapView != null
-            && MapView.GeometryEditor.IsStarted
-            && MapView.GeometryEditor.SelectedElement is GeometryEditorVertex;
-
-        /// <summary>
-        /// 能否移除一部分
-        /// </summary>
-        public bool CanRemovePart => IsOpen
-            && MapView.GeometryEditor.IsStarted
-            && MapView.GeometryEditor.Geometry is Multipart m
-            && MapView.GeometryEditor.SelectedElement is GeometryEditorPart or GeometryEditorMidVertex or GeometryEditorVertex
-            && m.Parts.Count > 1;
+        public EditionBarViewModel ViewModel { get; private set; }
 
         public override double ExpandDistance => 28;
 
-        /// <summary>
-        /// 提示信息
-        /// </summary>
-        public string Message { get; set; }
-
-        /// <summary>
-        /// 标题
-        /// </summary>
-        public string Title { get; set; }
         protected override ExpandDirection ExpandDirection => ExpandDirection.Down;
 
         public override void Initialize()
         {
-            MapView.BoardTaskChanged += BoardTask_Changed;
-            MapView.Editor.GeometryChanged += (s, e) =>
-            {
-                UpdateButtonAndMessage();
-                if (requestNewPart
-                && e.Geometry is Multipart m
-                && m.Parts.Count > 0
-                && m.Parts[^1].PointCount > 1)
-                {
-                    requestNewPart = false;
+            ViewModel = new EditionBarViewModel(MapView.Interaction);
+            DataContext = ViewModel;
+            ViewModel.OpenStateChanged += ViewModel_OpenStateChanged;
+            MapView.Interaction.StateChanged += Interaction_StateChanged;
 
-                    var geometry = e.Geometry;
-                    if (geometry is Polyline line)
-                    {
-                        var builder = new PolylineBuilder(line);
-                        var lastPart = builder.Parts[^1];
-                        builder.Parts.Remove(lastPart);
-                        var oldPart = lastPart.Points.Take(lastPart.PointCount - 1);
-                        dynamic newPart = new[] { lastPart.Points[^1] };
-                        builder.Parts.Add(new Part(oldPart));
-                        builder.Parts.Add(new Part(newPart));
-                        MapView.GeometryEditor.ReplaceGeometry(builder.ToGeometry());
-                    }
-                    else if (geometry is Polygon polygon)
-                    {
-                        var builder = new PolygonBuilder(polygon);
-                        var lastPart = builder.Parts[^1];
-                        builder.Parts.Remove(lastPart);
-                        var oldPart = lastPart.Points.Take(lastPart.PointCount - 1);
-                        dynamic newPart = new[] { lastPart.Points[^1] };
-                        builder.Parts.Add(new Part(oldPart));
-                        builder.Parts.Add(new Part(newPart));
-                        MapView.GeometryEditor.ReplaceGeometry(builder.ToGeometry());
-                    }
-                }
-            };
-            MapView.Editor.SelectedElementChanged += (s, e) =>
-            {
-                //如果点击新增部分后又点了其他元素，那么认为需要取消新增部分操作
-                if (MapView.GeometryEditor.SelectedElement != null)
-                {
-                    requestNewPart = false;
-                }
-                UpdateButtonAndMessage();
-            };
+            // 多部分编辑要读 GeometryEditor 的几何与选中元素，门面没暴露，这部分仍留在 View
+            MapView.Editor.GeometryChanged += Editor_GeometryChanged;
+            MapView.Editor.SelectedElementChanged += Editor_SelectedElementChanged;
         }
 
-        /// <summary>
-        /// 单击增加部分按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        /// <exception cref="NotSupportedException"></exception>
-        private void AddPartButton_Click(object sender, RoutedEventArgs e)
+        private void ViewModel_OpenStateChanged(object sender, EventArgs e)
         {
-            requestNewPart = true;
-            MapView.GeometryEditor.ClearSelection();//清除选中的节点，才能开始下一个部分
-            //var geometry = MapView.GeometryEditor.Geometry;
-            //if (geometry is Multipart m)
-            //{
-            //    if (m.Parts[^1].PointCount == 0)
-            //    {
-            //        //如果最后一个部分已经建立但没有图形，那么就取消选中就可以了
-            //        MapView.GeometryEditor.ClearSelection();
-            //        return;
-            //    }
-            //    //新的GeometryEditor有点问题，新的Part不能是空的，否则就会报错ArcGISRuntimeException: Out of range: point index out of range.
-
-            //    if (geometry is Polyline line)
-            //    {
-            //        var builder =new PolylineBuilder(line);
-            //        builder.AddPart(new[] { new MapPoint(0,0)});
-            //        MapView.GeometryEditor.ReplaceGeometry(builder.ToGeometry());
-            //    }
-            //    else if(geometry is Polygon polygon)
-            //    { 
-            //        var builder = new PolygonBuilder(polygon);
-            //        builder.AddPart(new[] { new MapPoint(0, 0) });
-            //        MapView.GeometryEditor.ReplaceGeometry(builder.ToGeometry());
-            //    }
-            //    MapView.GeometryEditor.ClearSelection();//清除选中的节点，才能开始下一个部分
-            //}
-            //else
-            //{
-            //    throw new NotSupportedException("只支持对多部分图形增加部分");
-            //}
-        }
-
-        /// <summary>
-        /// 任务类型改变，更新标题和信息
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void BoardTask_Changed(object sender, BoardTaskChangedEventArgs e)
-        {
-            if (e.NewTask == BoardTask.Draw && MapView.Editor.Mode is EditMode.Create or EditMode.Edit)
+            if (ViewModel.ShouldBeOpen)
             {
-                Title = MapView.Editor.Mode switch
-                {
-                    EditMode.Create => "正在绘制",
-                    EditMode.Edit => "正在编辑",
-                    _ => ""
-                };
-                Message = "";
-                this.Notify(nameof(MapView));
                 Expand();
             }
             else
@@ -177,28 +61,92 @@ namespace MapBoard.UI.Bar
             }
         }
 
+        private void Interaction_StateChanged(object sender, InteractionStateChangedEventArgs e)
+        {
+            ViewModel.Refresh(e);
+            if (e.Task == BoardTask.Draw && e.Mode is EditMode.Create or EditMode.Edit)
+            {
+                ViewModel.Title = e.Mode == EditMode.Create ? "正在绘制" : "正在编辑";
+                ViewModel.Message = "";
+            }
+            UpdateButtonAndMessage();
+        }
+
+        private void Editor_GeometryChanged(object sender, MappingGeometryUpdatedEventArgs e)
+        {
+            UpdateButtonAndMessage();
+            if (requestNewPart
+                && e.Geometry is Multipart m
+                && m.Parts.Count > 0
+                && m.Parts[^1].PointCount > 1)
+            {
+                requestNewPart = false;
+
+                Geometry geometry = e.Geometry;
+                if (geometry is Polyline line)
+                {
+                    PolylineBuilder builder = new PolylineBuilder(line);
+                    Part lastPart = builder.Parts[^1];
+                    builder.Parts.Remove(lastPart);
+                    IEnumerable<MapPoint> oldPart = lastPart.Points.Take(lastPart.PointCount - 1);
+                    MapPoint[] newPart = new[] { lastPart.Points[^1] };
+                    builder.Parts.Add(new Part(oldPart));
+                    builder.Parts.Add(new Part(newPart));
+                    MapView.GeometryEditor.ReplaceGeometry(builder.ToGeometry());
+                }
+                else if (geometry is Polygon polygon)
+                {
+                    PolygonBuilder builder = new PolygonBuilder(polygon);
+                    Part lastPart = builder.Parts[^1];
+                    builder.Parts.Remove(lastPart);
+                    IEnumerable<MapPoint> oldPart = lastPart.Points.Take(lastPart.PointCount - 1);
+                    MapPoint[] newPart = new[] { lastPart.Points[^1] };
+                    builder.Parts.Add(new Part(oldPart));
+                    builder.Parts.Add(new Part(newPart));
+                    MapView.GeometryEditor.ReplaceGeometry(builder.ToGeometry());
+                }
+            }
+        }
+
+        private void Editor_SelectedElementChanged(object sender, EventArgs e)
+        {
+            // 如果点击新增部分后又点了其他元素，那么认为需要取消新增部分操作
+            if (MapView.GeometryEditor.SelectedElement != null)
+            {
+                requestNewPart = false;
+            }
+            UpdateButtonAndMessage();
+        }
+
+        /// <summary>
+        /// 单击增加部分按钮
+        /// </summary>
+        private void AddPartButton_Click(object sender, RoutedEventArgs e)
+        {
+            requestNewPart = true;
+            // 清除选中的节点，才能开始下一个部分
+            MapView.GeometryEditor.ClearSelection();
+        }
+
         /// <summary>
         /// 单击取消按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
-            MapView.Editor.Cancel();
+            ViewModel.Cancel();
         }
 
         /// <summary>
         /// 获取信息字符串
         /// </summary>
-        /// <returns></returns>
         private string GetMessage()
         {
-            var geometry = MapView.GeometryEditor.Geometry;
+            Geometry geometry = MapView.GeometryEditor.Geometry;
             if (geometry is MapPoint pp)
             {
                 geometry = GeometryEngine.Project(pp, SpatialReferences.Wgs84);
             }
-            double la = 0; //Length or Area
+            double la = 0; // Length or Area
             if (geometry is Polyline line)
             {
                 la = GeometryUtility.GetLength(line);
@@ -233,32 +181,23 @@ namespace MapBoard.UI.Bar
         /// <summary>
         /// 单击完成按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void OkButton_Click(object sender, RoutedEventArgs e)
         {
-            MapView.Editor.StopAndSave();
+            ViewModel.Ok();
         }
 
         private void RedoButton_Click(object sender, RoutedEventArgs e)
         {
-            if (MapView.GeometryEditor.CanRedo)
-            {
-                MapView.GeometryEditor.Redo();
-            }
+            ViewModel.Redo();
         }
 
         /// <summary>
         /// 单击移除部分按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        /// <exception cref="Exception"></exception>
-        /// <exception cref="NotSupportedException"></exception>
         private void RemovePartButton_Click(object sender, RoutedEventArgs e)
         {
-            var geometry = MapView.GeometryEditor.Geometry;
-            var selectedElement = MapView.GeometryEditor.SelectedElement;
+            Geometry geometry = MapView.GeometryEditor.Geometry;
+            GeometryEditorElement selectedElement = MapView.GeometryEditor.SelectedElement;
             if (geometry is not Multipart m)
             {
                 throw new NotSupportedException("只支持对多部分图形增加部分");
@@ -284,23 +223,20 @@ namespace MapBoard.UI.Bar
             {
                 throw new NotSupportedException("未知的选中PartIndex");
             }
-            var parts = new List<IEnumerable<Segment>>(m.Parts);
+            List<IEnumerable<Segment>> parts = new List<IEnumerable<Segment>>(m.Parts);
             parts.RemoveAt((int)partIndex);
             MapView.GeometryEditor.ReplaceGeometry(m is Polyline ? new Polyline(parts) : new Polygon(parts));
-
         }
 
         /// <summary>
         /// 单击移除选中的结点按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void RemoveSelectedVertexButton_Click(object sender, RoutedEventArgs e)
         {
-            var selectedElement = MapView.GeometryEditor.SelectedElement;
+            GeometryEditorElement selectedElement = MapView.GeometryEditor.SelectedElement;
             if (selectedElement is GeometryEditorVertex)
             {
-                MapView.GeometryEditor.DeleteSelectedElement();
+                ViewModel.DeleteSelectedVertex();
             }
             else
             {
@@ -310,17 +246,25 @@ namespace MapBoard.UI.Bar
 
         private void UndoButton_Click(object sender, RoutedEventArgs e)
         {
-            if (MapView.GeometryEditor.CanUndo)
-            {
-                MapView.GeometryEditor.Undo();
-            }
+            ViewModel.Undo();
         }
 
         private void UpdateButtonAndMessage()
         {
-            this.Notify(nameof(CanDeleteSelectedVertex), nameof(CanAddPart), nameof(CanAddPart), nameof(CanRemovePart));
-
-            Message = (!IsOpen || MapView.GeometryEditor.Geometry == null) ? "" : GetMessage();
+            ViewModel.CanUndo = MapView.GeometryEditor.CanUndo;
+            ViewModel.CanRedo = MapView.GeometryEditor.CanRedo;
+            ViewModel.CanDeleteSelectedVertex = IsOpen
+                && MapView.GeometryEditor.IsStarted
+                && MapView.GeometryEditor.SelectedElement is GeometryEditorVertex;
+            ViewModel.CanAddPart = IsOpen
+                && MapView.GeometryEditor.IsStarted
+                && MapView.GeometryEditor.Geometry is Multipart;
+            ViewModel.CanRemovePart = IsOpen
+                && MapView.GeometryEditor.IsStarted
+                && MapView.GeometryEditor.Geometry is Multipart m
+                && MapView.GeometryEditor.SelectedElement is GeometryEditorPart or GeometryEditorMidVertex or GeometryEditorVertex
+                && m.Parts.Count > 1;
+            ViewModel.Message = (!IsOpen || MapView.GeometryEditor.Geometry == null) ? "" : GetMessage();
         }
     }
 }

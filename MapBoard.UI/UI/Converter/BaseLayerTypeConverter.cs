@@ -1,4 +1,4 @@
-﻿using MapBoard.Model;
+using MapBoard.Model;
 using System;
 using System.Globalization;
 using System.Windows.Data;
@@ -12,16 +12,8 @@ namespace MapBoard.UI.Converter
     {
         public static string GetName(BaseLayerType type)
         {
-            return type switch
-            {
-                BaseLayerType.RasterLayer => "栅格图",
-                BaseLayerType.TpkLayer => "切片包",
-                BaseLayerType.ShapefileLayer => "Shapefile",
-                BaseLayerType.WebTiledLayer => "XYZ瓦片图",
-                BaseLayerType.WmsLayer => "WMS",
-                BaseLayerType.WmtsLayer => "WMTS",
-                _ => type.ToString()
-            };
+            // 显示名只有一份，在 MapBoard.Model 里；这里转调，避免两处文案各改各的
+            return BaseLayerTypeExtensions.GetName(type);
         }
 
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)

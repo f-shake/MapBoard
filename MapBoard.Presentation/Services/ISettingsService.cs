@@ -21,6 +21,11 @@ namespace MapBoard.Presentation.Services
         bool SmoothScroll { get; }
 
         /// <summary>
+        /// 图片缩略图是否使用兼容模式（先把图片转成可显示的临时文件）。
+        /// </summary>
+        bool ThumbnailCompatibilityMode { get; }
+
+        /// <summary>
         /// 立即把设置落盘。
         /// </summary>
         void Save();

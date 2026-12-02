@@ -110,6 +110,13 @@ namespace MapBoard
             // 绑定错误诊断：仅在 MAPBOARD_BINDING_DIAG=1 时生效，供 collect-bindings.ps1 取基数
             MapBoard.UI.Diagnostics.BindingDiagnostics.Attach(FolderPaths.LogsPath);
 
+            // 分批让出必须排在 Background 优先级：默认的 Task.Yield 排在 Normal，续体会抢在输入/渲染前面，
+            // 万级要素统计时窗口照旧不响应（B8 复核发现）
+            MapBoard.Presentation.Threading.UiThreadBatcher.YieldAsync = async () =>
+            {
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            };
+
             //设置日期时间格式
             Model.FeatureAttribute.DateFormat = Parameters.DateFormat;
             Model.FeatureAttribute.DateTimeFormat = Parameters.TimeFormat;
@@ -176,7 +183,7 @@ namespace MapBoard
         }
 
         /// <summary>
-        /// 建立服务容器。本批只注册 5 个非地图服务 + 日志适配器；
+        /// 建立服务容器。注册非地图服务与日志适配器；
         /// ViewModel 由各自对话框用运行时入参构造（它们需要图层集合之类的上下文，不适合交给容器）。
         /// </summary>
         private void ConfigureServices()
@@ -188,6 +195,9 @@ namespace MapBoard
             services.AddSingleton<MapBoard.Presentation.Services.ILoadingService, MapBoard.UI.Services.LoadingService>();
             services.AddSingleton<MapBoard.Presentation.Services.IFileDialogService, MapBoard.UI.Services.FileDialogService>();
             services.AddSingleton<MapBoard.Presentation.Services.ILoggerAdapter, MapBoard.UI.Services.AppLoggingAdapter>();
+            services.AddSingleton<MapBoard.Presentation.Services.IPoiSearchService, MapBoard.UI.Services.PoiSearchService>();
+            services.AddSingleton<MapBoard.Presentation.Services.IRouteSearchService, MapBoard.UI.Services.RouteSearchService>();
+            services.AddSingleton<MapBoard.Presentation.Services.IReGeoCodeService, MapBoard.UI.Services.ReGeoCodeService>();
             services.AddSingleton<MapBoard.Mapping.IMapViewRegistry, MapBoard.Mapping.MapViewRegistry>();
             Microsoft.Extensions.DependencyInjection.ServiceProvider provider = services.BuildServiceProvider();
             MapBoard.UI.Services.AppServices.Initialize(provider);

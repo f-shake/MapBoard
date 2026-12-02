@@ -72,7 +72,7 @@ namespace MapBoard.Tests.Model
         }
 
         [Fact]
-        public void Layers是对象而不是数组_抛InvalidDataException()
+        public void LayersIsObjectNotArray_ThrowsInvalidDataException()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json", LayersJsonFixtures.LayersIsObject);
@@ -87,7 +87,7 @@ namespace MapBoard.Tests.Model
         }
 
         [Fact]
-        public void SelectedIndex是对象_抛InvalidDataException()
+        public void SelectedIndexIsObject_ThrowsInvalidDataException()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json", """{"SelectedIndex":{"a":1},"Layers":[]}""");
@@ -95,7 +95,7 @@ namespace MapBoard.Tests.Model
         }
 
         [Fact]
-        public void SelectedIndex是数组_抛InvalidDataException()
+        public void SelectedIndexIsArray_ThrowsInvalidDataException()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json", """{"SelectedIndex":[1,2],"Layers":[]}""");
@@ -103,7 +103,7 @@ namespace MapBoard.Tests.Model
         }
 
         [Fact]
-        public void SelectedIndex是字符串_抛InvalidDataException()
+        public void SelectedIndexIsString_ThrowsInvalidDataException()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json", """{"SelectedIndex":"1","Layers":[]}""");
@@ -111,7 +111,7 @@ namespace MapBoard.Tests.Model
         }
 
         [Fact]
-        public void MapViewExtentJson类型不对_按缺失处理且不影响图层加载()
+        public void MapViewExtentJsonWrongType_TreatedAsMissingWithoutBreakingLoad()
         {
             using var directory = new TestDirectory();
             string path = directory.CreateFile("layers.json",

@@ -1,7 +1,10 @@
+using MapBoard.Mapping.Model;
 using MapBoard.Model;
+using MapBoard.Query;
 using MapBoard.UI.Dialog;
 using MapBoard.Presentation.Services;
 using MapBoard.Wpf.CommonDialog;
+using iNKORE.UI.WPF.Modern.Controls;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -79,6 +82,20 @@ namespace MapBoard.UI.Services
         public Task ShowErrorsAsync(string title, ICollection<ItemsOperationError> errors)
         {
             return ItemsOperaionErrorsDialog.TryShowErrorsAsync(title, errors);
+        }
+
+        public async Task<string> ShowQuerySqlBuilderAsync(IMapLayerInfo layer)
+        {
+            if (layer == null)
+            {
+                throw new ArgumentNullException(nameof(layer));
+            }
+            QuerySqlBuilderDialog dialog = new QuerySqlBuilderDialog(layer);
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return null;
+            }
+            return QuerySqlBuilder.Build(dialog.ViewModel.Items);
         }
     }
 }

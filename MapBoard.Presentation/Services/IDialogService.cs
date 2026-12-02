@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using MapBoard.Mapping.Model;
 using MapBoard.Model;
 
 namespace MapBoard.Presentation.Services
@@ -59,5 +60,10 @@ namespace MapBoard.Presentation.Services
         /// 批量操作的错误汇总。集合为空时不弹窗。
         /// </summary>
         Task ShowErrorsAsync(string title, ICollection<ItemsOperationError> errors);
+
+        /// <summary>
+        /// 弹出 SQL 条件构造对话框。用户取消时返回 null，否则返回拼好的 WHERE 子句。
+        /// </summary>
+        Task<string> ShowQuerySqlBuilderAsync(IMapLayerInfo layer);
     }
 }

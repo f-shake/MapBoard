@@ -1,6 +1,5 @@
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
-using MapBoard.Extension;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
 using MapBoard.Presentation.Models;
@@ -11,9 +10,10 @@ using System.Threading.Tasks;
 namespace MapBoard.Presentation.Services
 {
     /// <summary>
-    /// 地图交互门面：绘制、选择、吸附、定位、POI 叠加的唯一入口。
+    /// 地图交互门面：绘制、选择、吸附、定位的唯一入口。
     /// 实现方负责把平台控件挡在门面之后，所以这里的签名只出现 Esri 的几何/要素值类型
     /// 与共享层、模型层的类型——不出现任何界面或编辑器控件类型。
+    /// 叠加层（POI/路径/位置）在 <see cref="IMapOverlayService"/>。
     /// </summary>
     public interface IMapInteractionService : IDisposable
     {
@@ -173,18 +173,34 @@ namespace MapBoard.Presentation.Services
         Task ZoomToLastExtentAsync();
 
         /// <summary>
-        /// 显示 POI 叠加，并缩放过去
+        /// 绘制中的要素属性集合。没有在绘制时为空。
         /// </summary>
-        Task ShowPoisAsync(IEnumerable<PoiInfo> pois);
+        FeatureAttributeCollection DrawingAttributes { get; }
 
         /// <summary>
-        /// 高亮一个 POI
+        /// 当前选中的图层（图层树/图层面板里的选择）。没有选中图层时为 null。
         /// </summary>
-        void SelectPoi(PoiInfo poi);
+        IMapLayerInfo SelectedLayer { get; }
 
         /// <summary>
-        /// 清除 POI 叠加
+        /// 让用户在图上拖出一个矩形。拖完不自动结束，需用户按 Enter 或双击确认——
+        /// 与 <see cref="GetEmptyRectangleAsync"/> 的“拖完即返回”不同。
         /// </summary>
-        void ClearPois();
+        Task<Envelope> GetRectangleAsync();
+
+        /// <summary>
+        /// 缩放到指定几何。
+        /// </summary>
+        Task ZoomToGeometryAsync(Geometry geometry);
+
+        /// <summary>
+        /// 选中指定要素。<paramref name="clearAll"/> 为 true 时先清除现有选择。
+        /// </summary>
+        Task SelectFeaturesAsync(IEnumerable<Feature> features, bool clearAll);
+
+        /// <summary>
+        /// 把指定要素交给编辑器进入编辑（会先清除当前选择）。
+        /// </summary>
+        Task EditAsync(IMapLayerInfo layer, Feature feature);
     }
 }

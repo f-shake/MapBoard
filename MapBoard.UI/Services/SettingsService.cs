@@ -17,6 +17,8 @@ namespace MapBoard.UI.Services
 
         public bool SmoothScroll => Config.Instance.SmoothScroll;
 
+        public bool ThumbnailCompatibilityMode => Config.Instance.ThumbnailCompatibilityMode;
+
         public void Save()
         {
             Config.Instance.Save();

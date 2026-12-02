@@ -1,5 +1,6 @@
 using Esri.ArcGISRuntime.Data;
 using MapBoard.Mapping;
+using MapBoard.Mapping.Model;
 using System;
 using System.Collections.Generic;
 
@@ -18,7 +19,8 @@ namespace MapBoard.Presentation.Models
             bool canRedo,
             bool hasSelectedVertex,
             IReadOnlyList<Feature> selected,
-            IReadOnlyList<Feature> unselected)
+            IReadOnlyList<Feature> unselected,
+            IMapLayerInfo layer = null)
         {
             Task = task;
             Mode = mode;
@@ -27,7 +29,13 @@ namespace MapBoard.Presentation.Models
             HasSelectedVertex = hasSelectedVertex;
             Selected = selected ?? Array.Empty<Feature>();
             Unselected = unselected ?? Array.Empty<Feature>();
+            Layer = layer;
         }
+
+        /// <summary>
+        /// 本次选择变化所属的图层。属性表据此过滤掉别的图层的选择变化。
+        /// </summary>
+        public IMapLayerInfo Layer { get; }
 
         /// <summary>
         /// 当前任务（就绪/绘制/选择）

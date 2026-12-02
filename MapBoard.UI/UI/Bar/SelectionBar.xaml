@@ -1,4 +1,4 @@
-﻿<local:BarBase
+<local:BarBase
     x:Class="MapBoard.UI.Bar.SelectionBar"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -54,6 +54,7 @@
             x:Name="btnMenu"
             Grid.Column="4"
             Click="FeatureOperationButton_Click"
+            IsEnabled="{Binding CanMenu}"
             Style="{StaticResource barButtonStyle}">
             <StackPanel Orientation="Horizontal">
                 <ContentControl
@@ -70,6 +71,7 @@
             x:Name="btnEdit"
             Grid.Column="6"
             Click="EditButton_Click"
+            IsEnabled="{Binding CanEdit}"
             Style="{StaticResource barButtonStyle}">
             <StackPanel Orientation="Horizontal">
                 <ContentControl
@@ -86,6 +88,7 @@
             x:Name="btnCut"
             Grid.Column="8"
             Click="CutButton_Click"
+            IsEnabled="{Binding CanCut}"
             Style="{StaticResource barButtonStyle}">
             <StackPanel Orientation="Horizontal">
                 <ContentControl
@@ -138,7 +141,7 @@
             x:Name="btnDelete"
             Grid.Column="14"
             Click="DeleteButton_Click"
-            IsEnabled="{Binding IsLayerEditable}"
+            IsEnabled="{Binding CanDelete}"
             Style="{StaticResource barButtonStyle}">
             <StackPanel Orientation="Horizontal">
                 <ContentControl

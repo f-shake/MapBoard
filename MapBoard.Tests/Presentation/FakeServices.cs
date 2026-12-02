@@ -14,6 +14,8 @@ namespace MapBoard.Tests.Presentation
 
         public bool SmoothScroll { get; set; } = true;
 
+        public bool ThumbnailCompatibilityMode { get; set; }
+
         public int SaveCount { get; private set; }
 
         public void Save()

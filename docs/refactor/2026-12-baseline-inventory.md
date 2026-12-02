@@ -37,7 +37,7 @@
 | D10 | 扩展加载空 `catch{}` 吞异常 | `MapBoard.UI/Util/ExtensionUtility.cs`（B5 后为 `catch (Exception ex)` + `AppLogging.LogError`） | **已修（B5）**：只补日志，界面行为不变 |
 | D11 | 旧样式迁移空 `catch{}` 吞异常 | `MapBoard.Model/VersionTransition.cs:57-59` | **已修（B6）**：先算后写（异常时图层保持原样）+ `ModelLogging` 留痕 |
 | D12 | 照片 EXIF 不读 Lat/Lon Ref，南/西半球坐标变正 | `MapBoard.Core/IO/Formats/Photo.cs:146-159` | **已修（B6）**：读 tag 1/3 的 S/W 定符号，度分秒统一按分子除分母 |
-| D13 | 导入 GPX 返回值被丢弃，`features` 恒 null | `MapBoard.UI/Util/IOUtility.cs:391-399` | 本轮修（B8） |
+| D13 | 导入 GPX 返回值被丢弃，`features` 恒 null | `MapBoard.UI/Util/IOUtility.cs:391-399` | **已修（B8）**：改为接住 `ImportGpxAsync` 的返回值；0 要素时不显示“查看”按钮 |
 | D14 | `ClearSelection` 空选择提前 return，`isClearing` 不复位 | `MapBoard.UI/Mapping/SelectionHelper.cs:207-214` | **已修（B7）**：改用 `try/finally` 复位，空选择与异常路径都复位 |
 | D15 | 瓦片缓存层静态单例 DbContext 服务并发请求 | `MapBoard.Core/Mapping/CacheableWebTiledLayer.cs:33,41,97-99` | **已修（B2，随 CacheableWebTiledLayer 删除）** |
 | D16 | 删除图层吞异常仍从列表移除 | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:323-336` | **已修（B2，不再吞异常，改为回滚并提示）** |
@@ -68,7 +68,7 @@
 | D36 | 右键图层菜单全量查询要素 | UI | 本轮修（B9） |
 | D37 | OpenLayers 零宽范围算 Infinity | Core | 已修（B0） |
 | D38 | 导入导出临时目录从不清理 | Core | **已修（B6）**：包导出/导入、FTP 临时包、OpenLayers 临时 kmz 都在 `finally` 里删（只删本次创建的，不动 `%TEMP%` 历史残留） |
-| D39 | 属性表保存无 try/catch | UI | 本轮修（B8） |
+| D39 | 属性表保存无 try/catch | UI | **已修（B8）**：`AttributeTableViewModel.SaveAsync` 用 `try/catch/finally`，失败时恢复按钮与未保存计数并弹提示 |
 | D40 | `if (true \|\| rebuildFeature)` 强行跳过时间字段 | Core | **已修（B6）**：保留始终克隆，删死分支，克隆后按同一规则补 `CrtTime`/`MdfTime` |
 | D41 | CSV 表头用 DisplayName、时间丢毫秒 | Core | **已修（B6）**：表头改字段名，时间固定 `yyyy-MM-dd HH:mm:ss.fff`；`CsvXY` 同模式一并改 |
 | D42 | Shapefile `UpdateExtentAsync` 未 await（导出可能在包围盒回写前返回；空图层时 `extent` 为 null 会静默抛 NRE） | Core | **已修（B3）**：补 `await`，并对空图层的 null 加保护 |
@@ -87,7 +87,7 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D46 | GPX 导出 PNG 的 Graphics/Bitmap 不 Dispose | `GpxWindow.xaml.cs:313-322` | **已修（B2，截图改用 ArcGIS 导出并释放资源）** |
 | D47 | `MapScalePercent` 越界校验查错字段 | `MapViewSidePanel.xaml.cs:248-254` | 本轮修（B9） |
 | D48 | `IsSelected` 改值不发 PropertyChanged | `FeatureAttributeCollection.cs:37-48` | **已修（B6）**：改由 `SetProperty` 通知 |
-| D49 | 查询前强制显示图层不恢复 | `QueryFeaturesDialog.xaml.cs:169` | 本轮修（B8） |
+| D49 | 查询前强制显示图层不恢复 | `QueryFeaturesDialog.xaml.cs:169` | **已修（B8）**：记下原可见性，`finally` 里恢复（并判空） |
 | D50 | GPX 图表每点一个 Geometry + 每点一次 Dispatcher.Invoke | `TimeBasedChartHelper.cs:809-826` | **已随图表整删（B2）** |
 | D52 | GeoJSON 两档导出的样式开关接反：带样式入口反而走了无样式实现、无样式入口写入了 `style` | `MapBoard.Core/IO/Formats/GeoJson.cs`（`ExportFeatureTableAsync`） | 已修（B0） |
 | D53 | 启动期提示框全部弹不出来：`ShowLoadErrorsAsync` 在窗口渲染完成前调用 `CommonDialog.ShowErrorDialogAsync`，ContentDialog 拿不到窗口宿主而永久挂起；`CommonDialog.ShowAsync` 的静态 `CurrentDialog` 串行队列还会把后续提示（底图/图层加载错误）一起堵死，用户看不到任何数据隔离或加载失败提示。同类问题还存在于构造函数里的扩展加载失败提示、以及 `.mbmpkg` 文件关联启动时的“是否加载地图包”询问与“找不到文件”报错 | `MapBoard.UI/UI/MainWindow.xaml.cs`（`InitializeAsync` 调用点、构造函数、`LoadFile` 分支）、`libs/ModernWpf.FzExtension.dll`（`CommonDialog.ShowAsync`） | 已修（UI 自动化批次：三处全部改到 `ContentRendered` 之后显示，并补异常记录；文件关联启动路径新增命令行用例覆盖） |
@@ -104,13 +104,15 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D64 | `FeatureAttribute.Value` 的 setter 对 Integer/Float/Date/DateTime 直接强转，属性值为 null 时抛 NRE——于是 `FeatureAttributeCollection.Empty()` 对任何非文本字段都崩（属性表“新增一行”就走这条路） | `MapBoard.Model/FeatureAttribute.cs`（`Value` 的 setter） | **已修（B6，复核第 1 轮顺带发现）**：空值按 null 写入各 typed 字段 |
 | D65 | GPX 视图的多选修饰键算而不用：`GpxMapView` 里按 Ctrl/Shift 算出 `multiple` 后从未使用，GPX 点实际不支持多选，与界面提示不符 | `MapBoard.UI/Mapping/GpxMapView.cs`（点识别分支） | **本轮不修（B7 登记）**：属交互语义变更，留 B8/B9 一起定；B7 的 12 条快捷键清单只覆盖主地图 |
 
-## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的视图后 37 个，其中 34 个迁移【B6 8 + B8 19 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
+> **B8 新登记（2026-12-02）**：**D66** GPX 工具箱复用的侧栏注入 `GpxMapView`，点“地图选点”抛异常、RoutePanel“导入”传 null 图层集合——**已修（B8）**：`ExtensionPanelBase.SupportsMapPicking` + 按钮隐藏；**D67** 属性表 `isLoaded` 先置真再 `await`，失败后缓存里留空白实例——**已修（B8）**；**D68** `SelectFeatureDialog`/`ShowImageDialog` 事件不退订、`owner.Closing` 每次重挂——**已修（B8）**；**D69** `SelectionBar` 删除按钮的 `IsEnabled` 绑定被代码赋值覆盖——**已修（B8）**；**D70** `SearchPanel`/`ReGeoCodePanel` 半径钳制被 setter 最后一行覆盖——**已修（B8）**；**D71** 三个扩展面板的 `Overlay.ShowPois/ShowRoutes` 返回 Task 被丢弃——**已修（B8）**；**D72** `ShowImageDialog` 的 `owner.Closing` 匿名 lambda 每次重开再挂一个——**已修（B8）**，与 D68 同源、合并登记，编号保留不复用；**D73** 死代码 `AutoPopulateAll`、`AttributeTableDialog.AddButton`、`DefinitionExpressionDialog.ArcMap_BoardTaskChanged`——**已删（B8）**；**D74** `SettingDialog.xaml:260` 绑定的 `grd` 不存在——留 B9。
+
+## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的视图后 37 个，其中 34 个迁移【B6 8 + B8 18 + B9 8】+ 3 个不迁移；安卓另有 18 个 XAML）
 
 | 批次 | View | 迁移类型 |
 |---|---|---|
 | B6 样板 | BufferDialog、CoordinateTransformationDialog、CopyAttributesDialog、SelectLayerDialog、SmoothDialog、ItemsOperaionErrorsDialog、QuerySqlBuilderDialog、OverlayAnalysisDialog（8 个） | Dialog VM + IDialogService |
-| B8 | AddWmsLayerDialog、CreateLayerDialog、ExportLayerDialog、AttributeTableDialog、DefinitionExpressionDialog、FeatureHistoryDialog、SelectFeatureDialog、ShowImageDialog、QueryFeaturesDialog、SearchPanel、ReGeoCodePanel、RoutePanel、SettingDialog、AttributesBar、EditionBar、GetGeometryBar、MeasureBar、SelectionBar、GpxWindow 外壳（20 个） | Dialog/Panel VM + 服务 |
-| B9 | BaseLayersPanel、LayerListPanel、LayerSettingPanel、MapViewSidePanel、MainWindow、SplashWindow、App（7 个） | Panel/Main VM + INavigator |
+| B8 | AddWmsLayerDialog、CreateLayerDialog、ExportLayerDialog、AttributeTableDialog、DefinitionExpressionDialog、FeatureHistoryDialog、SelectFeatureDialog、ShowImageDialog、QueryFeaturesDialog、SearchPanel、ReGeoCodePanel、RoutePanel、AttributesBar、EditionBar、GetGeometryBar、MeasureBar、SelectionBar、GpxWindow 外壳（18 个） | Dialog/Panel/Bar VM + 服务（**已完成**，见 [B8 计划](2026-12-B8-plan.md)） |
+| B9 | SettingDialog、BaseLayersPanel、LayerListPanel、LayerSettingPanel、MapViewSidePanel、MainWindow、SplashWindow、App（8 个） | Panel/Main VM + INavigator |
 | B2 删除 | BrowseSceneWindow、GpxBrowseWindow、TileDownloaderWindow、BoundaryInputTable、ImportTableDialog（5 个；`ImportTableDialog` 是零调用死窗口，原误列入 B8） | 功能整删 |
 | B10/B11 | MAUI 18 个 XAML（现有 11 个 VM 并层或规范化） | 安卓 VM |
 | 不迁移 | ColorPicker、ColorPickerTextBox、AdvancedColorPickerDialog（3 个；`TimeBasedChartHelper` 已在 B2 整文件删除） | 保留 code-behind（边界见计划 §3.3） |

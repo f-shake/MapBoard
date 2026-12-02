@@ -1,159 +1,89 @@
-﻿using System;
-using System.Windows;
-using System.Windows.Input;
 using Esri.ArcGISRuntime.Geometry;
-using FzLib.Programming;
-using MapBoard.Extension;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media.Animation;
-using MapBoard.Mapping;
-using System.ComponentModel;
-using MapBoard.Wpf.CommonDialog;
-using System.Windows.Controls;
 using Esri.ArcGISRuntime.Mapping;
-using MapBoard.Util;
+using MapBoard.Mapping;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Panels;
+using MapBoard.UI.Services;
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 
 namespace MapBoard.UI.Extension
 {
     /// <summary>
-    /// POI搜索面板
+    /// POI搜索面板。状态与搜索流程在 <see cref="SearchPanelViewModel"/>；
+    /// 这里只保留取视图范围、按钮防重入与 Enter 触发搜索这几处控件相关的代码。
     /// </summary>
     public partial class SearchPanel : ExtensionPanelBase
     {
-        private int radius = 1000;
-
-        /// <summary>
-        /// 选择的POI
-        /// </summary>
-        private PoiInfo selectedPoi;
+        private readonly IPoiSearchService poiService;
+        private readonly IDialogService dialog;
+        private readonly ILoggerAdapter logger;
 
         public SearchPanel()
         {
-            if (ExtensionUtility.PoiEngines.Count > 0)
-            {
-                SelectedPoiEngine = ExtensionUtility.PoiEngines[0];
-            }
+            poiService = AppServices.GetRequiredService<IPoiSearchService>();
+            dialog = AppServices.GetRequiredService<IDialogService>();
+            logger = AppServices.GetService<ILoggerAdapter>();
             InitializeComponent();
         }
-        /// <summary>
-        /// 关键次
-        /// </summary>
-        public string Keyword { get; set; }
 
         /// <summary>
-        /// 搜索半径
+        /// 面板的状态。
         /// </summary>
-        public int Radius
+        public SearchPanelViewModel ViewModel { get; private set; }
+
+        /// <inheritdoc />
+        protected override void OnViewInitialized()
         {
-            get => radius;
-            set
-            {
-                if (value < 100)
-                {
-                    radius = 100;
-                }
-                else if (value > 50000)
-                {
-                    radius = 50000;
-                }
-                radius = value;
-                this.Notify(nameof(Radius));
-            }
+            ViewModel = new SearchPanelViewModel(poiService, new OverlayService(MapView as IMapBoardGeoView), dialog, logger, SupportsMapPicking);
+            DataContext = ViewModel;
         }
 
-        /// <summary>
-        /// 搜索结果
-        /// </summary>
-        public PoiInfo[] SearchResult { get; set; }
-
-        /// <summary>
-        /// 选中的POI
-        /// </summary>
-        public PoiInfo SelectedPoi
-        {
-            get => selectedPoi;
-            set
-            {
-                selectedPoi = value;
-                Overlay.SelectPoi(value);
-            }
-        }
-
-        /// <summary>
-        /// 使用的搜索引擎
-        /// </summary>
-        public IPoiEngine SelectedPoiEngine { get; set; }
-
-        /// <summary>
-        /// 单击清空搜索结果按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void ClearSearchButton_Click(object sender, RoutedEventArgs e)
         {
-            SearchResult = Array.Empty<PoiInfo>();
-            Overlay.ClearPois();
+            ViewModel.Clear();
         }
 
-        /// <summary>
-        /// 单击搜索按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void SearchButton_Click(object sender, RoutedEventArgs e)
         {
-            if (SelectedPoiEngine == null)
-            {
-                await CommonDialog.ShowErrorDialogAsync("没有选择任何POI搜索引擎");
-                return;
-            }
-            if (string.IsNullOrWhiteSpace(Keyword))
-            {
-                await CommonDialog.ShowErrorDialogAsync("请输入关键词");
-                return;
-            }
-            if ((sender as Button).IsEnabled == false)
+            if (sender is not Button button || !button.IsEnabled)
             {
                 return;
             }
             try
             {
-                (sender as Button).IsEnabled = false;
-
-                //周边搜索
-                if (rbtnAround.IsChecked.Value)
+                button.IsEnabled = false;
+                if (rbtnAround.IsChecked == true)
                 {
-                    var point = GeometryEngine.Project(MapView.GetCurrentViewpoint(ViewpointType.CenterAndScale).TargetGeometry, SpatialReferences.Wgs84) as MapPoint;
-
-                    SearchResult = await SelectedPoiEngine.SearchAsync(Keyword, point, Radius);
+                    MapPoint point = GeometryEngine.Project(
+                        MapView.GetCurrentViewpoint(ViewpointType.CenterAndScale).TargetGeometry,
+                        SpatialReferences.Wgs84) as MapPoint;
+                    await ViewModel.SearchAroundAsync(point);
                 }
-                //视图范围搜索
                 else
                 {
-                    var rect = GeometryEngine.Project(MapView.GetCurrentViewpoint(ViewpointType.BoundingGeometry).TargetGeometry, SpatialReferences.Wgs84) as Envelope;
-                    SearchResult = await SelectedPoiEngine.SearchAsync(Keyword, rect);
+                    Envelope rect = GeometryEngine.Project(
+                        MapView.GetCurrentViewpoint(ViewpointType.BoundingGeometry).TargetGeometry,
+                        SpatialReferences.Wgs84) as Envelope;
+                    await ViewModel.SearchInRangeAsync(rect);
                 }
-
-                //将搜索结果从GCJ02转为WGS84
-
-                Overlay.ShowPois(SearchResult);
             }
             catch (Exception ex)
             {
+                // 原实现把“取视野 + 投影 + 搜索”整段包在 catch 里；搜索进了 VM 之后这段也要自己兜住，
+                // Debug 构建没有全局异常处理，漏出去就是未处理异常
                 App.Log.Error("搜索失败", ex);
-                await CommonDialog.ShowErrorDialogAsync(ex, "搜索失败");
+                await dialog.ShowErrorAsync(ex, "搜索失败");
             }
             finally
             {
-                (sender as Button).IsEnabled = true;
+                button.IsEnabled = true;
             }
         }
 
-        /// <summary>
-        /// 文本框按Enter进行搜索
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void TextBox_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter)

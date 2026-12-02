@@ -140,7 +140,7 @@ namespace MapBoard.Mapping
             Selection = new SelectionHelper(this);
             Overlay = new OverlayHelper(GraphicsOverlays, async p => await this.ZoomToGeometryAsync(p));
             Selection.CollectionChanged += Selection_CollectionChanged;
-            Interaction = new MapInteractionService(this, Editor, Selection, Overlay);
+            Interaction = new MapInteractionService(this, Editor, Selection);
             // 订阅要在 UI 线程上挂（原来用 ContinueWith，续体在线程池上给 GeoView 挂事件）；
             // 但恢复上次视野不能在这里 await——它要等地图渲染，会拖住主窗口就绪
             ViewpointChanged += ArcMapView_ViewpointChanged;

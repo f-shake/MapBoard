@@ -1,322 +1,171 @@
-using System;
-using System.Windows;
-using System.Windows.Input;
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.Extension;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media.Animation;
 using MapBoard.Mapping;
-using System.ComponentModel;
-using MapBoard.Wpf.CommonDialog;
-using System.Windows.Controls;
-using Esri.ArcGISRuntime.Mapping;
-using System.Windows.Data;
-using System.Globalization;
-using MapBoard.UI.Dialog;
-using System.Diagnostics;
-using Esri.ArcGISRuntime.Data;
-using System.Collections.Generic;
-using System.Linq;
 using MapBoard.Mapping.Model;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Panels;
+using MapBoard.UI.Dialog;
+using MapBoard.UI.Services;
 using MapBoard.Util;
-using Esri.ArcGISRuntime.UI.Controls;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using ArcMapView = Esri.ArcGISRuntime.UI.Controls.MapView;
+using ContentDialogResult = iNKORE.UI.WPF.Modern.Controls.ContentDialogResult;
 
 namespace MapBoard.UI.Extension
 {
     /// <summary>
-    /// 路线规划面板
+    /// 路线规划面板。状态与流程在 <see cref="RoutePanelViewModel"/>；
+    /// 这里只保留地图选点、选择目标图层、按钮防重入与详情浮出层的关闭回调。
     /// </summary>
     public partial class RoutePanel : ExtensionPanelBase
     {
-        /// <summary>
-        /// 选择的路线
-        /// </summary>
-        private RouteInfo selectedRoute;
-
-        /// <summary>
-        /// 路线具体步骤
-        /// </summary>
-        private RouteStepInfo selectedStep;
+        private readonly IRouteSearchService routeService;
+        private readonly IDialogService dialog;
+        private readonly ILoggerAdapter logger;
 
         public RoutePanel()
         {
-            if (ExtensionUtility.RouteEngines.Count > 0)
-            {
-                SelectedRouteEngine = ExtensionUtility.RouteEngines[0];
-            }
+            routeService = AppServices.GetRequiredService<IRouteSearchService>();
+            dialog = AppServices.GetRequiredService<IDialogService>();
+            logger = AppServices.GetService<ILoggerAdapter>();
             InitializeComponent();
+            Loaded += RoutePanel_Loaded;
+            Unloaded += RoutePanel_Unloaded;
         }
 
         /// <summary>
-        /// 目的地
+        /// 面板的状态。
         /// </summary>
-        public Location Destination { get; set; }
+        public RoutePanelViewModel ViewModel { get; private set; }
 
-        /// <summary>
-        /// 出发点
-        /// </summary>
-        public Location Origin { get; set; }
-
-        /// <summary>
-        /// 搜索结果
-        /// </summary>
-        public RouteInfo[] SearchResult { get; set; } = Array.Empty<RouteInfo>();
-
-        /// <summary>
-        /// 选中的某一条路线
-        /// </summary>
-        public RouteInfo SelectedRoute
+        /// <inheritdoc />
+        protected override void OnViewInitialized()
         {
-            get => selectedRoute;
-            set
+            MapLayerCollection layers = (MapView as IMapBoardGeoView)?.Layers;
+            ViewModel = new RoutePanelViewModel(
+                routeService,
+                new OverlayService(MapView as IMapBoardGeoView),
+                dialog,
+                logger,
+                layers,
+                p => p.ToMapPoint(),
+                SupportsMapPicking);
+            DataContext = ViewModel;
+            SubscribeLocationDisplay();
+        }
+
+        /// <summary>
+        /// 侧栏切 Tab 时内容会先 Unloaded 再 Loaded，而 Initialize 只调一次——
+        /// 所以在 Loaded 里重新订阅（先退订再订阅，保证幂等）。
+        /// </summary>
+        private void RoutePanel_Loaded(object sender, RoutedEventArgs e)
+        {
+            SubscribeLocationDisplay();
+        }
+
+        private void SubscribeLocationDisplay()
+        {
+            if (ViewModel == null)
             {
-                selectedRoute = value;
-                Overlay.SelectRoute(value);
+                return;
+            }
+            if (MapView is ArcMapView mapView && mapView.LocationDisplay != null)
+            {
+                ViewModel.IsLocationDisplayStarted = mapView.LocationDisplay.Started;
+                mapView.LocationDisplay.PropertyChanged -= LocationDisplay_PropertyChanged;
+                mapView.LocationDisplay.PropertyChanged += LocationDisplay_PropertyChanged;
             }
         }
 
-        /// <summary>
-        /// 使用的搜索引擎
-        /// </summary>
-        public IRouteEngine SelectedRouteEngine { get; set; }
-
-        /// <summary>
-        /// 选中的某一步骤
-        /// </summary>
-        public RouteStepInfo SelectedStep
+        private void RoutePanel_Unloaded(object sender, RoutedEventArgs e)
         {
-            get => selectedStep;
-            set
+            if (MapView is ArcMapView mapView && mapView.LocationDisplay != null)
             {
-                selectedStep = value;
-                Overlay.SelectStep(value);
+                mapView.LocationDisplay.PropertyChanged -= LocationDisplay_PropertyChanged;
             }
         }
 
-        /// <summary>
-        /// 点击选择起点和终点按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
+        private void LocationDisplay_PropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (MapView is ArcMapView mapView && mapView.LocationDisplay != null)
+            {
+                ViewModel.IsLocationDisplayStarted = mapView.LocationDisplay.Started;
+            }
+        }
+
+        private static bool IsOrigin(object sender)
+        {
+            return (sender as FrameworkElement)?.Tag?.ToString() == "1";
+        }
+
         private async void ChoosePointButton_Click(object sender, RoutedEventArgs e)
         {
-            MapPoint point = null;
-            if (MapView is MainMapView m)
-            {
-                point = await m.Editor.GetPointAsync();
-            }
-            else
-            {
-                throw new NotSupportedException();
-            }
-            if (point != null)
-            {
-                point = GeometryEngine.Project(point, SpatialReferences.Wgs84) as MapPoint;
-                if ((sender as FrameworkElement).Tag.Equals("1"))
-                {
-                    Origin = point.ToLocation();
-                    Overlay.SetRouteOrigin(point);
-                }
-                else
-                {
-                    Destination = point.ToLocation();
-                    Overlay.SetRouteDestination(point);
-                }
-            }
+            MapPoint point = await GetPointAsync();
+            ViewModel.SetPoint(point, IsOrigin(sender));
         }
 
-        /// <summary>
-        /// 点击清空按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void ClearSearchButton_Click(object sender, RoutedEventArgs e)
         {
-            SearchResult = Array.Empty<RouteInfo>();
-            Overlay.ClearRoutes();
+            ViewModel.Clear();
         }
 
-        /// <summary>
-        /// 详情面板关闭时，取消选择
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void Flyout_Closed(object sender, object e)
         {
-            Overlay.SelectStep(null);
+            ViewModel.ClearStepSelection();
         }
 
-        /// <summary>
-        /// 点击导入按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void ImportButton_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new SelectLayerDialog((MapView as IMapBoardGeoView).Layers,
-                    p => p.CanEdit && p.GeometryType is GeometryType.Point or GeometryType.Multipoint or GeometryType.Polyline,
-                    false);
-            if (await dialog.ShowAsync() == iNKORE.UI.WPF.Modern.Controls.ContentDialogResult.Primary && dialog.ViewModel.SelectedLayer != null)
+            MapLayerCollection layers = (MapView as IMapBoardGeoView)?.Layers;
+            SelectLayerDialog selectDialog = new SelectLayerDialog(
+                layers,
+                p => p.CanEdit && p.GeometryType is GeometryType.Point or GeometryType.Multipoint or GeometryType.Polyline,
+                false);
+            if (await selectDialog.ShowAsync() == ContentDialogResult.Primary
+                && selectDialog.ViewModel.SelectedLayer is IMapLayerInfo layer)
             {
-                Debug.Assert(dialog.ViewModel.SelectedLayer is IMapLayerInfo);
-                var layer = dialog.ViewModel.SelectedLayer as IMapLayerInfo;
-                var route = SelectedRoute;
-                List<Feature> newFeatures = new List<Feature>();
-                Debug.Assert(SelectedRoute != null);
-                switch (layer.GeometryType)
-                {
-                    case GeometryType.Point:
-                        {
-                            bool first = true;
-                            foreach (var step in route.Steps)
-                            {
-                                if (first)
-                                {
-                                    first = false;
-                                    var f = layer.CreateFeature();
-                                    f.Geometry = step.Locations[0].ToMapPoint();
-                                    newFeatures.Add(f);
-                                }
-                                foreach (var p in step.Locations.Skip(1))
-                                {
-                                    var f = layer.CreateFeature();
-                                    f.Geometry = p.ToMapPoint();
-                                    newFeatures.Add(f);
-                                }
-                            }
-                        }
-                        break;
-
-                    case GeometryType.Polyline:
-                        {
-                            List<IEnumerable<MapPoint>> pointsCollection = new List<IEnumerable<MapPoint>>();
-                            foreach (var step in route.Steps)
-                            {
-                                pointsCollection.Add(step.Locations.Select(p => p.ToMapPoint()));
-                            }
-                            var f = layer.CreateFeature();
-                            f.Geometry = new Polyline(pointsCollection);
-                            newFeatures.Add(f);
-                        }
-                        break;
-
-                    case GeometryType.Polygon:
-                        await CommonDialog.ShowErrorDialogAsync("不支持导入到多边形图层");
-                        return;
-
-                    case GeometryType.Multipoint:
-                        {
-                            foreach (var step in route.Steps)
-                            {
-                                List<MapPoint> points = new List<MapPoint>();
-                                var f = layer.CreateFeature();
-                                f.Geometry = new Multipoint(step.Locations.Select(p => p.ToMapPoint()));
-                                newFeatures.Add(f);
-                            }
-                        }
-                        break;
-
-                    default:
-                        throw new NotSupportedException();
-                }
-
-                if (newFeatures.Count > 0)
-                {
-                    await layer.AddFeaturesAsync(newFeatures, FeaturesChangedSource.Import);
-                }
-                (MapView as IMapBoardGeoView).Layers.Selected = layer;
-                if (!layer.LayerVisible)
-                {
-                    layer.LayerVisible = true;
-                }
+                await ViewModel.ImportAsync(layer);
             }
         }
 
-        /// <summary>
-        /// 单击设置为当前设备位置点按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void LocationPointButton_Click(object sender, RoutedEventArgs e)
         {
-            if (MapView is MapView m)
+            if (MapView is ArcMapView mapView)
             {
-                if (m.LocationDisplay.Location == null)
+                if (mapView.LocationDisplay.Location == null)
                 {
-                    CommonDialog.ShowErrorDialogAsync("目前还未成功定位");
+                    _ = dialog.ShowErrorAsync("目前还未成功定位");
                     return;
                 }
-                MapPoint point = GeometryEngine.Project(m.LocationDisplay.MapLocation, SpatialReferences.Wgs84) as MapPoint;
-
-                if ((sender as FrameworkElement).Tag.Equals("1"))
-                {
-                    Origin = point.ToLocation();
-                    Overlay.SetRouteOrigin(point);
-                }
-                else
-                {
-                    Destination = (GeometryEngine.Project(m.LocationDisplay.MapLocation, SpatialReferences.Wgs84) as MapPoint).ToLocation();
-
-                    Overlay.SetRouteDestination(point);
-                }
+                ViewModel.SetPointFromLocation(mapView.LocationDisplay.MapLocation, IsOrigin(sender));
             }
             else
             {
-                CommonDialog.ShowErrorDialogAsync("不支持该地图");
+                _ = dialog.ShowErrorAsync("不支持该地图");
             }
         }
 
-        /// <summary>
-        /// 位置文本框如果得到焦点，就需要保证<see cref="Origin"/>和<see cref="Destination"/>不为空
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void LocationTextBox_GotFocus(object sender, RoutedEventArgs e)
         {
-            Origin ??= new Location();
-            Destination ??= new Location();
+            ViewModel.EnsurePoints();
         }
 
-        /// <summary>
-        /// 点击搜索按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void SearchButton_Click(object sender, RoutedEventArgs e)
         {
-            if (SelectedRouteEngine == null)
-            {
-                await CommonDialog.ShowErrorDialogAsync("没有选择任何POI搜索引擎");
-                return;
-            }
-            if (Origin == null || Destination == null || Origin.Longitude * Origin.Latitude * Destination.Longitude * Destination.Latitude == 0)
-            {
-                await CommonDialog.ShowErrorDialogAsync("请先完全设置起点和终点的经纬度");
-                return;
-            }
-            if ((sender as Button).IsEnabled == false)
+            if (sender is not Button button || !button.IsEnabled)
             {
                 return;
             }
             try
             {
-                (sender as Button).IsEnabled = false;
-                var type = (RouteType)(cbbType.SelectedIndex + 1);
-
-                SearchResult = await SelectedRouteEngine.SearchRouteAsync(type, Origin.ToMapPoint(), Destination.ToMapPoint());
-
-                //将搜索结果从GCJ02转为WGS84
-
-                Overlay.ShowRoutes(SearchResult);
-            }
-            catch (Exception ex)
-            {
-                App.Log.Error("搜索失败", ex);
-                await CommonDialog.ShowErrorDialogAsync(ex, "搜索失败");
+                button.IsEnabled = false;
+                await ViewModel.SearchAsync((RouteType)(cbbType.SelectedIndex + 1));
             }
             finally
             {
-                (sender as Button).IsEnabled = true;
+                button.IsEnabled = true;
             }
         }
     }

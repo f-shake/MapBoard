@@ -1,50 +1,38 @@
 using Esri.ArcGISRuntime.Data;
 using MapBoard.Mapping;
-using MapBoard.UI.Bar;
+using MapBoard.Mapping.Model;
+using MapBoard.Model;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Dialogs;
+using System;
 using System.Collections.ObjectModel;
 using System.Windows;
-using System.Windows.Media;
-using System;
-using System.Diagnostics;
-using System.Threading.Tasks;
-using System.Windows.Documents;
-using System.Collections.Generic;
-using System.Linq;
-using MapBoard.Mapping.Model;
-using MapBoard.Wpf.Threading;
 using System.Windows.Controls;
 using System.Windows.Data;
-using MapBoard.Model;
+using System.Windows.Input;
 
 namespace MapBoard.UI.Dialog
 {
     /// <summary>
-    /// 选择要素吸附小窗
+    /// 选择要素吸附小窗。行数据与提示在 <see cref="SelectFeatureViewModel"/>；
+    /// 这里保留 GridView 列生成、双击缩放与任务切换时关窗。
     /// </summary>
     public partial class SelectFeatureDialog : RightBottomFloatDialogBase
     {
-        /// <summary>
-        /// 最大显示的要素数量
-        /// </summary>
-        public const int MaxCount = 100;
-
-        /// <summary>
-        /// 选择的要素
-        /// </summary>
-        private FeatureSelectionInfo selected;
-
-
         public SelectFeatureDialog(Window owner, MainMapView mapView, MapLayerCollection layers) : base(owner)
         {
             Selection = mapView.Selection;
             MapView = mapView;
             Layers = layers;
             WindowStartupLocation = WindowStartupLocation.Manual;
+            ViewModel = new SelectFeatureViewModel(mapView.Interaction, layers);
             InitializeComponent();
-            mapView.Selection.CollectionChanged += SelectedFeaturesChanged;
+            DataContext = ViewModel;
+            ViewModel.RowsRebuilt += ViewModel_RowsRebuilt;
+            mapView.Selection.CollectionChanged += Selection_CollectionChanged;
             mapView.BoardTaskChanged += MapView_BoardTaskChanged;
 
-            SelectedFeaturesChanged(null, null);
+            Selection_CollectionChanged(null, null);
         }
 
         /// <summary>
@@ -58,96 +46,57 @@ namespace MapBoard.UI.Dialog
         public MainMapView MapView { get; }
 
         /// <summary>
-        /// 提示信息
+        /// 对话框的状态。
         /// </summary>
-        public string Message { get; set; }
-
-        /// <summary>
-        /// 在本窗口中选择的要素
-        /// </summary>
-        public FeatureSelectionInfo Selected
-        {
-            get => selected;
-            set
-            {
-                selected = value;
-                if (value != null)
-                {
-                    Selection.Select(value.Feature, true);
-                }
-            }
-        }
-
-        /// <summary>
-        /// 所有选择的要素
-        /// </summary>
-        public ObservableCollection<FeatureSelectionInfo> SelectedFeatures { get; set; }
+        public SelectFeatureViewModel ViewModel { get; }
 
         /// <summary>
         /// 选择帮助类
         /// </summary>
         public SelectionHelper Selection { get; }
-        private async void ListViewItem_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+
+        /// <summary>
+        /// 关闭时退订（N3）：本窗口可反复开关，不退订会被选择集合与主窗口事件钉住。
+        /// </summary>
+        protected override void OnClosed(EventArgs e)
         {
-            var feature = (e.Source as FrameworkElement).DataContext as FeatureSelectionInfo;
-            if (feature != null)
-            {
-                await MapView.ZoomToGeometryAsync(feature.Feature.Geometry);
-            }
+            base.OnClosed(e);
+            ViewModel.RowsRebuilt -= ViewModel_RowsRebuilt;
+            MapView.Selection.CollectionChanged -= Selection_CollectionChanged;
+            MapView.BoardTaskChanged -= MapView_BoardTaskChanged;
+        }
+
+        private void Selection_CollectionChanged(object sender, SelectedFeaturesChangedEventArgs e)
+        {
+            ViewModel.Refresh(Selection.SelectedFeatures);
+        }
+
+        private void ViewModel_RowsRebuilt(object sender, EventArgs e)
+        {
+            RebuildColumns();
         }
 
         /// <summary>
-        /// 退出选择要素状态或关闭窗口后，关闭本窗口
+        /// 按当前行重建 GridView 列。
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void MapView_BoardTaskChanged(object sender, BoardTaskChangedEventArgs e)
+        private void RebuildColumns()
         {
-            if (e.NewTask is not BoardTask.Select && !IsClosed)
-            {
-                Close();
-            }
-        }
-
-        /// <summary>
-        /// 选择的要素如果发生改变
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void SelectedFeaturesChanged(object sender, EventArgs e)
-        {
-            int count = Selection.SelectedFeatures.Count;
-            if (count < 2)
+            if (lvw.View is not GridView view)
             {
                 return;
             }
-            if (count > MaxCount)
-            {
-                Message = $"共{count}条，显示{MaxCount}条";
-            }
-            else
-            {
-                Message = $"共{count}条";
-            }
-            int index = 0;
-            List<FeatureSelectionInfo> featureSelections = null;
-            GridView view = lvw.View as GridView;
             view.Columns.Clear();
             view.Columns.Add(new GridViewColumn() { DisplayMemberBinding = new Binding("Index") });
 
-            //处理每个要素的属性
-            // 最多 MaxCount(100) 条，量小不必分批；但这些行包装要读 ArcGIS 要素，必须在 UI 线程建（B7）
-            featureSelections = Selection.SelectedFeatures
-                .Take(MaxCount)
-                .Select(p => new FeatureSelectionInfo(Layers.Selected, p, ++index))
-                .ToList();
-            SelectedFeatures = new ObservableCollection<FeatureSelectionInfo>(featureSelections);
-
-            //设置列
-            var attr = SelectedFeatures.First().Attributes;
-            for (int i = 0; i < attr.Attributes.Count; i++)
+            ObservableCollection<FeatureSelectionInfo> rows = ViewModel.SelectedFeatures;
+            if (rows == null || rows.Count == 0)
             {
-                var field = attr.Attributes[i];
+                return;
+            }
+            FeatureAttributeCollection attributes = rows[0].Attributes;
+            for (int i = 0; i < attributes.Attributes.Count; i++)
+            {
+                FeatureAttribute field = attributes.Attributes[i];
                 view.Columns.Add(new GridViewColumn()
                 {
                     Header = field.DisplayName,
@@ -156,5 +105,23 @@ namespace MapBoard.UI.Dialog
             }
         }
 
+        private async void ListViewItem_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if ((e.Source as FrameworkElement)?.DataContext is FeatureSelectionInfo feature)
+            {
+                await ViewModel.ZoomToAsync(feature);
+            }
+        }
+
+        /// <summary>
+        /// 退出选择要素状态或关闭窗口后，关闭本窗口
+        /// </summary>
+        private void MapView_BoardTaskChanged(object sender, BoardTaskChangedEventArgs e)
+        {
+            if (e.NewTask is not BoardTask.Select && !IsClosed)
+            {
+                Close();
+            }
+        }
     }
 }

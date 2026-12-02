@@ -1,4 +1,4 @@
-﻿<local:ExtensionPanelBase
+<local:ExtensionPanelBase
     x:Class="MapBoard.UI.Extension.RoutePanel"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -112,14 +112,15 @@
                 Padding="8,2"
                 Click="ChoosePointButton_Click"
                 Tag="1"
-                ToolTip="地图选点">
+                ToolTip="地图选点"
+                Visibility="{Binding SupportsMapPicking, Converter={StaticResource Bool2VisibilityConverter}}">
                 <ui:FontIcon Glyph="&#xE707;" />
             </Button>
             <Button
                 Grid.Column="8"
                 Padding="8,2"
                 Click="LocationPointButton_Click"
-                IsEnabled="{Binding MapView.LocationDisplay.Started}"
+                IsEnabled="{Binding IsLocationDisplayStarted}"
                 Tag="1"
                 ToolTip="设置为当前点">
                 <ui:FontIcon
@@ -132,7 +133,8 @@
                 Padding="8,2"
                 Click="ChoosePointButton_Click"
                 Tag="2"
-                ToolTip="地图选点">
+                ToolTip="地图选点"
+                Visibility="{Binding SupportsMapPicking, Converter={StaticResource Bool2VisibilityConverter}}">
                 <ui:FontIcon Glyph="&#xE707;" />
             </Button>
             <Button
@@ -140,7 +142,7 @@
                 Grid.Column="8"
                 Padding="8,2"
                 Click="LocationPointButton_Click"
-                IsEnabled="{Binding MapView.LocationDisplay.Started}"
+                IsEnabled="{Binding IsLocationDisplayStarted}"
                 Tag="2"
                 ToolTip="设置为当前点">
                 <ui:FontIcon
@@ -196,7 +198,8 @@
                 Grid.Column="2"
                 Click="ImportButton_Click"
                 Content="导入"
-                IsEnabled="{Binding SelectedRoute, Converter={StaticResource NotNullConverter}}" />
+                IsEnabled="{Binding SelectedRoute, Converter={StaticResource NotNullConverter}}"
+                Visibility="{Binding SupportsMapPicking, Converter={StaticResource Bool2VisibilityConverter}}" />
             <Button
                 Grid.Column="4"
                 Content="详情"

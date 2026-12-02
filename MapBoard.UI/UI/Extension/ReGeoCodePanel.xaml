@@ -1,4 +1,4 @@
-﻿<local:ExtensionPanelBase
+<local:ExtensionPanelBase
     x:Class="MapBoard.UI.Extension.ReGeoCodePanel"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -93,14 +93,15 @@
                 Grid.Column="4"
                 Padding="8,2"
                 Click="ChoosePointButton_Click"
-                ToolTip="地图选点">
+                ToolTip="地图选点"
+                Visibility="{Binding SupportsMapPicking, Converter={StaticResource Bool2VisibilityConverter}}">
                 <ui:FontIcon Glyph="&#xE707;" />
             </Button>
             <Button
                 Grid.Column="6"
                 Padding="8,2"
                 Click="LocationPointButton_Click"
-                IsEnabled="{Binding MapView.LocationDisplay.Started}"
+                IsEnabled="{Binding IsLocationDisplayStarted}"
                 ToolTip="设置为当前点">
                 <ui:FontIcon
                     Width="24"

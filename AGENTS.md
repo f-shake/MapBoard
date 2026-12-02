@@ -166,6 +166,8 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0-windows�
 > **B6 之后的现状（2026-12-02）**：`MapBoard.Core`/`MapBoard.Model` 已**去掉 Fody**（116 个属性改 CommunityToolkit 的 `SetProperty`），`MapBoard.UI` 仍然保留织入（34 类 138 属性，B9 收口）；桌面端已有 8 个对话框是「薄壳 + ViewModel」；`MapBoard.Presentation` 与 DI 容器已就位。上面这段描述对主窗口、各面板、地图交互仍然成立。
 >
 > **B7 之后的现状（2026-12-02）**：地图交互有了统一门面 `MapBoard.Presentation.IMapInteractionService`（桌面实现 `MapBoard.UI/Mapping/MapInteractionService.cs`：绘制/选择/吸附/定位/POI 叠加/取几何）。地图视图的两个 `static List` 实例表与 `static BoardTask` 已删除，进程内“有哪些地图视图”改由可注入的 `IMapViewRegistry`（弱引用）回答；`MainMapView`/`GpxMapView` 都实现了 `Teardown()`，窗口关闭时退订事件、停掉循环、注销自身。`EditorHelper`/`SelectionHelper` 降为程序集内可见，对外统一走 `Interaction`。**键盘分发仍在 `MainMapView.OnPreviewKeyDown` 一处**，全仓没有 `InputBindings`。剩下的 Fody 织入面与各 Bar/对话框的订阅迁移留 B8/B9。
+>
+> **B8 之后的现状（2026-12-02）**：18 个视图有了独立 VM——9 个对话框、3 个扩展面板、5 个 Bar、GpxWindow 左栏；View 只留控件操作、窗口生命周期与地图交互。门面补齐了 Bars 需要的读写能力（`DrawingAttributes`/`EditAsync`/`SelectedLayer`）与对话框需要的 `ZoomToGeometryAsync`/`GetRectangleAsync`，`StateChanged` 的参数带上变化图层。新增 `IPoiSearchService`/`IRouteSearchService`/`IReGeoCodeService`/`IMapOverlayService`，`FeatureSelectionInfo` 搬到 Core、`BaseLayerTypeExtensions` 搬到 Model、`UiThreadBatcher` 下沉到 `MapBoard.Presentation`。**SettingDialog 按裁决移入 B9**（与 `Config.Instance` 的 x:Static 收口同批）。EPX 工具箱侧栏改为“支持选点才显示按钮”。
 
 **全局静态状态到处漏。** `Config.Instance` 被 `x:Static` 直接绑进 XAML（120 处）；地图视图各自维护 static `Instances` 列表（只增不减，B2 删掉三维后桌面端剩 `MainMapView` / `GpxMapView`）；`BoardTask` 静态状态机；`FolderPaths` 静态构造器里直接建目录。
 
@@ -200,7 +202,7 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0-windows�
 - 地图引擎保留 **Esri ArcGIS Runtime 200.8.3**（只升补丁，不升 300.x）；授权/水印问题本轮不处理。
 - **数据格式不改**：`layers.geodatabase`、`layers.json`、`.mbmpkg/.mblpkg` 结构原样，只增强校验与迁移测试。
 - UI 框架不换：桌面 WPF，安卓 MAUI；**桌面 UI 库已由 `ModernWpf 0.9.6` 换成 `iNKORE.UI.WPF.Modern 0.10.2.1`（B5 完成）**：32 个 XAML 的 `ui:` xmlns 改成 `http://schemas.inkore.net/lib/ui/wpf/modern`，手写 `using ModernWpf*` 全部改 `using iNKORE.UI.WPF.Modern.*`。**注意 `SimpleStackPanel` 在 `iNKORE.UI.WPF` 程序集**（另一个 xmlns `http://schemas.inkore.net/lib/ui/wpf`，XAML 里用 `ikw:` 前缀），`FlyoutService`/`WindowHelper` 分别位于 `...Controls` 与 `...Controls.Helpers`。
-- **MVVM 全覆盖**：CommunityToolkit.Mvvm，去掉全仓 PropertyChanged.Fody；仅 5 类保留 code-behind（地图控件、自绘控件、拖拽适配、11 个 CommonDialog 薄壳、窗口生命周期）。**进度（B6）**：Core/Model 已去 Fody，`MapBoard.Presentation` 与 DI 就位，8 个样板对话框已迁；UI 的织入面与其余 27 个视图在 B7~B9。**进度（B7）**：地图交互门面化完成（`IMapInteractionService` + `IMapViewRegistry`），视图的静态状态清零，事件退订与定时器取消补上；各 Bar 与对话框仍在用具体的 `MapView.Editor`/`Selection`，迁到门面留 B8。
+- **MVVM 全覆盖**：CommunityToolkit.Mvvm，去掉全仓 PropertyChanged.Fody；仅 5 类保留 code-behind（地图控件、自绘控件、拖拽适配、11 个 CommonDialog 薄壳、窗口生命周期）。**进度（B6）**：Core/Model 已去 Fody，`MapBoard.Presentation` 与 DI 就位，8 个样板对话框已迁；UI 的织入面与其余 27 个视图在 B7~B9。**进度（B7）**：地图交互门面化完成（`IMapInteractionService` + `IMapViewRegistry`），视图的静态状态清零，事件退订与定时器取消补上；各 Bar 与对话框仍在用具体的 `MapView.Editor`/`Selection`，迁到门面留 B8。**进度（B8）**：18 个视图已迁 VM（SettingDialog 移 B9）；门面补齐 Bars 需要的读写能力与对话框需要的缩放/取矩形；扩展搜索拆成 3 个专用接口 + 叠加层服务；`UiThreadBatcher` 下沉共享层。剩下 SettingDialog、图层面板族、主窗口与 App 在 B9。
 - **FzLib（已完成，B4+B5）**：核心只引 NuGet `FzLib 3.3.6`；`FzCoreLib.Windows`/`ModernWpf.FzExtension` 里用到的部分已内化为 `MapBoard.Wpf`（命名空间 `MapBoard.Wpf.*`），`libs/` 已删除。**不搬**的是全仓零引用的部分（`FzLib.Device` 热键钩子、`TrayIcon`、`Startup`、`ConfigurationHelper`、`PanelExport`、`BindingExtension`/`ColorExtension` 之外的若干辅助类）。`SingleInstance` 没有照搬原实现，改成命名互斥量（`Local\` 作用域）。
 - **EGIS**（**已完成，B3**）：只取“建空 shapefile 骨架”这一条链路，**自写约 240 行 writer**（4 种几何类型空模板 + 按字段表生成 dbf 头，`MapBoard.Core/IO/Formats/ShapefileSkeletonWriter.cs`），不搬 LGPL 源码；两个 EGIS 工程与 `geomutil_lib*.dll` 已删除，要素仍由 Esri 写入。
 - 新增 `MapBoard.Presentation`（net10.0 共享层：服务接口 + ViewModelBase + 共享 VM）。
@@ -242,11 +244,15 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0-windows�
 
 
 
+- **2026-12-02（B7）**：地图交互门面化。新增 `IMapInteractionService`（18 项交互 + 取几何族）与桌面实现 `MapInteractionService`；`IMapViewRegistry`（弱引用）替代两个 `static List` 实例表；`MainMapView`/`GpxMapView` 加 `Teardown()`；`EditorHelper`/`SelectionHelper` 降为程序集内可见；瓦片缓存改 `TileCacheDbContextPool`、刷盘循环可取消、`HttpClient` 共享 `SocketsHttpHandler`；6 处读 ArcGIS 对象的 `Task.Run` 回 UI 线程，`UiThreadBatcher` 分批让出。修 D08/D14/D27/D28/D34/D35；新增 D65（GPX 多选）。验证：19 条相关单测、`verify.ps1`、`verify-ui.ps1` 10/10；**`checklists/B7.md` 的 14 条快捷键人工回归与 L8 未执行**，并入 B8 清单。
+
+- **2026-12-02（B8）**：MVVM 迁移（对话框与工具）。**18 个视图迁 VM**：9 个对话框（AddWms/Create/Export/AttributeTable/DefinitionExpression/FeatureHistory/SelectFeature/ShowImage/QueryFeatures）、3 个扩展面板（Search/ReGeoCode/Route）、5 个 Bar（Attributes/Edition/GetGeometry/Measure/Selection）、GpxWindow 左栏；SettingDialog 按裁决移 B9。**门面补齐** `DrawingAttributes`/`EditAsync`/`SelectedLayer`/`ZoomToGeometryAsync`/`GetRectangleAsync`/`SelectFeaturesAsync(clearAll)`，`StateChanged` 参数带变化图层。**新增服务** `IPoiSearchService`/`IRouteSearchService`/`IReGeoCodeService`/`IMapOverlayService`；`FeatureSelectionInfo` 搬到 Core、`BaseLayerTypeExtensions` 搬到 Model、`UiThreadBatcher` 下沉 `MapBoard.Presentation`。**修 D13/D39/D49** 与 D66~D73（GPX 侧栏崩溃、属性表坏实例、浮窗退订、SelectionBar 绑定覆盖、半径钳制、覆盖层 Task、ShowImage owner 重挂、死代码）；D74 留 B9。**复核第 1 轮又修了 15 处**（启动期 `Overlay` 空引用、历史列表绑定、属性表重复列、`closing` 字段遮蔽、`BarBase` 空 DataContext、`UiThreadBatcher` 让出优先级、门面冗余成员等）。**B7 的 14 条快捷键与 L8 并入 `checklists/B8.md`**。单测新增 13 条（`B8ViewModelTests`）；UI/Tests/Presentation 构建通过。**未做人工手测**（2026-12-02 用户裁决），清单人工项全部 ⏳。
+
 ## 10. 工作约定与文档
 
 - 分支：`refactor/v2` 上按批次重构（每批独立 commit、标题 `B<N>: ...`）；历史惯例是 `dev` 开发 → PR 合并 `master`，本轮结束由 B12 决定合并方式。提交信息中文，描述“改了什么/为什么”。
 - 注释、文档、提交用中文；中文引号用 “”，不用直角引号。
-- **测试代码的标识符用英文**（方法名、变量名、字段名、类名）；注释、断言消息与测试数据里的中文字面量不受影响。B1 起统一按这个口径。**尚未清干净**：`PackageInspectionTests`、`LayerCollectionTests` 里仍有 6 个中文方法名（B0/B1 遗留），B8 顺手改。
+- **测试代码的标识符用英文**（方法名、变量名、字段名、类名）；注释、断言消息与测试数据里的中文字面量不受影响。B1 起统一按这个口径。**已清理（B8）**：`PackageInspectionTests`、`LayerCollectionTests` 里遗留的 6 个中文方法名已改为英文，全仓测试标识符无中文。
 - `.editorconfig` 目前只关了两个诊断（CS0168、CA1416），没有代码风格约束；不要在没有约定的情况下大规模引入格式化提交。
 - 文档索引：`README.md`（简介 + 作者自述的现状）、`日志.md`（2018–2025 的开发日记，307 个日期，**不是 changelog**）、`操作说明文档.docx`（用户手册，严重滞后，别当功能清单）、`docs/refactor/`（本轮重构规划与底账）、`docs/refactor/checklists/`（每批手测清单）。
 - 脚本索引：`scripts\verify.ps1`（验收唯一入口，`-SkipAndroid` 可跳过安卓、`-UpdateBaseline` 重建警告基线、`-IncludeUi` 追加 UI 冒烟）、`scripts\verify-ui.ps1`（UI 自动化冒烟，独立跑）、`scripts\verify-smoke.ps1`（五步冒烟自动化）、`scripts\prepare-testenv.ps1` / `scripts\restore-testdata.ps1`（手测副本）、`scripts\measure-baseline.ps1`（性能基线）、`scripts\collect-bindings.ps1`（绑定错误基数）、`scripts\install-android-deps.ps1`（安卓工具链）。本机所有 `.ps1` 必须存成 **UTF-8 带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 文件）。

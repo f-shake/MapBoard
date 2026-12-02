@@ -166,7 +166,7 @@ namespace MapBoard.UI.Dialog
             var dialog = new AddWmsLayerDialog(BaseLayerType.WmsLayer);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                BaseLayerInfo layerInfo = new BaseLayerInfo(BaseLayerType.WmsLayer, $"{dialog.Url}|{dialog.WmsLayerName}");
+                BaseLayerInfo layerInfo = new BaseLayerInfo(BaseLayerType.WmsLayer, $"{dialog.ViewModel.Url}|{dialog.ViewModel.WmsLayerName}");
                 baseLayers.BaseLayers.Add(layerInfo);
                 SelectAndScroll(layerInfo);
             }
@@ -182,7 +182,7 @@ namespace MapBoard.UI.Dialog
             var dialog = new AddWmsLayerDialog(BaseLayerType.WmtsLayer);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                BaseLayerInfo layerInfo = new BaseLayerInfo(BaseLayerType.WmtsLayer, $"{dialog.Url}|{dialog.WmsLayerName}");
+                BaseLayerInfo layerInfo = new BaseLayerInfo(BaseLayerType.WmtsLayer, $"{dialog.ViewModel.Url}|{dialog.ViewModel.WmsLayerName}");
                 baseLayers.BaseLayers.Add(layerInfo);
                 SelectAndScroll(layerInfo);
             }

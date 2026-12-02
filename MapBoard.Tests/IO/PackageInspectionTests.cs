@@ -58,7 +58,7 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
-        public async Task Dispose后临时目录被删除()
+        public async Task Dispose_DeletesTempDirectory()
         {
             using var directory = new TestDirectory();
             string packagePath = PackageFixtures.CreateValidMgdbPackage(directory.Path);

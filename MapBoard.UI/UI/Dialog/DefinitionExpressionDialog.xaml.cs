@@ -1,99 +1,58 @@
 using MapBoard.Mapping;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Data;
-using System.Windows.Documents;
-using MapBoard.Util;
-using MapBoard.Wpf.CommonDialog;
-using Esri.ArcGISRuntime.Data;
-using System.Diagnostics;
 using MapBoard.Mapping.Model;
-using iNKORE.UI.WPF.Modern.Controls;
-using Esri.ArcGISRuntime.Portal;
-using MapBoard.Query;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Dialogs;
+using MapBoard.UI.Services;
+using System.Windows;
 
 namespace MapBoard.UI.Dialog
 {
     /// <summary>
-    /// 定义表达式对话框
+    /// 定义表达式对话框。表达式与写回在 <see cref="DefinitionExpressionViewModel"/>；
+    /// 这里只保留关闭窗口与按钮事件桥接。
     /// </summary>
     public partial class DefinitionExpressionDialog : LayerDialogBase
     {
         private DefinitionExpressionDialog(Window owner, IMapLayerInfo layer, MainMapView arcMap) : base(owner, layer, arcMap)
         {
+            ViewModel = new DefinitionExpressionViewModel(layer, AppServices.GetRequiredService<IDialogService>());
             InitializeComponent();
+            DataContext = ViewModel;
             Title = "筛选显示图形 - " + layer.Name;
-            Expression = layer.DefinitionExpression;
         }
 
         /// <summary>
-        /// 表达式
+        /// 对话框的状态。
         /// </summary>
-        public string Expression { get; set; }
+        public DefinitionExpressionViewModel ViewModel { get; }
 
         /// <summary>
-        /// 创建或跳转到指定图层的<see cref="DefinitionExpressionDialog"/>
+        /// 创建或跳转到指定图层的对话框。
         /// </summary>
-        /// <param name="owner"></param>
-        /// <param name="layer"></param>
-        /// <param name="mapView"></param>
-        /// <returns></returns>
         public static DefinitionExpressionDialog Get(Window owner, IMapLayerInfo layer, MainMapView mapView)
         {
             return GetInstance(layer, () => new DefinitionExpressionDialog(owner, layer, mapView));
         }
 
-        /// <summary>
-        /// 单击应用按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void ApplyButton_Click(object sender, RoutedEventArgs e)
         {
-            Layer.DefinitionExpression = Expression;
+            ViewModel.Apply();
         }
 
-        /// <summary>
-        /// 地图状态改变，只有在正常状态下才可以设置
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void ArcMap_BoardTaskChanged(object sender, BoardTaskChangedEventArgs e)
-        {
-            IsEnabled = e.NewTask == BoardTask.Ready;
-        }
-
-        //单击清除按钮
         private void ClearButton_Click(object sender, RoutedEventArgs e)
         {
-            Layer.DefinitionExpression = "";
+            ViewModel.Clear();
         }
 
-        /// <summary>
-        /// 单击确定按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void OkButton_Click(object sender, RoutedEventArgs e)
         {
-            Layer.DefinitionExpression = Expression;
+            ViewModel.Apply();
             Close();
         }
 
         private async void BuildSqlButton_Click(object sender, RoutedEventArgs e)
         {
-            if (Layer.Fields.Length == 0)
-            {
-                await CommonDialog.ShowErrorDialogAsync("该图层不含任何字段");
-                return;
-            }
-            QuerySqlBuilderDialog dialog = new QuerySqlBuilderDialog(Layer);
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            {
-                Expression = QuerySqlBuilder.Build(dialog.ViewModel.Items);
-            }
+            await ViewModel.BuildSqlAsync();
         }
     }
 }

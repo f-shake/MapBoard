@@ -1,4 +1,4 @@
-﻿<dialog:AddLayerDialogBase
+<dialog:AddLayerDialogBase
     x:Class="MapBoard.UI.Dialog.ExportLayerDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -15,7 +15,6 @@
     xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     Title="导出到新图层"
     CloseButtonText="取消"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
     PrimaryButtonClick="CommonDialog_PrimaryButtonClick"
     PrimaryButtonText="确定"
     mc:Ignorable="d">

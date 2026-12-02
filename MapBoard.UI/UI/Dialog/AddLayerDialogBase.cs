@@ -1,40 +1,15 @@
-﻿using MapBoard.Wpf.CommonDialog;
-using MapBoard.Mapping.Model;
+using MapBoard.Wpf.CommonDialog;
 
 namespace MapBoard.UI.Dialog
 {
+    /// <summary>
+    /// “新增/导出到新图层”三个对话框的基类。
+    /// </summary>
+    /// <remarks>
+    /// B8 把 <c>LayerName</c>/<c>Message</c>/<c>Url</c> 迁进了 <c>AddLayerViewModelBase</c>，
+    /// 从未有读取点的 <c>AutoPopulateAll</c> 与 <c>Layers</c> 一并删除（图层集合改由各 VM 持有）。
+    /// </remarks>
     public abstract class AddLayerDialogBase : CommonDialog
     {
-        public AddLayerDialogBase(MapLayerCollection layers)
-        {
-            Layers = layers;
-        }
-        public AddLayerDialogBase()
-        {
-        }
-        /// <summary>
-        /// 图层名
-        /// </summary>
-        public string LayerName { get; set; }
-
-        /// <summary>
-        /// 图层集合
-        /// </summary>
-        public MapLayerCollection Layers { get; }
-
-        /// <summary>
-        /// 向用户展示的信息
-        /// </summary>
-        public string Message { get; set; }
-
-        /// <summary>
-        /// 服务链接
-        /// </summary>
-        public string Url { get; set; }
-
-        /// <summary>
-        /// 是否自动下载全部
-        /// </summary>
-        public bool AutoPopulateAll { get; set; }
     }
 }

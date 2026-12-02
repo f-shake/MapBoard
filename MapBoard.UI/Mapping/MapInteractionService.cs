@@ -1,7 +1,6 @@
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Editing;
-using MapBoard.Extension;
 using MapBoard.Mapping.Model;
 using MapBoard.Presentation.Models;
 using MapBoard.Presentation.Services;
@@ -16,26 +15,27 @@ using PresentationGeometryUpdatedEventArgs = MapBoard.Presentation.Models.Geomet
 namespace MapBoard.Mapping
 {
     /// <summary>
-    /// 地图交互门面的桌面实现：把绘制、选择、定位、POI 叠加挡在 <see cref="IMapInteractionService"/> 后面。
-    /// 三个 helper 仍是实现细节——门面只转发现有能力，不另造一套状态。
+    /// 地图交互门面的桌面实现：把绘制、选择、定位挡在 <see cref="IMapInteractionService"/> 后面。
+    /// 两个 helper 仍是实现细节——门面只转发现有能力，不另造一套状态。
     /// </summary>
+    /// <remarks>
+    /// POI/路径/位置的叠加层在 B8 拆到了 <see cref="IMapOverlayService"/>，门面不再持有 OverlayHelper。
+    /// </remarks>
     public class MapInteractionService : IMapInteractionService
     {
         private readonly MainMapView view;
         private readonly EditorHelper editor;
         private readonly SelectionHelper selection;
-        private readonly OverlayHelper overlay;
         private bool disposed;
 
         /// <summary>
-        /// 构造门面。桌面端只有 <see cref="MainMapView"/> 会建它，三个 helper 都非空。
+        /// 构造门面。桌面端只有 <see cref="MainMapView"/> 会建它，两个 helper 都非空。
         /// </summary>
-        public MapInteractionService(MainMapView view, EditorHelper editor, SelectionHelper selection, OverlayHelper overlay)
+        public MapInteractionService(MainMapView view, EditorHelper editor, SelectionHelper selection)
         {
             this.view = view ?? throw new ArgumentNullException(nameof(view));
             this.editor = editor;
             this.selection = selection;
-            this.overlay = overlay;
 
             if (editor != null)
             {
@@ -83,6 +83,12 @@ namespace MapBoard.Mapping
         public IReadOnlyCollection<long> SelectedFeatureIds => selection?.SelectedFeatureIDs.ToArray() ?? Array.Empty<long>();
 
         /// <inheritdoc />
+        public FeatureAttributeCollection DrawingAttributes => editor?.Attributes;
+
+        /// <inheritdoc />
+        public IMapLayerInfo SelectedLayer => view.Layers?.Selected;
+
+        /// <inheritdoc />
         public async Task<bool> DrawAsync(GeometryType geometryType, MapDrawingTool tool = MapDrawingTool.Vertex)
         {
             EnsureEditor();
@@ -105,6 +111,22 @@ namespace MapBoard.Mapping
             selection.ClearSelection();
             await editor.EditAsync(layer, feature);
             return true;
+        }
+
+        /// <inheritdoc />
+        public async Task EditAsync(IMapLayerInfo layer, Feature feature)
+        {
+            EnsureEditor();
+            if (layer == null)
+            {
+                throw new ArgumentNullException(nameof(layer));
+            }
+            if (feature == null)
+            {
+                throw new ArgumentNullException(nameof(feature));
+            }
+            selection.ClearSelection();
+            await editor.EditAsync(layer, feature);
         }
 
         /// <inheritdoc />
@@ -166,6 +188,13 @@ namespace MapBoard.Mapping
         }
 
         /// <inheritdoc />
+        public async Task<Envelope> GetRectangleAsync()
+        {
+            EnsureEditor();
+            return await editor.GetRectangleAsync();
+        }
+
+        /// <inheritdoc />
         public async Task<Polygon> GetPolygonAsync()
         {
             EnsureEditor();
@@ -199,6 +228,7 @@ namespace MapBoard.Mapping
             EnsureNotDisposed();
             return view.GeometryEditor.Geometry?.GetArea() ?? 0;
         }
+
         /// <inheritdoc />
         public Task ClearSelectionAsync()
         {
@@ -228,6 +258,14 @@ namespace MapBoard.Mapping
         {
             EnsureEditor();
             selection.Select(features, false);
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public Task SelectFeaturesAsync(IEnumerable<Feature> features, bool clearAll)
+        {
+            EnsureEditor();
+            selection.Select(features, clearAll);
             return Task.CompletedTask;
         }
 
@@ -274,24 +312,14 @@ namespace MapBoard.Mapping
         }
 
         /// <inheritdoc />
-        public async Task ShowPoisAsync(IEnumerable<PoiInfo> pois)
+        public Task ZoomToGeometryAsync(Geometry geometry)
         {
-            EnsureOverlay();
-            await overlay.ShowPois(pois);
-        }
-
-        /// <inheritdoc />
-        public void SelectPoi(PoiInfo poi)
-        {
-            EnsureOverlay();
-            overlay.SelectPoi(poi);
-        }
-
-        /// <inheritdoc />
-        public void ClearPois()
-        {
-            EnsureOverlay();
-            overlay.ClearPois();
+            EnsureNotDisposed();
+            if (geometry == null)
+            {
+                throw new ArgumentNullException(nameof(geometry));
+            }
+            return view.ZoomToGeometryAsync(geometry);
         }
 
         /// <inheritdoc />
@@ -360,19 +388,14 @@ namespace MapBoard.Mapping
             }
         }
 
-        private void EnsureOverlay()
-        {
-            EnsureNotDisposed();
-        }
-
-        private void RaiseStateChanged(IReadOnlyList<Feature> selected = null, IReadOnlyList<Feature> unselected = null)
+        private void RaiseStateChanged(IReadOnlyList<Feature> selected = null, IReadOnlyList<Feature> unselected = null, IMapLayerInfo layer = null)
         {
             if (disposed)
             {
                 return;
             }
             StateChanged?.Invoke(this, new InteractionStateChangedEventArgs(
-                CurrentTask, Mode, CanUndo, CanRedo, HasSelectedVertex, selected, unselected));
+                CurrentTask, Mode, CanUndo, CanRedo, HasSelectedVertex, selected, unselected, layer));
         }
 
         private void Editor_StatusChanged(object sender, EditorStatusChangedEventArgs e) => RaiseStateChanged();
@@ -382,7 +405,7 @@ namespace MapBoard.Mapping
         private void View_BoardTaskChanged(object sender, BoardTaskChangedEventArgs e) => RaiseStateChanged();
 
         private void Selection_CollectionChanged(object sender, SelectedFeaturesChangedEventArgs e)
-            => RaiseStateChanged(e.Selected, e.UnSelected);
+            => RaiseStateChanged(e.Selected, e.UnSelected, e.Layer);
 
         private void Editor_GeometryChanged(object sender, GeometryUpdatedEventArgs e)
         {

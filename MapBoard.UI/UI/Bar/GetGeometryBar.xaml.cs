@@ -1,16 +1,15 @@
-﻿using Esri.ArcGISRuntime.Geometry;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
-using MapBoard.Util;
+using MapBoard.Presentation.Models;
+using MapBoard.Presentation.ViewModels.Bars;
 using System;
 using System.Windows;
 using System.Windows.Controls;
-using static MapBoard.Mapping.EditorHelper;
 
 namespace MapBoard.UI.Bar
 {
     /// <summary>
-    /// 获取图形条
+    /// 获取图形条。状态在 <see cref="GetGeometryBarViewModel"/>；展开动画仍由 <see cref="BarBase"/> 播放。
     /// </summary>
     public partial class GetGeometryBar : BarBase
     {
@@ -19,26 +18,26 @@ namespace MapBoard.UI.Bar
             InitializeComponent();
         }
 
-        public override FeatureAttributeCollection Attributes => throw new NotSupportedException();
+        /// <summary>
+        /// 条的状态。
+        /// </summary>
+        public GetGeometryBarViewModel ViewModel { get; private set; }
+
         protected override ExpandDirection ExpandDirection => ExpandDirection.Down;
+
         public override void Initialize()
         {
-            MapView.BoardTaskChanged += BoardTaskChanged;
+            ViewModel = new GetGeometryBarViewModel(MapView.Interaction);
+            DataContext = ViewModel;
+            ViewModel.OpenStateChanged += ViewModel_OpenStateChanged;
+            MapView.Interaction.StateChanged += Interaction_StateChanged;
         }
 
-        /// <summary>
-        /// 如果在绘制并且模式为<see cref="EditMode.GetGeometry"/>，则展开
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void BoardTaskChanged(object sender, BoardTaskChangedEventArgs e)
+        private void ViewModel_OpenStateChanged(object sender, EventArgs e)
         {
-            if (e.NewTask == BoardTask.Draw)
+            if (ViewModel.ShouldBeOpen)
             {
-                if (MapView.Editor.Mode == EditMode.GetGeometry)
-                {
-                    Expand();
-                }
+                Expand();
             }
             else
             {
@@ -46,24 +45,25 @@ namespace MapBoard.UI.Bar
             }
         }
 
+        private void Interaction_StateChanged(object sender, InteractionStateChangedEventArgs e)
+        {
+            ViewModel.Refresh(e);
+        }
+
         /// <summary>
         /// 单击取消按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
-            MapView.Editor.Cancel();
+            ViewModel.Cancel();
         }
 
         /// <summary>
         /// 单击完成按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void OkButton_Click(object sender, RoutedEventArgs e)
         {
-            MapView.Editor.StopAndSave();
+            ViewModel.Ok();
         }
     }
 }

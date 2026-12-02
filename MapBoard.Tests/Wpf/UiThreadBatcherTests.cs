@@ -1,4 +1,4 @@
-using MapBoard.Wpf.Threading;
+using MapBoard.Presentation.Threading;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -14,6 +14,11 @@ namespace MapBoard.Tests.Wpf
     /// 分批让出的行为：必须真的在 UI 线程上跑，并且批间把调度器让出去，
     /// 否则“回 UI 线程”就会变成“把界面冻住”。
     /// </summary>
+    /// <remarks>
+    /// 采样器用的是 Send 优先级，所以这里的断言只能证明“没有长时间冻结”，
+    /// **验证不了让出的优先级**：Background 让出由 App 启动时给
+    /// <c>UiThreadBatcher.YieldAsync</c> 赋值保证；能区分优先级的调度器夹具留 B9。
+    /// </remarks>
     public class UiThreadBatcherTests
     {
         [Fact]

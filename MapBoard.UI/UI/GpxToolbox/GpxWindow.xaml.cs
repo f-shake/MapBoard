@@ -1,66 +1,75 @@
-
-using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI;
 using FzLib.Programming;
-using System;
-using System.ComponentModel;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Input;
-using System.Windows.Media;
-using Envelope = Esri.ArcGISRuntime.Geometry.Envelope;
-using Esri.ArcGISRuntime.Symbology;
-using System.Diagnostics;
-using System.Collections;
-using System.Collections.Generic;
-using System.Windows.Media.Imaging;
-using System.Drawing;
+using MapBoard.IO;
 using MapBoard.IO.Formats.Gps;
-using System.Collections.ObjectModel;
-using MapBoard.Wpf.CommonDialog;
-using System.Threading.Tasks;
-using MapBoard.Wpf.Dialog;
-using MapBoard.Util;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
-using MapBoard.Wpf.Controls;
+using MapBoard.Model;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Gpx;
+using MapBoard.UI.Services;
+using MapBoard.Util;
 using MapBoard.Wpf;
-using MapBoard.IO;
+using MapBoard.Wpf.Controls;
+using MapBoard.Wpf.Dialog;
 using Microsoft.Win32;
-using CommonDialog = MapBoard.Wpf.CommonDialog.CommonDialog;
-using iNKORE.UI.WPF.Modern.Controls;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using CommonDialog = MapBoard.Wpf.CommonDialog.CommonDialog;
+using Envelope = Esri.ArcGISRuntime.Geometry.Envelope;
 
 namespace MapBoard.UI.GpxToolbox
 {
     /// <summary>
-    /// GPX工具箱
+    /// GPX工具箱。左栏数据在 <see cref="GpxWindowViewModel"/>；
+    /// 地图呈现、拖放、右键菜单、截图与 Teardown 留在这里（D6）。
     /// </summary>
     public partial class GpxWindow : MainWindowBase
     {
         public GpxWindow()
         {
+            ViewModel = new GpxWindowViewModel(
+                AppServices.GetService<ILoggerAdapter>(),
+                AppServices.GetRequiredService<IDialogService>());
             InitializeComponent();
-            arcMap.Tracks = Tracks;
+            DataContext = ViewModel;
+            arcMap.Tracks = ViewModel.Tracks;
             ListViewHelper<TrackInfo> lvwHelper = new ListViewHelper<TrackInfo>(lvwFiles);
             lvwHelper.EnableDragAndDropItem();
             mapInfo.Initialize(arcMap);
-            arcMap.PropertyChanged += (s, e) =>
-            {
-                if (e.PropertyName == nameof(arcMap.SelectedTrack))
-                {
-                    this.Notify(nameof(GpxTrack));
-                }
-            };
+            ViewModel.TrackSelectionChanged += ViewModel_TrackSelectionChanged;
         }
 
+        /// <summary>
+        /// 窗口的状态。
+        /// </summary>
+        public GpxWindowViewModel ViewModel { get; }
+
+        /// <summary>
+        /// 启动后需要加载的文件。
+        /// </summary>
+        public IList<string> LoadFiles
+        {
+            get => ViewModel.LoadFiles;
+            set => ViewModel.LoadFiles = value;
+        }
+
+        /// <summary>
+        /// 加载 GPX 文件（地图部分留在这里）。
+        /// </summary>
         public async Task LoadGpxFilesAsync(IList<string> files)
         {
             await DoAsync(async args =>
@@ -79,25 +88,25 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 初始化
         /// </summary>
-        /// <returns></returns>
         protected override async Task InitializeAsync()
         {
             if (LoadFiles != null)
             {
                 await LoadGpxFilesAsync(LoadFiles);
             }
-            else if (File.Exists(FolderPaths.TrackHistoryPath))
+            else
             {
-                string[] files = await File.ReadAllLinesAsync(FolderPaths.TrackHistoryPath);
-
-                await LoadGpxFilesAsync(files);
+                IReadOnlyList<string> files = await ViewModel.LoadHistoryAsync(FolderPaths.TrackHistoryPath);
+                if (files.Count > 0)
+                {
+                    await LoadGpxFilesAsync(files.ToList());
+                }
             }
         }
+
         /// <summary>
         /// GPX加载完成
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void GpxLoaded(object sender, GpxMapView.GpxLoadedEventArgs e)
         {
             if (e.Track.Count > 0)
@@ -107,67 +116,41 @@ namespace MapBoard.UI.GpxToolbox
         }
 
         /// <summary>
-        /// 刷新点表格中的速度列。
-        /// 图表已经移除，但速度仍会写入<see cref="GpxPoint.Speed"/>供表格显示，因此这里的两次平滑计算必须保留。
+        /// 选中轨迹变化：切换显示样式、同步到地图、缩放并重算速度。
         /// </summary>
-        /// <returns></returns>
-        private async Task UpdateSpeedsAsync()
+        private async void ViewModel_TrackSelectionChanged(object sender, EventArgs e)
         {
             try
             {
-                var pointPoints = GpxTrack.Points.Clone();//.Clone() as GpxPointCollection;
-                var linePoints = GpxTrack.Points.Clone();//.Clone() as GpxPointCollection;
-                //下面两行没用到输出，因为会直接写入到Speed属性中
-                await Task.Run(() =>
+                arcMap.SelectedTrack?.UpdateTrackDisplay(TrackInfo.TrackSelectionDisplay.SimpleLine);
+                if (ViewModel.GpxTrack == null)
                 {
-                    GpxUtility.GetMeanFilteredSpeeds(pointPoints, 3, true);
-                    GpxUtility.GetMeanFilteredSpeeds(linePoints, 19, true);
-                });
+                    arcMap.SelectedTrack = null;
+                    return;
+                }
+                ViewModel.GpxTrack.UpdateTrackDisplay(TrackInfo.TrackSelectionDisplay.ColoredLine);
+                arcMap.SelectedTrack = ViewModel.GpxTrack;
+                await Task.WhenAll(ZoomToTrackAsync(), ViewModel.UpdateSpeedsAsync(ViewModel.GpxTrack));
             }
             catch (Exception ex)
             {
-                App.Log.Error("计算GPX速度失败", ex);
+                App.Log.Error("选择Gpx文件时出现错误", ex);
             }
         }
+
         private async void Window_Closing(object sender, CancelEventArgs e)
         {
-            await File.WriteAllLinesAsync(FolderPaths.TrackHistoryPath, Tracks.Select(p => p.FilePath).ToArray());
-            Tracks.Clear();
+            await ViewModel.SaveHistoryAsync(FolderPaths.TrackHistoryPath);
+            ViewModel.ClearTracks();
             // GPX 窗口可以反复开关，必须主动拆解，否则每次都会留下一个被事件链钉住的地图视图（B7）
             arcMap.Teardown();
         }
-
-        #region GPX和轨迹属性
-
-
-        /// <summary>
-        /// GPX轨迹对象
-        /// </summary>
-        public TrackInfo GpxTrack
-        {
-            get => arcMap?.SelectedTrack;
-            set => arcMap.SelectedTrack = value;
-        }
-
-        /// <summary>
-        /// 启动后需要加载的文件
-        /// </summary>
-        public IList<string> LoadFiles { get; set; } = null;
-
-        /// <summary>
-        /// 所有轨迹
-        /// </summary>
-        public ObservableCollection<TrackInfo> Tracks { get; } = new ObservableCollection<TrackInfo>();
-
-        #endregion
 
         #region 轨迹操作
 
         /// <summary>
         /// 单击识别所有轨迹按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void IdentifyAllButton_Click(object sender, RoutedEventArgs e)
         {
             arcMap.MapTapMode = GpxMapView.MapTapModes.AllLayers;
@@ -177,8 +160,6 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 单击识别轨迹中的点按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void IdentifyButton_Click(object sender, RoutedEventArgs e)
         {
             arcMap.MapTapMode = GpxMapView.MapTapModes.SelectedLayer;
@@ -188,11 +169,9 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 单击打开文件按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void OpenFilesButton_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new OpenFileDialog();
+            OpenFileDialog dialog = new OpenFileDialog();
             dialog.AddFilter("GPX轨迹文件", "gpx");
             string[] files = dialog.GetPaths(this);
             if (files != null)
@@ -204,8 +183,6 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 单击操作按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void OperationButton_Click(object sender, RoutedEventArgs e)
         {
             MenuItem menuSpeed = new MenuItem() { Header = "计算速度" };
@@ -214,7 +191,7 @@ namespace MapBoard.UI.GpxToolbox
             ContextMenu menu = new ContextMenu()
             {
                 PlacementTarget = sender as FrameworkElement,
-                Placement = System.Windows.Controls.Primitives.PlacementMode.Top,
+                Placement = PlacementMode.Top,
                 Items = { menuSpeed },
                 IsOpen = true,
             };
@@ -222,22 +199,20 @@ namespace MapBoard.UI.GpxToolbox
 
         private async void ReloadTrack()
         {
-            arcMap.LoadTrack(GpxTrack, true);
-            await UpdateSpeedsAsync();
+            arcMap.LoadTrack(ViewModel.GpxTrack, true);
+            await ViewModel.UpdateSpeedsAsync(ViewModel.GpxTrack);
         }
 
         /// <summary>
         /// 单击保存按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void SaveFileButton_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new SaveFileDialog()
+            SaveFileDialog dialog = new SaveFileDialog()
                 .AddFilter("GPX轨迹文件", "gpx")
                 .AddFilter("截图", "png");
             dialog.AddExtension = true;
-            dialog.FileName = GpxTrack.Gpx.Name;
+            dialog.FileName = ViewModel.GpxTrack.Gpx.Name;
             string path = dialog.GetPath(this);
             if (path != null)
             {
@@ -245,11 +220,11 @@ namespace MapBoard.UI.GpxToolbox
                 {
                     if (path.EndsWith(".gpx"))
                     {
-                        await File.WriteAllTextAsync(path, GpxTrack.Gpx.ToXmlString());
+                        await ViewModel.ExportGpxAsync(ViewModel.GpxTrack, path);
                     }
                     else if (path.EndsWith(".png"))
                     {
-                        //只导出地图本身（图表已移除），水印裁切由运行时统一处理
+                        // 只导出地图本身（图表已移除），水印裁切由运行时统一处理
                         using Bitmap bitmap = await arcMap.GetImageAsync(GeoViewHelper.GetWatermarkThickness());
                         bitmap.Save(path);
                     }
@@ -270,17 +245,14 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 单击计算速度按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void SpeedButton_Click(object sender, RoutedEventArgs e)
         {
             int? num = await CommonDialog.ShowIntInputDialogAsync("请选择单边采样率");
-            if (num.HasValue)
+            if (num.HasValue && ViewModel.GpxTrack != null)
             {
-                foreach (var item in GpxTrack.Points)
+                foreach (GpxPoint item in ViewModel.GpxTrack.Points)
                 {
-                    double speed = GpxTrack.Points.GetSpeed(item, num.Value);
-                    item.Speed = speed;
+                    item.Speed = ViewModel.ComputeSpeed(ViewModel.GpxTrack, item, num.Value);
                 }
             }
 
@@ -292,15 +264,13 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 单击缩放到轨迹按钮
         /// </summary>
-        /// <param name="time"></param>
-        /// <returns></returns>
         private Task ZoomToTrackAsync(int time = 500)
         {
             if (time <= 0)
             {
                 time = 0;
             }
-            return arcMap.SetViewpointAsync(new Viewpoint(GpxTrack.Points.GetExtent()), TimeSpan.FromMilliseconds(time)); ;
+            return arcMap.SetViewpointAsync(new Viewpoint(ViewModel.GpxTrack.Points.GetExtent()), TimeSpan.FromMilliseconds(time));
         }
         #endregion 左下角按钮
 
@@ -309,7 +279,6 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 文件拖放，加载文件
         /// </summary>
-        /// <param name="e"></param>
         protected override async void OnDrop(DragEventArgs e)
         {
             base.OnDrop(e);
@@ -319,7 +288,7 @@ namespace MapBoard.UI.GpxToolbox
             }
 
             List<string> fileList = new List<string>();
-            foreach (var file in files)
+            foreach (string file in files)
             {
                 if (File.Exists(file))
                 {
@@ -345,45 +314,21 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 单击清除轨迹按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void ClearFileListButton_Click(object sender, RoutedEventArgs e)
         {
-            Tracks.Clear();
+            ViewModel.ClearTracks();
         }
+
         /// <summary>
         /// 选择的的文件改变
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void File_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void File_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             try
             {
-                GpxTrack?.UpdateTrackDisplay(TrackInfo.TrackSelectionDisplay.SimpleLine);
-                if (lvwFiles.SelectedItem == null)
-                {
-                    GpxTrack = null;
-                    this.Notify(nameof(GpxTrack));
-                    return;
-                }
-
-                if (lvwFiles.SelectedItems.Count > 1)
-                {
-                    GpxTrack = null;
-                    this.Notify(nameof(GpxTrack));
-                }
-                else
-                {
-                    GpxTrack = lvwFiles.SelectedItem as TrackInfo;
-
-                    GpxTrack.UpdateTrackDisplay(TrackInfo.TrackSelectionDisplay.ColoredLine);
-
-
-                    this.Notify(nameof(GpxTrack));
-
-                    await Task.WhenAll(ZoomToTrackAsync(), UpdateSpeedsAsync());
-                }
+                ViewModel.GpxTrack = lvwFiles.SelectedItems.Count > 1
+                    ? null
+                    : lvwFiles.SelectedItem as TrackInfo;
             }
             catch (Exception ex)
             {
@@ -394,8 +339,6 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 右键文件菜单项
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void FilesList_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
         {
             ContextMenu menu = new ContextMenu
@@ -405,19 +348,19 @@ namespace MapBoard.UI.GpxToolbox
 
             if (lvwFiles.SelectedItems.Count > 0)
             {
-                var menuRemove = new MenuItem() { Header = "移除" };
+                MenuItem menuRemove = new MenuItem() { Header = "移除" };
                 menuRemove.Click += (s, e) => RemoveSelectedGpxs();
                 menu.Items.Add(menuRemove);
 
                 if (lvwFiles.SelectedItems.Count > 1)
                 {
-                    var menuLink = new MenuItem() { Header = "连接" };
+                    MenuItem menuLink = new MenuItem() { Header = "连接" };
                     menuLink.Click += LinkTrackMenu_Click;
                     menu.Items.Add(menuLink);
                 }
-                if (GpxTrack != null)
+                if (ViewModel.GpxTrack != null)
                 {
-                    var menuZoom = new MenuItem() { Header = "缩放到轨迹" };
+                    MenuItem menuZoom = new MenuItem() { Header = "缩放到轨迹" };
                     menuZoom.Click += async (s, e) => await ZoomToTrackAsync();
                     menu.Items.Add(menuZoom);
                 }
@@ -428,33 +371,23 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 单击连接轨迹菜单项
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void LinkTrackMenu_Click(object sender, RoutedEventArgs e)
         {
-            TrackInfo[] tracks = lvwFiles.SelectedItems.Cast<TrackInfo>().OrderBy(p => p.Track.GetPoints().FirstOrDefault()?.Time ?? DateTime.MaxValue).ToArray();
+            TrackInfo[] tracks = ViewModel.MergeTracks(lvwFiles.SelectedItems.Cast<TrackInfo>());
             if (tracks.Length <= 1)
             {
                 SnakeBar.ShowError("至少要2个轨迹才能进行连接操作");
                 return;
             }
 
-            GpxDocument gpx = tracks[0].Gpx.Clone() as GpxDocument;
-            gpx.Tracks.Clear();
-            var track = gpx.CreateTrack();
-            var seg = track.CreateSegment();
-            foreach (var t in tracks)
-            {
-                (seg.Points as List<GpxPoint>).AddRange(t.Track.GetPoints());
-            }
-            var dialog = new SaveFileDialog();
+            SaveFileDialog dialog = new SaveFileDialog();
             dialog.AddFilter("GPX轨迹文件", "gpx");
             dialog.FileName = tracks[0].FileName + " - 连接.gpx";
             string filePath = dialog.GetPath(this);
 
             if (filePath != null)
             {
-                gpx.Save(filePath);
+                ViewModel.LinkTracks(tracks, filePath);
                 await arcMap.LoadGpxAsync(filePath, true);
             }
         }
@@ -462,8 +395,6 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 选择文件后单击Delete按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void ListViewItemPreviewDeleteKeyDown(object sender, KeyEventArgs e)
         {
             if (e == null || e.Key == Key.Delete)
@@ -478,11 +409,7 @@ namespace MapBoard.UI.GpxToolbox
         private void RemoveSelectedGpxs()
         {
             lvwFiles.SelectionChanged -= File_SelectionChanged;
-            foreach (var item in lvwFiles.SelectedItems.Cast<TrackInfo>().ToList())
-            {
-                //arcMap.GraphicsOverlays.Remove(item.Overlay);
-                Tracks.Remove(item);
-            }
+            ViewModel.RemoveTracks(lvwFiles.SelectedItems.Cast<TrackInfo>());
             lvwFiles.SelectionChanged += File_SelectionChanged;
             File_SelectionChanged(null, null);
         }
@@ -493,20 +420,20 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 单击地图，可以将选中的点移动到鼠标位置
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void ArcMapTapped(object sender, Esri.ArcGISRuntime.UI.Controls.GeoViewInputEventArgs e)
         {
             if (arcMap.MapTapMode == GpxMapView.MapTapModes.None && lvwFiles.SelectedItem != null
                 && grdPoints.SelectedItems.Count == 1)
             {
                 GpxPoint point = grdPoints.SelectedItem as GpxPoint;
-                var overlay = arcMap.TapOverlay;
+                GraphicsOverlay overlay = arcMap.TapOverlay;
                 if (overlay == null || !arcMap.GraphicsOverlays.Contains(overlay))
                 {
                     overlay = arcMap.TapOverlay = new GraphicsOverlay();
                     arcMap.GraphicsOverlays.Add(overlay);
-                    overlay.Renderer = new SimpleRenderer(new SimpleMarkerSymbol(SimpleMarkerSymbolStyle.X, System.Drawing.Color.Red, 12));
+                    overlay.Renderer = new Esri.ArcGISRuntime.Symbology.SimpleRenderer(
+                        new Esri.ArcGISRuntime.Symbology.SimpleMarkerSymbol(
+                            Esri.ArcGISRuntime.Symbology.SimpleMarkerSymbolStyle.X, System.Drawing.Color.Red, 12));
                 }
                 while (overlay.Graphics.Count > 0)
                 {
@@ -517,7 +444,7 @@ namespace MapBoard.UI.GpxToolbox
 
                 ContextMenu menu = new ContextMenu()
                 {
-                    Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint,
+                    Placement = PlacementMode.MousePoint,
                     HorizontalOffset = 20,
                     VerticalOffset = 20,
                 };
@@ -526,10 +453,8 @@ namespace MapBoard.UI.GpxToolbox
                 {
                     mapPoint = new MapPoint(mapPoint.X, mapPoint.Y, point.Z.Value, mapPoint.SpatialReference);
                     mapPoint = mapPoint.ToWgs84();
-                    // mapPoint = new MapPoint(mapPoint.X, mapPoint.Y, oldZ, mapPoint.SpatialReference);
                     point.X = mapPoint.X;
                     point.Y = mapPoint.Y;
-                    //point.Z = mapPoint.Z;
                     while (overlay.Graphics.Count > 0)
                     {
                         overlay.Graphics.RemoveAt(overlay.Graphics.Count - 1);
@@ -551,33 +476,22 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 单击删除点菜单
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void DeletePointMenu_Click(object sender, RoutedEventArgs e)
         {
-            var deletingPoints = grdPoints.SelectedItems.Cast<GpxPoint>().ToHashSet();
-
-            List<GpxPoint> newPoints = new List<GpxPoint>();
-
-            foreach (var point in GpxTrack.Points)
+            if (ViewModel.GpxTrack == null)
             {
-                if (!deletingPoints.Contains(point))
-                {
-                    newPoints.Add(point);
-                }
+                return;
             }
-            GpxTrack.UpdatePoints(new ObservableCollection<GpxPoint>(newPoints));
+            ViewModel.DeletePoints(ViewModel.GpxTrack, grdPoints.SelectedItems.Cast<GpxPoint>());
             ReloadTrack();
         }
 
         /// <summary>
         /// 单击插入点菜单
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void InsertPointButton_Click(object sender, RoutedEventArgs e)
         {
-            var points = grdPoints.SelectedItems.Cast<GpxPoint>().ToArray();
+            GpxPoint[] points = grdPoints.SelectedItems.Cast<GpxPoint>().ToArray();
             if (points.Length == 0)
             {
                 SnakeBar.ShowError("请先选择一个或多个点");
@@ -588,25 +502,17 @@ namespace MapBoard.UI.GpxToolbox
                 SnakeBar.ShowError("请只选择一个点");
                 return;
             }
-            int index = grdPoints.SelectedIndex;
-            if ((sender as FrameworkElement).Tag.Equals("After"))
+            bool after = (sender as FrameworkElement).Tag.Equals("After");
+            GpxPoint inserted = ViewModel.InsertPoint(ViewModel.GpxTrack, points[0], after);
+            if (inserted != null)
             {
-                index++;
+                grdPoints.SelectedItem = inserted;
             }
-
-            GpxPoint point = points[0].Clone() as GpxPoint;
-            GpxTrack.Points.Insert(index, point);
-            //arcMap.gpxPointAndGraphics.Add(point,)
-            //arcMap.pointToTrackInfo.Add(point, GpxTrack);
-            //arcMap.pointToTrajectoryInfo.Add(point, GpxTrack);
-            grdPoints.SelectedItem = point;
         }
 
         /// <summary>
         /// 选择了一个地图点
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void MapPointSelected(object sender, GpxMapView.PointSelectedEventArgs e)
         {
             if (arcMap.MapTapMode == GpxMapView.MapTapModes.SelectedLayer)
@@ -627,12 +533,9 @@ namespace MapBoard.UI.GpxToolbox
             Cursor = Cursors.Arrow;
         }
 
-
         /// <summary>
         /// 某个点被选中
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void PointsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             // 有没有高程与“能否在地图上选中这个点”无关，只排除明显无效的坐标
@@ -649,22 +552,20 @@ namespace MapBoard.UI.GpxToolbox
         /// <summary>
         /// 单击速度菜单
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void SpeedMenuItemClick(object sender, RoutedEventArgs e)
         {
+            if (ViewModel.GpxTrack == null || grdPoints.SelectedItem is not GpxPoint point)
+            {
+                return;
+            }
             int? num = await CommonDialog.ShowIntInputDialogAsync("请选择单边采样率");
             if (num.HasValue)
             {
-                double speed = GpxTrack.Points.GetSpeed(grdPoints.SelectedItem as GpxPoint, num.Value);
+                double speed = ViewModel.ComputeSpeed(ViewModel.GpxTrack, point, num.Value);
                 await CommonDialog.ShowOkDialogAsync("速度为：" + speed.ToString("0.00") + "m/s，" + (3.6 * speed).ToString("0.00") + "km/h");
             }
         }
 
-
         #endregion 点菜单
-
-
-
     }
 }

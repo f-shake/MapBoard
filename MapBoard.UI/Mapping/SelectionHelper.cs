@@ -12,7 +12,7 @@ using System.Windows;
 using System.Windows.Input;
 using MapBoard.UI;
 using MapBoard.Util;
-using MapBoard.Wpf.Threading;
+using MapBoard.Presentation.Threading;
 using System.ComponentModel;
 
 namespace MapBoard.Mapping

@@ -1,4 +1,4 @@
-﻿<dialog:LayerDialogBase
+<dialog:LayerDialogBase
     x:Class="MapBoard.UI.Dialog.DefinitionExpressionDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -16,7 +16,6 @@
     Width="600"
     Height="400"
     ui:WindowHelper.UseModernWindowStyle="True"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
     ResizeMode="CanResize"
     ShowInTaskbar="True"
     mc:Ignorable="d">

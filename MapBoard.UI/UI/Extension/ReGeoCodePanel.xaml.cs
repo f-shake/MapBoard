@@ -1,197 +1,141 @@
-﻿using System;
-using System.Windows;
-using System.Windows.Input;
 using Esri.ArcGISRuntime.Geometry;
-using MapBoard.Extension;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media.Animation;
 using MapBoard.Mapping;
-using System.ComponentModel;
-using MapBoard.Wpf.CommonDialog;
-using System.Windows.Controls;
-using Esri.ArcGISRuntime.Mapping;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Panels;
+using MapBoard.UI.Services;
 using MapBoard.Util;
-using Esri.ArcGISRuntime.UI.Controls;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using ArcMapView = Esri.ArcGISRuntime.UI.Controls.MapView;
 
 namespace MapBoard.UI.Extension
 {
     /// <summary>
-    /// 地理逆编码面板
+    /// 地理逆编码面板。状态与查询流程在 <see cref="ReGeoCodePanelViewModel"/>；
+    /// 这里只保留地图选点、设备定位取值与按钮防重入。
     /// </summary>
     public partial class ReGeoCodePanel : ExtensionPanelBase
     {
-        private int radius = 1000;
-
-        private PoiInfo selectedPoi;
+        private readonly IReGeoCodeService reGeoService;
+        private readonly IDialogService dialog;
+        private readonly ILoggerAdapter logger;
 
         public ReGeoCodePanel()
         {
-            if (ExtensionUtility.ReGeoCodeEngines.Count > 0)
-            {
-                SelectedReGeoCodeEngine = ExtensionUtility.ReGeoCodeEngines[0];
-            }
+            reGeoService = AppServices.GetRequiredService<IReGeoCodeService>();
+            dialog = AppServices.GetRequiredService<IDialogService>();
+            logger = AppServices.GetService<ILoggerAdapter>();
             InitializeComponent();
+            Loaded += ReGeoCodePanel_Loaded;
+            Unloaded += ReGeoCodePanel_Unloaded;
         }
 
         /// <summary>
-        /// 搜索点
+        /// 面板的状态。
         /// </summary>
-        public Location Point { get; set; }
+        public ReGeoCodePanelViewModel ViewModel { get; private set; }
+
+        /// <inheritdoc />
+        protected override void OnViewInitialized()
+        {
+            ViewModel = new ReGeoCodePanelViewModel(
+                reGeoService,
+                new OverlayService(MapView as IMapBoardGeoView),
+                dialog,
+                logger,
+                p => p.ToMapPoint(),
+                SupportsMapPicking);
+            DataContext = ViewModel;
+            SubscribeLocationDisplay();
+        }
 
         /// <summary>
-        /// 搜索半径
+        /// 侧栏切 Tab 时内容会先 Unloaded 再 Loaded，而 Initialize 只调一次——
+        /// 所以在 Loaded 里重新订阅（先退订再订阅，保证幂等）。
         /// </summary>
-        public int Radius
+        private void ReGeoCodePanel_Loaded(object sender, RoutedEventArgs e)
         {
-            get => radius;
-            set
+            SubscribeLocationDisplay();
+        }
+
+        private void SubscribeLocationDisplay()
+        {
+            if (ViewModel == null)
             {
-                if (value < 1)
-                {
-                    radius = 1;
-                }
-                else if (value > 3000)
-                {
-                    radius = 3000;
-                }
-                radius = value;
+                return;
+            }
+            if (MapView is ArcMapView mapView && mapView.LocationDisplay != null)
+            {
+                ViewModel.IsLocationDisplayStarted = mapView.LocationDisplay.Started;
+                mapView.LocationDisplay.PropertyChanged -= LocationDisplay_PropertyChanged;
+                mapView.LocationDisplay.PropertyChanged += LocationDisplay_PropertyChanged;
             }
         }
 
-        /// <summary>
-        /// 搜索结果
-        /// </summary>
-        public LocationInfo SearchResult { get; set; }
-
-        /// <summary>
-        /// 选中的POI
-        /// </summary>
-        public PoiInfo SelectedPoi
+        private void ReGeoCodePanel_Unloaded(object sender, RoutedEventArgs e)
         {
-            get => selectedPoi;
-            set
+            if (MapView is ArcMapView mapView && mapView.LocationDisplay != null)
             {
-                selectedPoi = value;
-                Overlay.SelectPoi(value);
+                mapView.LocationDisplay.PropertyChanged -= LocationDisplay_PropertyChanged;
             }
         }
 
-        /// <summary>
-        /// 使用的搜索引擎
-        /// </summary>
-        public IReGeoCodeEngine SelectedReGeoCodeEngine { get; set; }
+        private void LocationDisplay_PropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (MapView is ArcMapView mapView && mapView.LocationDisplay != null)
+            {
+                ViewModel.IsLocationDisplayStarted = mapView.LocationDisplay.Started;
+            }
+        }
 
-        /// <summary>
-        /// 单击选择点按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void ChoosePointButton_Click(object sender, RoutedEventArgs e)
         {
             MapPoint point = await GetPointAsync();
-            if (point != null)
-            {
-                point = GeometryEngine.Project(point, SpatialReferences.Wgs84) as MapPoint;
-                Point = point.ToLocation();
-                Overlay.ShowLocation(point);
-            }
+            ViewModel.SetPoint(point);
         }
 
-        /// <summary>
-        /// 单击清除搜索结果按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void ClearSearchButton_Click(object sender, RoutedEventArgs e)
         {
-            Overlay.ClearLocation();
-            Overlay.ClearPois();
-            SearchResult = null;
+            ViewModel.Clear();
         }
 
-        /// <summary>
-        /// 单击设置为当前设备位置点按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void LocationPointButton_Click(object sender, RoutedEventArgs e)
         {
-            if (MapView is MapView m)
+            if (MapView is ArcMapView mapView)
             {
-                if (m.LocationDisplay.Location == null)
+                if (mapView.LocationDisplay.Location == null)
                 {
-                    CommonDialog.ShowErrorDialogAsync("目前还未成功定位");
+                    _ = dialog.ShowErrorAsync("目前还未成功定位");
                     return;
                 }
-                MapPoint point = GeometryEngine.Project(m.LocationDisplay.MapLocation, SpatialReferences.Wgs84) as MapPoint;
-
-                Point = point.ToLocation();
+                ViewModel.SetPointFromLocation(mapView.LocationDisplay.MapLocation);
             }
             else
             {
-                CommonDialog.ShowErrorDialogAsync("不支持该地图");
+                _ = dialog.ShowErrorAsync("不支持该地图");
             }
         }
 
-        /// <summary>
-        /// 位置文本框如果得到焦点，就需要保证<see cref="Point"/>不为空
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void LocationTextBox_GotFocus(object sender, RoutedEventArgs e)
         {
-            Point ??= new Location();
+            ViewModel.EnsurePoint();
         }
 
-        /// <summary>
-        /// 单击搜索按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void SearchButton_Click(object sender, RoutedEventArgs e)
         {
-            if (SelectedReGeoCodeEngine == null)
-            {
-                await CommonDialog.ShowErrorDialogAsync("没有选择任何POI搜索引擎");
-                return;
-            }
-            if (Point == null || Point.Longitude * Point.Latitude == 0)
-            {
-                await CommonDialog.ShowErrorDialogAsync("请先设置点的经纬度");
-                return;
-            }
-            if ((sender as Button).IsEnabled == false)
+            if (sender is not Button button || !button.IsEnabled)
             {
                 return;
             }
             try
             {
-                (sender as Button).IsEnabled = false;
-
-                SearchResult = await SelectedReGeoCodeEngine.SearchAsync(Point.ToMapPoint(), Radius);
-                Overlay.ShowPois(SearchResult.Pois);
-            }
-            catch (Exception ex)
-            {
-                App.Log.Error("搜索失败", ex);
-                await CommonDialog.ShowErrorDialogAsync(ex, "搜索失败");
+                button.IsEnabled = false;
+                await ViewModel.SearchAsync();
             }
             finally
             {
-                (sender as Button).IsEnabled = true;
-            }
-        }
-
-        /// <summary>
-        /// 文本框按Enter进行搜索
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void TextBox_PreviewKeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.Enter)
-            {
-                btnSearch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                button.IsEnabled = true;
             }
         }
     }

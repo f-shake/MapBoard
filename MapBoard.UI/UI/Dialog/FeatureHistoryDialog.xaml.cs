@@ -1,40 +1,42 @@
 using MapBoard.Mapping;
+using MapBoard.Mapping.Model;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Dialogs;
+using MapBoard.UI.Services;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using MapBoard.Util;
-using MapBoard.Wpf.CommonDialog;
-using Esri.ArcGISRuntime.Data;
-using System.Diagnostics;
-using MapBoard.Mapping.Model;
+using System.Windows.Input;
 
 namespace MapBoard.UI.Dialog
 {
     /// <summary>
-    /// 要素历史对话框
+    /// 要素历史对话框。撤销算法在 <see cref="FeatureHistoryViewModel"/>；
+    /// 这里保留滚动、窗口禁用与按钮事件桥接。
     /// </summary>
     public partial class FeatureHistoryDialog : LayerDialogBase
     {
         private FeatureHistoryDialog(Window owner, IMapLayerInfo layer, MainMapView arcMap) : base(owner, layer, arcMap)
         {
+            ViewModel = new FeatureHistoryViewModel(
+                layer,
+                AppServices.GetRequiredService<IDialogService>(),
+                AppServices.GetService<ILoggerAdapter>());
             InitializeComponent();
+            DataContext = ViewModel;
             Title = "操作历史记录 - " + layer.Name;
             layer.Histories.CollectionChanged += Histories_CollectionChanged;
             arcMap.BoardTaskChanged += ArcMap_BoardTaskChanged;
         }
 
         /// <summary>
-        /// 创建或打开图层对应的<see cref="FeatureHistoryDialog"/>
+        /// 对话框的状态。
         /// </summary>
-        /// <param name="owner"></param>
-        /// <param name="layer"></param>
-        /// <param name="mapView"></param>
-        /// <returns></returns>
+        public FeatureHistoryViewModel ViewModel { get; }
+
+        /// <summary>
+        /// 创建或打开图层对应的对话框。
+        /// </summary>
         public static FeatureHistoryDialog Get(Window owner, IMapLayerInfo layer, MainMapView mapView)
         {
             return GetInstance(layer, () => new FeatureHistoryDialog(owner, layer, mapView));
@@ -53,8 +55,6 @@ namespace MapBoard.UI.Dialog
         /// <summary>
         /// 仅在普通状态下可编辑
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void ArcMap_BoardTaskChanged(object sender, BoardTaskChangedEventArgs e)
         {
             IsEnabled = e.NewTask == BoardTask.Ready;
@@ -63,8 +63,6 @@ namespace MapBoard.UI.Dialog
         /// <summary>
         /// 历史改变，自动移到最下
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void Histories_CollectionChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
         {
             scr.ScrollToEnd();
@@ -73,73 +71,20 @@ namespace MapBoard.UI.Dialog
         /// <summary>
         /// 单击撤销按钮
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private async void UndoButton_Click(object sender, RoutedEventArgs e)
         {
+            if ((sender as Button)?.DataContext is not FeaturesChangedEventArgs current)
+            {
+                return;
+            }
             IsEnabled = false;
             Owner.IsEnabled = false;
-            FeaturesChangedEventArgs current = (sender as Button).DataContext as FeaturesChangedEventArgs;
-            var layer = Layer as IMapLayerInfo;
-            Debug.Assert(current != null);
-            Debug.Assert(layer != null);
-            int index = layer.Histories.IndexOf(current);
-            int count = layer.Histories.Count;
             try
             {
-                List<FeaturesChangedEventArgs> changes = new List<FeaturesChangedEventArgs>();
-                for (int i = count - 1; i >= index; i--)
-                {
-                    changes.Add(layer.Histories[i]);
-                }
-                foreach (var change in changes)
-                {
-                    if (change.AddedFeatures != null)
-                    {
-                        await layer.DeleteFeaturesAsync(change.AddedFeatures, FeaturesChangedSource.Undo);
-                    }
-                    else if (change.DeletedFeatures != null)
-                    {
-                        await layer.AddFeaturesAsync(change.DeletedFeatures, FeaturesChangedSource.Undo);
-                    }
-                    else if (change.UpdatedFeatures != null)
-                    {
-                        List<UpdatedFeature> newFeature = new List<UpdatedFeature>();
-                        foreach (var feature in change.UpdatedFeatures)
-                        {
-                            newFeature.Add(new UpdatedFeature(feature.Feature));
-                            feature.Feature.Geometry = feature.OldGeometry;
-                            foreach (var attr in feature.OldAttributes.Where(p => !FieldExtension.IsIdField(p.Key)))
-                            {
-                                try
-                                {
-                                    feature.Feature.SetAttributeValue(attr.Key, attr.Value);
-                                }
-                                catch (Exception ex)
-                                {
-                                    App.Log.Error("设置属性失败", ex);
-                                }
-                            }
-                        }
-                        await layer.UpdateFeaturesAsync(newFeature, FeaturesChangedSource.Undo);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                App.Log.Error("撤销失败", ex);
-                IsEnabled = true;
-                await CommonDialog.ShowErrorDialogAsync(ex, "撤销失败");
+                await ViewModel.UndoAsync(current);
             }
             finally
             {
-                // 只把本次被撤销的条目（index 及之后的）标记为不可撤销，
-                // 且用实时数量而不是进入方法时捕获的旧 count
-                int currentCount = layer.Histories.Count;
-                for (int i = index; i < currentCount; i++)
-                {
-                    layer.Histories[i].CanUndo = false;
-                }
                 IsEnabled = true;
                 Owner.IsEnabled = true;
             }
@@ -148,18 +93,13 @@ namespace MapBoard.UI.Dialog
         /// <summary>
         /// 鼠标移到撤销按钮上，显示共撤销几步
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void UndoButton_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+        private void UndoButton_MouseEnter(object sender, MouseEventArgs e)
         {
-            FeaturesChangedEventArgs current = (sender as Button).DataContext as FeaturesChangedEventArgs;
-
-            var layer = Layer as IMapLayerInfo;
-            Debug.Assert(current != null);
-            Debug.Assert(layer != null);
-            int index = layer.Histories.IndexOf(current);
-            int count = layer.Histories.Count;
-            (sender as Button).ToolTip = $"撤销{count - index}条操作";
+            if ((sender as Button)?.DataContext is not FeaturesChangedEventArgs current)
+            {
+                return;
+            }
+            (sender as Button).ToolTip = $"撤销{ViewModel.GetUndoCount(current)}条操作";
         }
     }
 }

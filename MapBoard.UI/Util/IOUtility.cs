@@ -374,10 +374,10 @@ namespace MapBoard.Util
 
             try
             {
-                IReadOnlyList<Feature> features = null;
-                await Importer.ImportGpxAsync(path, layer);
+                IList<Feature> features = await Importer.ImportGpxAsync(path, layer);
                 SnakeBar snake = new SnakeBar(owner);
-                snake.ShowButton = true;
+                // D13：原来的返回值被丢弃，「查看」按钮永远拿不到要素；要素为空时按钮也不该出现
+                snake.ShowButton = features != null && features.Count > 0;
                 snake.ButtonContent = "查看";
                 snake.ButtonClick += async (p1, p2) =>
                 {
