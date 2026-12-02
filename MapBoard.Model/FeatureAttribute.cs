@@ -1,9 +1,4 @@
-﻿#define ERROR
-
-using FzLib.Programming;
-using PropertyChanged;
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 
@@ -12,6 +7,11 @@ namespace MapBoard.Model
     /// <summary>
     /// 单个要素属性
     /// </summary>
+    /// <remarks>
+    /// B6 起去掉 PropertyChanged.Fody：原来的 `[AlsoNotifyFor(nameof(Value))]` 改成在 setter 里显式通知，
+    /// 通知集合与迁移前一致，但因为不再叠加 Fody 的注入，同一属性只发一次。
+    /// 五个 typed 值属性的 setter 带类型校验，不能机械换成 SetProperty，故保留字段赋值 + 显式通知。
+    /// </remarks>
     public class FeatureAttribute : FieldInfo
     {
         private object attrValue;
@@ -25,6 +25,7 @@ namespace MapBoard.Model
         private long? intValue;
 
         private string textValue;
+
         public FeatureAttribute()
         {
         }
@@ -39,11 +40,9 @@ namespace MapBoard.Model
         /// </summary>
         public static string DateTimeFormat { get; set; } = "yyyy-MM-dd HH:mm:ss";
 
-
         /// <summary>
         /// 日期时间型值
         /// </summary>
-        [AlsoNotifyFor(nameof(Value))]
         public DateTime? DateTimeValue
         {
             get => dateTimeValue;
@@ -55,13 +54,14 @@ namespace MapBoard.Model
                 }
                 attrValue = value;
                 dateTimeValue = value;
+                OnPropertyChanged(nameof(DateTimeValue));
+                OnPropertyChanged(nameof(Value));
             }
         }
 
         /// <summary>
         /// 日期型值
         /// </summary>
-        [AlsoNotifyFor(nameof(Value))]
         public DateOnly? DateValue
         {
             get => dateValue;
@@ -73,13 +73,14 @@ namespace MapBoard.Model
                 }
                 attrValue = value;
                 dateValue = value;
+                OnPropertyChanged(nameof(DateValue));
+                OnPropertyChanged(nameof(Value));
             }
         }
 
         /// <summary>
         /// 浮点型值
         /// </summary>
-        [AlsoNotifyFor(nameof(Value))]
         public double? FloatValue
         {
             get => floatValue;
@@ -91,13 +92,14 @@ namespace MapBoard.Model
                 }
                 attrValue = value;
                 floatValue = value;
+                OnPropertyChanged(nameof(FloatValue));
+                OnPropertyChanged(nameof(Value));
             }
         }
 
         /// <summary>
         /// 整形值
         /// </summary>
-        [AlsoNotifyFor(nameof(Value))]
         public long? IntValue
         {
             get => intValue;
@@ -109,14 +111,14 @@ namespace MapBoard.Model
                 }
                 attrValue = value;
                 intValue = value;
-                this.Notify(nameof(IntValue), nameof(Value));
+                OnPropertyChanged(nameof(IntValue));
+                OnPropertyChanged(nameof(Value));
             }
         }
 
         /// <summary>
         /// 文本型值
         /// </summary>
-        [AlsoNotifyFor(nameof(Value))]
         public string TextValue
         {
             get => textValue;
@@ -128,6 +130,8 @@ namespace MapBoard.Model
                 }
                 attrValue = value;
                 textValue = value;
+                OnPropertyChanged(nameof(TextValue));
+                OnPropertyChanged(nameof(Value));
             }
         }
 
@@ -142,21 +146,22 @@ namespace MapBoard.Model
                 if (IsCompatibleType(value, out object newValue))
                 {
                     attrValue = newValue;
+                    // 空值对任何类型都合法，但强转 null 会 NRE——属性表里“新增一行”时就是这种状态（D64）
                     switch (Type)
                     {
-                        case FieldInfoType.Integer: intValue = (long)attrValue; break;
-                        case FieldInfoType.Float: floatValue = (double)attrValue; break;
-                        case FieldInfoType.Date: dateValue = (DateOnly)attrValue; break;
-                        case FieldInfoType.DateTime: dateTimeValue = (DateTime)attrValue; break;
+                        case FieldInfoType.Integer: intValue = attrValue == null ? null : (long)attrValue; break;
+                        case FieldInfoType.Float: floatValue = attrValue == null ? null : (double)attrValue; break;
+                        case FieldInfoType.Date: dateValue = attrValue == null ? null : (DateOnly)attrValue; break;
+                        case FieldInfoType.DateTime: dateTimeValue = attrValue == null ? null : (DateTime)attrValue; break;
                         case FieldInfoType.Text: textValue = (string)attrValue; break;
-                        default: throw new InvalidEnumArgumentException();
+                        default: throw new System.ComponentModel.InvalidEnumArgumentException();
                     };
                 }
                 else
                 {
                     Debug.Assert(false);
                 }
-                this.Notify(nameof(Value));
+                OnPropertyChanged(nameof(Value));
             }
         }
 

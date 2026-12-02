@@ -1,4 +1,5 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
+using MapBoard.Logging;
 using MapBoard.Util;
 using System;
 using System.Collections.Generic;
@@ -104,7 +105,7 @@ namespace MapBoard.IO.Formats.Gps
                             gpx.Author = await reader.ReadElementContentAsStringAsync();
                             break;
                         case "time":
-                            gpx.Time = DateTime.Parse(await reader.ReadElementContentAsStringAsync(), null, DateTimeStyles.AdjustToUniversal);
+                            gpx.Time = ParseTime(await reader.ReadElementContentAsStringAsync());
                             break;
 
                         case "extensions":
@@ -126,11 +127,11 @@ namespace MapBoard.IO.Formats.Gps
             {
                 if (reader.NodeType == XmlNodeType.Element && reader.Name == "distance")
                 {
-                    gpx.Distance = double.Parse(await reader.ReadElementContentAsStringAsync());
+                    gpx.Distance = ParseNumber(await reader.ReadElementContentAsStringAsync());
                 }
                 if (reader.NodeType == XmlNodeType.Element && reader.Name == "duration")
                 {
-                    gpx.Duration = TimeSpan.Parse(await reader.ReadElementContentAsStringAsync());
+                    gpx.Duration = ParseDuration(await reader.ReadElementContentAsStringAsync());
                 }
 
                 if (reader.NodeType == XmlNodeType.EndElement && reader.Name == "extensions")
@@ -150,9 +151,9 @@ namespace MapBoard.IO.Formats.Gps
             ["name"] = (g, v) => g.Name = v,
             ["author"] = (g, v) => g.Author = v,
             ["desc"] = (g, v) => g.Description = v,
-            ["distance"] = (g, v) => { if (double.TryParse(v, out double result)) g.Distance = result; },
-            ["duration"] = (g, v) => { if (TimeSpan.TryParse(v, out TimeSpan result)) g.Duration = result; },
-            ["time"] = (g, v) => { if (DateTime.TryParse(v, CultureInfo.CurrentCulture, DateTimeStyles.AdjustToUniversal, out DateTime time)) g.Time = time; },
+            ["distance"] = (g, v) => { if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double result)) g.Distance = result; },
+            ["duration"] = (g, v) => { if (TimeSpan.TryParse(v, CultureInfo.InvariantCulture, out TimeSpan result)) g.Duration = result; },
+            ["time"] = (g, v) => { if (DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out DateTime time)) g.Time = time; },
         };
 
         private static readonly Dictionary<string, Action<GpxTrack, string>> xml2TrackProperty = new Dictionary<string, Action<GpxTrack, string>>()
@@ -229,6 +230,53 @@ namespace MapBoard.IO.Formats.Gps
             parent.AppendChild(child);
         }
 
+        /// <summary>
+        /// 解析 GPX 里的数字。GPX 规范要求小数点用句点，因此先按不变文化解析；
+        /// 解析不了再按当前区域试一次，兼容旧版本在其它区域下按本地格式写出的文件（D18）。
+        /// </summary>
+        private static double ParseNumber(string text)
+        {
+            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+            {
+                return value;
+            }
+            if (double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value))
+            {
+                AppLogging.LogInfo($"GPX 数字“{text}”不是不变文化格式，已按当前区域解析");
+                return value;
+            }
+            throw new FormatException($"无法解析 GPX 中的数字“{text}”");
+        }
+
+        /// <summary>
+        /// 解析 GPX 里的时间。规范是 ISO 8601，同样先按不变文化；失败再按当前区域试一次。
+        /// </summary>
+        private static DateTime ParseTime(string text)
+        {
+            if (DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out DateTime value))
+            {
+                return value;
+            }
+            if (DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.AdjustToUniversal, out value))
+            {
+                AppLogging.LogInfo($"GPX 时间“{text}”不是不变文化格式，已按当前区域解析");
+                return value;
+            }
+            throw new FormatException($"无法解析 GPX 中的时间“{text}”");
+        }
+
+        /// <summary>
+        /// 解析 GPX 扩展里的时长，按不变文化（写出侧也用它）。
+        /// </summary>
+        private static TimeSpan ParseDuration(string text)
+        {
+            if (TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out TimeSpan value))
+            {
+                return value;
+            }
+            throw new FormatException($"无法解析 GPX 中的时长“{text}”");
+        }
+
         private static void LoadSegment(GpxSegment seg, XmlElement segmentNode)
         {
             foreach (XmlElement pointElement in segmentNode.GetElementsByTagName("trkpt"))
@@ -237,8 +285,8 @@ namespace MapBoard.IO.Formats.Gps
                 {
                     throw new FormatException("缺少必要属性lon或lat");
                 }
-                double x = double.Parse(pointElement.Attributes["lon"].Value);
-                double y = double.Parse(pointElement.Attributes["lat"].Value);
+                double x = ParseNumber(pointElement.Attributes["lon"].Value);
+                double y = ParseNumber(pointElement.Attributes["lat"].Value);
                 DateTime? time = null;
                 double? z = null;
                 Dictionary<string, string> extensions = new Dictionary<string, string>();
@@ -247,10 +295,10 @@ namespace MapBoard.IO.Formats.Gps
                     switch (child.Name)
                     {
                         case "time" when !string.IsNullOrWhiteSpace(child.InnerText):
-                            time = DateTime.Parse(child.InnerText, null, DateTimeStyles.AdjustToUniversal);
+                            time = ParseTime(child.InnerText);
                             break;
                         case "ele" when !string.IsNullOrWhiteSpace(child.InnerText):
-                            z = double.Parse(child.InnerText);
+                            z = ParseNumber(child.InnerText);
                             break;
                         default:
                             extensions.Add(child.Name, child.InnerText);
@@ -326,23 +374,23 @@ namespace MapBoard.IO.Formats.Gps
             {
                 metadataElement.AppendElement("desc", gpx.Description);
             }
-            metadataElement.AppendElement("time", gpx.Time.ToString(GpxTimeFormat));
+            metadataElement.AppendElement("time", gpx.Time.ToString(GpxTimeFormat, CultureInfo.InvariantCulture));
 
             var boundsElement = doc.CreateElement("bounds");
             var extent = gpx.GetPoints().GetExtent();
-            boundsElement.AppendElement("minlat", extent.YMin.ToString());
-            boundsElement.AppendElement("minlon", extent.XMin.ToString());
-            boundsElement.AppendElement("maxlat", extent.YMax.ToString());
-            boundsElement.AppendElement("maxlon", extent.XMax.ToString());
+            boundsElement.AppendElement("minlat", extent.YMin.ToString(CultureInfo.InvariantCulture));
+            boundsElement.AppendElement("minlon", extent.XMin.ToString(CultureInfo.InvariantCulture));
+            boundsElement.AppendElement("maxlat", extent.YMax.ToString(CultureInfo.InvariantCulture));
+            boundsElement.AppendElement("maxlon", extent.XMax.ToString(CultureInfo.InvariantCulture));
             metadataElement.AppendChild(boundsElement);
 
             var metadataExtensionsElement = doc.CreateElement("extensions");
-            metadataExtensionsElement.AppendElement("distance", Math.Round(gpx.Tracks.Sum(p => p.GetPoints().GetDistance()), 2).ToString());
+            metadataExtensionsElement.AppendElement("distance", Math.Round(gpx.Tracks.Sum(p => p.GetPoints().GetDistance()), 2).ToString(CultureInfo.InvariantCulture));
             var durations = gpx.Tracks.Select(p => p.GetPoints().GetDuration());
             if (durations.All(p => p.HasValue))
             {
                 metadataExtensionsElement.AppendElement("duration", durations.Select(p => p.Value)
-                    .Aggregate(TimeSpan.Zero, (current, duration) => current.Add(duration)).ToString());
+                    .Aggregate(TimeSpan.Zero, (current, duration) => current.Add(duration)).ToString("c", CultureInfo.InvariantCulture));
             }
             foreach (var item in gpx.Extensions)
             {
@@ -405,15 +453,15 @@ namespace MapBoard.IO.Formats.Gps
             {
                 var pointElement = segElement.OwnerDocument.CreateElement("trkpt");
                 segElement.AppendChild(pointElement);
-                pointElement.SetAttribute("lon", point.X.ToString());
-                pointElement.SetAttribute("lat", point.Y.ToString());
+                pointElement.SetAttribute("lon", point.X.ToString(CultureInfo.InvariantCulture));
+                pointElement.SetAttribute("lat", point.Y.ToString(CultureInfo.InvariantCulture));
                 if (point.Z.HasValue)
                 {
-                    pointElement.AppendElement("ele", point.Z.ToString());
+                    pointElement.AppendElement("ele", point.Z.Value.ToString(CultureInfo.InvariantCulture));
                 }
                 if (point.Time.HasValue)
                 {
-                    pointElement.AppendElement("time", point.Time.Value.ToString(GpxTimeFormat));
+                    pointElement.AppendElement("time", point.Time.Value.ToString(GpxTimeFormat, CultureInfo.InvariantCulture));
                 }
                 AppendExtensions(point, pointElement);
             }
@@ -437,3 +485,4 @@ namespace MapBoard.IO.Formats.Gps
         #endregion
     }
 }
+

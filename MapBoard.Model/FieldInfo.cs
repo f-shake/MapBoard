@@ -1,4 +1,5 @@
-﻿using System;
+using CommunityToolkit.Mvvm.ComponentModel;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -10,10 +11,17 @@ namespace MapBoard.Model
     /// <summary>
     /// 字段信息
     /// </summary>
+    /// <remarks>
+    /// B6 起去掉 PropertyChanged.Fody，改由 <see cref="ObservableObject.SetProperty{T}"/> 显式通知。
+    /// </remarks>
     [DebuggerDisplay("Name={Name} Disp={DisplayName} Type={Type}")]
-    public class FieldInfo : INotifyPropertyChanged, ICloneable
+    public class FieldInfo : ObservableObject, ICloneable
     {
         public const int MaxFieldNameLength = 200;
+
+        private string displayName = "";
+        private string name;
+        private FieldInfoType type;
 
         public FieldInfo(string name, string displayName, FieldInfoType type)
         {
@@ -26,22 +34,32 @@ namespace MapBoard.Model
         {
         }
 
-        public event PropertyChangedEventHandler PropertyChanged;
-
         /// <summary>
         /// 显示名（别名）
         /// </summary>
-        public string DisplayName { get; set; } = "";
+        public string DisplayName
+        {
+            get => displayName;
+            set => SetProperty(ref displayName, value);
+        }
 
         /// <summary>
         /// 字段名
         /// </summary>
-        public string Name { get; set; }
+        public string Name
+        {
+            get => name;
+            set => SetProperty(ref name, value);
+        }
 
         /// <summary>
         /// 字段类型
         /// </summary>
-        public FieldInfoType Type { get; set; }
+        public FieldInfoType Type
+        {
+            get => type;
+            set => SetProperty(ref type, value);
+        }
 
         public static bool IsCompatibleType(FieldInfoType type, object propertyValue, out object value)
         {

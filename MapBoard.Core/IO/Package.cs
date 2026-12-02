@@ -66,16 +66,29 @@ namespace MapBoard.IO
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
             }
             DirectoryInfo directory = PathUtility.GetTempDir();
+            try
+            {
+                Geodatabase newMgdb = await Geodatabase.CreateAsync(Path.Combine(directory.FullName, MobileGeodatabase.MgdbFileName));
+                try
+                {
+                    await CopyTableToMgdbRebuildAsync(mgdbLayer.Table, newMgdb);
+                }
+                finally
+                {
+                    // D38：异常路径上也要关库，否则 Esri 还占着临时目录里的文件，最后那个 TryDeleteDirectory 必然失败
+                    newMgdb.Close();
+                }
 
 
-            Geodatabase newMgdb = await Geodatabase.CreateAsync(Path.Combine(directory.FullName, MobileGeodatabase.MgdbFileName));
-            await CopyTableToMgdbRebuildAsync(mgdbLayer.Table, newMgdb);
-            newMgdb.Close();
+                File.WriteAllText(Path.Combine(directory.FullName, MapLayerCollection.LayerFileName), Newtonsoft.Json.JsonConvert.SerializeObject(layer));
 
-
-            File.WriteAllText(Path.Combine(directory.FullName, MapLayerCollection.LayerFileName), Newtonsoft.Json.JsonConvert.SerializeObject(layer));
-
-            await ZipDirAsync(directory.FullName, path);
+                await ZipDirAsync(directory.FullName, path);
+            }
+            finally
+            {
+                // D38：临时目录原来从不清理，每次导出都在 %TEMP% 留一份完整的库副本
+                PathUtility.TryDeleteDirectory(directory);
+            }
         }
 
         /// <summary>
@@ -92,23 +105,38 @@ namespace MapBoard.IO
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
             }
             DirectoryInfo directory = PathUtility.GetTempDir();
-            if (copyOnly)
+            try
             {
-                await MobileGeodatabase.CopyToDirAsync(directory.FullName);
-            }
-            else
-            {
-                Geodatabase newMgdb = await Geodatabase.CreateAsync(Path.Combine(directory.FullName, MobileGeodatabase.MgdbFileName));
-                //不知道为什么，这里GeodatabaseFeatureTables中有些Table，没有Load，可能是其他代码的问题，导致出现了部分废弃的表
-                foreach (var table in MobileGeodatabase.Current.GeodatabaseFeatureTables.Where(p=>p.LoadStatus==Esri.ArcGISRuntime.LoadStatus.Loaded))
+                if (copyOnly)
                 {
-                    await CopyTableToMgdbRebuildAsync(table, newMgdb);
+                    await MobileGeodatabase.CopyToDirAsync(directory.FullName);
                 }
-                newMgdb.Close();
-            }
-            layers.Save(Path.Combine(directory.FullName, MapLayerCollection.LayersFileName));
+                else
+                {
+                    Geodatabase newMgdb = await Geodatabase.CreateAsync(Path.Combine(directory.FullName, MobileGeodatabase.MgdbFileName));
+                    try
+                    {
+                        //不知道为什么，这里GeodatabaseFeatureTables中有些Table，没有Load，可能是其他代码的问题，导致出现了部分废弃的表
+                        foreach (var table in MobileGeodatabase.Current.GeodatabaseFeatureTables.Where(p => p.LoadStatus == Esri.ArcGISRuntime.LoadStatus.Loaded))
+                        {
+                            await CopyTableToMgdbRebuildAsync(table, newMgdb);
+                        }
+                    }
+                    finally
+                    {
+                        // D38：异常路径上也要关库，否则临时目录删不掉（复核第 2 轮指出这处漏了）
+                        newMgdb.Close();
+                    }
+                }
+                layers.Save(Path.Combine(directory.FullName, MapLayerCollection.LayersFileName));
 
-            await ZipDirAsync(directory.FullName, path);
+                await ZipDirAsync(directory.FullName, path);
+            }
+            finally
+            {
+                // D38：见 ExportLayerAsync——备份/导出地图包都会整库复制进临时目录
+                PathUtility.TryDeleteDirectory(directory);
+            }
         }
 
         /// <summary>
@@ -117,44 +145,65 @@ namespace MapBoard.IO
         /// <param name="path"></param>
         public static async Task ImportLayerAsync(string path, MapLayerCollection layers)
         {
-
-            var tempDir = PathUtility.GetTempDir().FullName;
-
-            ZipFile.ExtractToDirectory(path, tempDir);
-
-            MgdbMapLayerInfo layer = Newtonsoft.Json.JsonConvert.DeserializeObject<MgdbMapLayerInfo>(
-                   File.ReadAllText(Path.Combine(tempDir, MapLayerCollection.LayerFileName)));
-
-            var mgdbPath = Path.Combine(tempDir, MobileGeodatabase.MgdbFileName);
-
-            if (File.Exists(mgdbPath))
+            DirectoryInfo tempDirectoryInfo = PathUtility.GetTempDir();
+            string tempDir = tempDirectoryInfo.FullName;
+            try
             {
-                var layerMgdb = await Geodatabase.OpenAsync(mgdbPath);
-                var oldTable = layerMgdb.GetGeodatabaseFeatureTable(layer.SourceName) ?? throw new Exception("图层包中的数据库找不到对应的图层表");
-                await oldTable.LoadAsync();
-                //这里后面需要考虑一下名称一致的问题，写一个函数，用来生成不重复的文件名
-                layer = layer.Clone() as MgdbMapLayerInfo;//重新生成SourceName
-                await CopyTableToMgdbRebuildAsync(oldTable, MobileGeodatabase.Current, layer.SourceName);
-                layerMgdb.Close();
-            }
-            else if (File.Exists(Path.Combine(tempDir, $"{layer.Name}.shp")))
-            {
-                var shp = Path.Combine(tempDir, $"{layer.Name}.shp");
-                ShapefileFeatureTable shpTable = new ShapefileFeatureTable(shp);
-                await shpTable.LoadAsync();
-                await PackageMigration.ImportOldVersionFeatureTableAsync(layer.SourceName, shpTable, layer.Fields);
-                shpTable.Close();
-            }
-            else
-            {
-                throw new Exception($"找不到图层{layer.Name}的可导入源（包括gdb和shp）");
-            }
+                ZipFile.ExtractToDirectory(path, tempDir);
 
-            if (layers.Any(p => p.Name == layer.Name))
-            {
-                layer.Name = GetNoDuplicateName(layer.Name, layers.Select(p => p.Name));
+                MgdbMapLayerInfo layer = Newtonsoft.Json.JsonConvert.DeserializeObject<MgdbMapLayerInfo>(
+                       File.ReadAllText(Path.Combine(tempDir, MapLayerCollection.LayerFileName)));
+
+                var mgdbPath = Path.Combine(tempDir, MobileGeodatabase.MgdbFileName);
+
+                if (File.Exists(mgdbPath))
+                {
+                    var layerMgdb = await Geodatabase.OpenAsync(mgdbPath);
+                    try
+                    {
+                        var oldTable = layerMgdb.GetGeodatabaseFeatureTable(layer.SourceName) ?? throw new Exception("图层包中的数据库找不到对应的图层表");
+                        await oldTable.LoadAsync();
+                        //这里后面需要考虑一下名称一致的问题，写一个函数，用来生成不重复的文件名
+                        layer = layer.Clone() as MgdbMapLayerInfo;//重新生成SourceName
+                        await CopyTableToMgdbRebuildAsync(oldTable, MobileGeodatabase.Current, layer.SourceName);
+                    }
+                    finally
+                    {
+                        // D38：异常路径上也要关库，否则临时目录删不掉
+                        layerMgdb.Close();
+                    }
+                }
+                else if (File.Exists(Path.Combine(tempDir, $"{layer.Name}.shp")))
+                {
+                    var shp = Path.Combine(tempDir, $"{layer.Name}.shp");
+                    ShapefileFeatureTable shpTable = new ShapefileFeatureTable(shp);
+                    try
+                    {
+                        await shpTable.LoadAsync();
+                        await PackageMigration.ImportOldVersionFeatureTableAsync(layer.SourceName, shpTable, layer.Fields);
+                    }
+                    finally
+                    {
+                        // D38：异常路径上也要关表，否则临时目录删不掉（复核第 2 轮指出这处漏了）
+                        shpTable.Close();
+                    }
+                }
+                else
+                {
+                    throw new Exception($"找不到图层{layer.Name}的可导入源（包括gdb和shp）");
+                }
+
+                if (layers.Any(p => p.Name == layer.Name))
+                {
+                    layer.Name = GetNoDuplicateName(layer.Name, layers.Select(p => p.Name));
+                }
+                await layers.AddAndLoadAsync(layer);
             }
-            await layers.AddAndLoadAsync(layer);
+            finally
+            {
+                // D38：解包出来的临时目录原来从不清理
+                PathUtility.TryDeleteDirectory(tempDirectoryInfo);
+            }
         }
 
         /// <summary>

@@ -1,51 +1,43 @@
-﻿using MapBoard.Wpf.Converters;
 using MapBoard.Model;
 using MapBoard.Query;
+using MapBoard.Presentation.ViewModels;
 using MapBoard.Wpf.CommonDialog;
-using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Globalization;
-using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
 
 namespace MapBoard.UI.Dialog
 {
+    /// <summary>
+    /// SQL 条件构造对话框。条件集合与增删在 <see cref="QuerySqlBuilderViewModel"/>；
+    /// 删除按钮要从控件树取 DataContext，这一句留在 code-behind。
+    /// </summary>
     public partial class QuerySqlBuilderDialog : CommonDialog
     {
         public QuerySqlBuilderDialog(ILayerInfo layer)
         {
-            Fields = layer.Fields;
+            ViewModel = new QuerySqlBuilderViewModel(layer);
+            ViewModel.Initialize();
             InitializeComponent();
-            // 初始添加一个条件
-            Items.Add(new SqlWhereClauseItem
-            {
-                IsFirstItem = true,
-                Field = Fields.FirstOrDefault()
-            });
+            DataContext = ViewModel;
         }
 
-        public IList<FieldInfo> Fields { get; }
-
-        public ObservableCollection<SqlWhereClauseItem> Items { get; } = new ObservableCollection<SqlWhereClauseItem>();
+        /// <summary>
+        /// 对话框的状态。
+        /// </summary>
+        public QuerySqlBuilderViewModel ViewModel { get; }
 
         private void AddCondition_Click(object sender, RoutedEventArgs e)
         {
-            Items.Add(new SqlWhereClauseItem
-            {
-                LogicalOperator = SqlLogicalOperator.And,
-                Field = Fields.FirstOrDefault()
-            });
+            ViewModel.AddCondition();
         }
 
         private void RemoveItemButton_Click(object sender, RoutedEventArgs e)
         {
-           if ((sender as Button).DataContext is SqlWhereClauseItem item)
+            if ((sender as Button)?.DataContext is SqlWhereClauseItem item)
             {
-                Items.Remove(item);
+                ViewModel.RemoveCondition(item);
             }
         }
     }
 }
+

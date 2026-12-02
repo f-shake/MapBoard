@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -20,6 +20,11 @@ namespace MapBoard.Util
 
         public static MapPoint BD09ToGCJ02(MapPoint MapPoint)
         {
+            // D54：同上，境外点原样返回
+            if (OutOfChina(MapPoint.Y, MapPoint.X))
+            {
+                return MapPoint;
+            }
             var bd_lat = MapPoint.Y;
             var bd_lon = MapPoint.X;
             double x = bd_lon - 0.0065;
@@ -33,6 +38,12 @@ namespace MapBoard.Util
 
         public static MapPoint WGS84ToGCJ02(MapPoint wgLoc)
         {
+            // D54：境外坐标不做偏移。原来这里无条件按中国区域的椭球参数加偏移，把境外点整体平移了数百米。
+            // 判定沿用 OutOfChina 的矩形口径（与其它 GCJ02 实现一致）；注意它是 lat 在前，而 MapPoint.X 是经度。
+            if (OutOfChina(wgLoc.Y, wgLoc.X))
+            {
+                return wgLoc;
+            }
             double num = TransformLat(wgLoc.X - 105.0, wgLoc.Y - 35.0);
             double num2 = TransformLon(wgLoc.X - 105.0, wgLoc.Y - 35.0);
             double d = wgLoc.Y / 180.0 * 3.1415926535897931;
@@ -46,6 +57,12 @@ namespace MapBoard.Util
 
         public static MapPoint WGS84ToBD09(MapPoint wgLoc)
         {
+            // D54：境外坐标不做偏移。WGS84ToGCJ02 已经不再偏移境外点，但 BD09 这一段还要再叠一次偏移，
+            // 所以这里必须单独判一次，不能依赖前面那个函数的“原样返回”。
+            if (OutOfChina(wgLoc.Y, wgLoc.X))
+            {
+                return wgLoc;
+            }
             wgLoc = WGS84ToGCJ02(wgLoc);
             double num = 52.359877559829883;
             double X = wgLoc.X;
@@ -57,6 +74,11 @@ namespace MapBoard.Util
 
         public static MapPoint GCJ02ToWGS84(MapPoint gcjPoint)
         {
+            // D54：境外点不偏移，且必须与正算同口径——否则境外点正算不动、反算却减去一个偏移，往返不互逆
+            if (OutOfChina(gcjPoint.Y, gcjPoint.X))
+            {
+                return gcjPoint;
+            }
             MapPoint latLng = Transform(gcjPoint);
             return new MapPoint(gcjPoint.X - latLng.X, gcjPoint.Y - latLng.Y);
         }

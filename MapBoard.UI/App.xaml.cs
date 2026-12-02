@@ -10,6 +10,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using log4net;
+using Microsoft.Extensions.DependencyInjection;
 using MapBoard.UI;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
@@ -75,6 +76,7 @@ namespace MapBoard
             UnhandledException.UnhandledExceptionCatched += UnhandledException_UnhandledExceptionCatched;
 #endif
             InitializeLogs();
+            ConfigureServices();
 
 
             //单例检测
@@ -174,6 +176,23 @@ namespace MapBoard
         }
 
         /// <summary>
+        /// 建立服务容器。本批只注册 5 个非地图服务 + 日志适配器；
+        /// ViewModel 由各自对话框用运行时入参构造（它们需要图层集合之类的上下文，不适合交给容器）。
+        /// </summary>
+        private void ConfigureServices()
+        {
+            Microsoft.Extensions.DependencyInjection.ServiceCollection services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+            services.AddSingleton<MapBoard.Presentation.Services.IDialogService, MapBoard.UI.Services.DialogService>();
+            services.AddSingleton<MapBoard.Presentation.Services.ISettingsService, MapBoard.UI.Services.SettingsService>();
+            services.AddSingleton<MapBoard.Presentation.Services.INotificationService, MapBoard.UI.Services.NotificationService>();
+            services.AddSingleton<MapBoard.Presentation.Services.ILoadingService, MapBoard.UI.Services.LoadingService>();
+            services.AddSingleton<MapBoard.Presentation.Services.IFileDialogService, MapBoard.UI.Services.FileDialogService>();
+            services.AddSingleton<MapBoard.Presentation.Services.ILoggerAdapter, MapBoard.UI.Services.AppLoggingAdapter>();
+            Microsoft.Extensions.DependencyInjection.ServiceProvider provider = services.BuildServiceProvider();
+            MapBoard.UI.Services.AppServices.Initialize(provider);
+        }
+
+        /// <summary>
         /// 初始化日志系统
         /// </summary>
         private void InitializeLogs()
@@ -196,6 +215,8 @@ namespace MapBoard
             // Core 层不依赖 log4net，由这里注入日志出口（失败路径的日志由此进入主日志文件）
             MapBoard.Logging.AppLogging.ErrorHandler = (message, exception) => Log?.Error(message, exception);
             MapBoard.Logging.AppLogging.InfoHandler = message => Log?.Info(message);
+            // Model 层同理（D11：旧版符号迁移失败要留痕），Model 不引用 Core，只能在宿主里接上
+            MapBoard.Model.ModelLogging.ErrorHandler = (message, exception) => Log?.Error(message, exception);
         }
 
         /// <summary>

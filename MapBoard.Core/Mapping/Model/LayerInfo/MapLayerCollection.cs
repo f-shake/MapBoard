@@ -31,9 +31,14 @@ namespace MapBoard.Mapping.Model
         public const string LayerFileName = "style.json";
 
         private IMapLayerInfo selected;
+        private ELayerCollection esriLayers;
+        private string layerConfigQuarantinePath;
+        private bool isBatchLoading;
 
         public MapLayerCollection()
         {
+            // 空集合也要有底层列表：否则 OfType/foreach 会在 null 上迭代（空工程启动与单测都会踩到）
+            SetLayers(new ObservableCollection<ILayerInfo>());
         }
 
         private MapLayerCollection(ELayerCollection esriLayers)
@@ -50,7 +55,11 @@ namespace MapBoard.Mapping.Model
         /// <summary>
         /// 对应的ArcGIS图层
         /// </summary>
-        public ELayerCollection EsriLayers { get; private set; }
+        public ELayerCollection EsriLayers
+        {
+            get => esriLayers;
+            private set => SetProperty(ref esriLayers, value);
+        }
 
         /// <summary>
         /// 当前选中的图层
@@ -67,8 +76,9 @@ namespace MapBoard.Mapping.Model
             }
             set
             {
+                // 先同步序号再改字段：外部（图层树/设置面板）依赖这个顺序读 SelectedIndex
                 SelectedIndex = value != null ? IndexOf(value) : -1;
-                selected = value;
+                SetProperty(ref selected, value);
             }
         }
 
@@ -148,6 +158,10 @@ namespace MapBoard.Mapping.Model
                 layer.Dispose();
             }
             LayerList.Clear();
+            // 加载失败的图层配置属于“当前这个工程”。清空后若不一起清，
+            // 导入地图包时会把上一个工程的失败图层写进新工程的 layers.json——那条图层在新库里根本不存在，
+            // 于是每次启动都失败一次，而且在界面上还删不掉（复核第 1 轮发现）
+            unloadedLayers.Clear();
         }
 
         /// <summary>
@@ -179,9 +193,44 @@ namespace MapBoard.Mapping.Model
         public ItemsOperationErrorCollection LoadErrors { get; } = new ItemsOperationErrorCollection();
 
         /// <summary>
+        /// 本次加载失败、但配置必须继续保留的图层（D17），连同它在原配置里的位置。
+        /// </summary>
+        private readonly List<(int Index, ILayerInfo Layer)> unloadedLayers = new List<(int, ILayerInfo)>();
+
+        /// <summary>
+        /// 本次启动加载失败的图层配置。它们不在图层列表里，但会随保存写回 layers.json。
+        /// </summary>
+        public IReadOnlyList<ILayerInfo> UnloadedLayers => unloadedLayers.Select(p => p.Layer).ToList();
+
+        /// <summary>
+        /// 写盘时把加载失败的图层配置一并写回，避免“打开一次就永久丢配置”（D17）。
+        /// </summary>
+        /// <remarks>
+        /// 按原索引插回去，不能简单追加到末尾：layers.json 的顺序就是图层的压盖顺序，
+        /// 追加等于让一次偶发加载失败把用户排好的顺序永久改掉（复核第 1 轮发现）。
+        /// </remarks>
+        protected override IEnumerable<ILayerInfo> GetLayersForSave()
+        {
+            List<ILayerInfo> layers = base.GetLayersForSave().ToList();
+            if (unloadedLayers.Count == 0)
+            {
+                return layers;
+            }
+            foreach (var (index, layer) in unloadedLayers.OrderBy(p => p.Index))
+            {
+                layers.Insert(System.Math.Clamp(index, 0, layers.Count), layer);
+            }
+            return layers;
+        }
+
+        /// <summary>
         /// 启动时因损坏被隔离的 layers.json 路径；null 表示没有发生。UI 用它提示一次。
         /// </summary>
-        public string LayerConfigQuarantinePath { get; private set; }
+        public string LayerConfigQuarantinePath
+        {
+            get => layerConfigQuarantinePath;
+            private set => SetProperty(ref layerConfigQuarantinePath, value);
+        }
 
         /// <summary>
         /// 插入一个图层到最后
@@ -203,7 +252,11 @@ namespace MapBoard.Mapping.Model
         /// <summary>
         /// 是否正在批量加载
         /// </summary>
-        public bool IsBatchLoading { get; private set; }
+        public bool IsBatchLoading
+        {
+            get => isBatchLoading;
+            private set => SetProperty(ref isBatchLoading, value);
+        }
 
         /// <summary>
         /// 隔离损坏的 layers.json，返回隔离后的路径。
@@ -232,6 +285,8 @@ namespace MapBoard.Mapping.Model
         /// <returns></returns>
         public async Task LoadAsync(ELayerCollection esriLayers)
         {
+            // 同一个实例若被再次加载（例如将来支持"重新加载工程"），上一轮的失败图层不能带进新结果
+            unloadedLayers.Clear();
             IsBatchLoading = true;
 
             try
@@ -261,9 +316,10 @@ namespace MapBoard.Mapping.Model
                 }
                 tempLayers.Adapt(this);
                 //将临时对象中所有图层加入当前对象
-                foreach (var layer in tempLayers)
+                for (int i = 0; i < tempLayers.Count; i++)
                 {
-                    if (layer == tempLayers[^1])
+                    ILayerInfo layer = tempLayers[i];
+                    if (i == tempLayers.Count - 1)
                     {
                         IsBatchLoading = false;
                     }
@@ -273,6 +329,11 @@ namespace MapBoard.Mapping.Model
                     }
                     catch (Exception ex)
                     {
+                        // D17：图层加载失败时它不会进 LayerList，若保存时也不写回配置，
+                        // 下一次关闭程序就把这条图层配置从 layers.json 里永久抹掉了（数据还在库里，配置没了）。
+                        // 记下原索引，保存时原位插回，避免改变压盖顺序。
+                        // 本批只做到“不丢配置”，可见的占位与灰显登记为 D63（B9）。
+                        unloadedLayers.Add((i, layer));
                         LoadErrors.Add(new ItemsOperationError(layer.Name, ex));
                     }
                 }

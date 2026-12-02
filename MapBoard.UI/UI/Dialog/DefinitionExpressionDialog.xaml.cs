@@ -1,4 +1,4 @@
-﻿using MapBoard.Mapping;
+using MapBoard.Mapping;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -92,7 +92,7 @@ namespace MapBoard.UI.Dialog
             QuerySqlBuilderDialog dialog = new QuerySqlBuilderDialog(Layer);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                Expression = QuerySqlBuilder.Build(dialog.Items);
+                Expression = QuerySqlBuilder.Build(dialog.ViewModel.Items);
             }
         }
     }

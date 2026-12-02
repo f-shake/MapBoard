@@ -129,6 +129,7 @@ namespace MapBoard.Util
         public static async Task ExportLayerAsync(Window owner, string path, IMapLayerInfo layer, MapLayerCollection layers, ExportLayerType type)
         {
             Debug.Assert(path != null);
+            int skippedFeatures = 0;
             try
             {
                 switch (type)
@@ -142,7 +143,8 @@ namespace MapBoard.Util
                         break;
 
                     case ExportLayerType.GeoJSON:
-                        await Exporter.ExportGeoJsonAsync(path, layer);
+                        // D20：没有几何的要素导不出去，原来静默跳过，用户以为全导出了
+                        skippedFeatures = await Exporter.ExportGeoJsonAsync(path, layer);
                         break;
 
                     case ExportLayerType.Shapefile:
@@ -160,7 +162,8 @@ namespace MapBoard.Util
                     default:
                         break;
                 }
-                ShowExportedSnackbarAndClickToOpenFolder(path, Application.Current.MainWindow);
+                ShowExportedSnackbarAndClickToOpenFolder(path, Application.Current.MainWindow,
+                    skippedFeatures > 0 ? $"已跳过 {skippedFeatures} 个无几何的要素" : null);
             }
             catch (Exception ex)
             {
@@ -480,7 +483,11 @@ namespace MapBoard.Util
         {
             newMessage?.Invoke("正在准备文件");
             string tempPath = $"{Path.GetTempFileName()}.mbmpkg";
-            await Package.ExportMapAsync(tempPath, layers, true);
+            // D38：上传用的临时地图包原来从不清理；GetTempFileName 还会留下一个 0 字节基文件
+            string baseTempPath = tempPath[..^".mbmpkg".Length];
+            try
+            {
+                await Package.ExportMapAsync(tempPath, layers, true);
 
             ip = ip.Trim();
             if (ip.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase))
@@ -512,6 +519,30 @@ namespace MapBoard.Util
             newMessage?.Invoke("正在上传到FTP");
             await ftp.UploadFile(tempPath, Path.GetFileName($"地图画板 - {DateTime.Now:yyyyMMdd-HHmmss}.mbmpkg"));
             await ftp.Disconnect();
+            }
+            finally
+            {
+                TryDeleteTempFile(tempPath);
+                TryDeleteTempFile(baseTempPath);
+            }
+        }
+
+        /// <summary>
+        /// 尽力删除一个临时文件；删不掉只记日志，不影响调用方。
+        /// </summary>
+        private static void TryDeleteTempFile(string path)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log?.Info($"临时文件清理失败：{path}（{ex.Message}）");
+            }
         }
 
         /// <summary>
@@ -519,7 +550,8 @@ namespace MapBoard.Util
         /// </summary>
         /// <param name="path"></param>
         /// <param name="owner"></param>
-        public static void ShowExportedSnackbarAndClickToOpenFolder(string path, Window owner)
+        /// <param name="extraMessage">追加在“导出成功”后面的说明（例如跳过了多少个无几何要素），可为空</param>
+        public static void ShowExportedSnackbarAndClickToOpenFolder(string path, Window owner, string extraMessage = null)
         {
             SnakeBar snake = new SnakeBar(owner)
             {
@@ -528,7 +560,7 @@ namespace MapBoard.Util
             };
             snake.ButtonClick += async (p1, p2) => await TryOpenFolderAsync(path);
 
-            snake.ShowMessage("导出成功");
+            snake.ShowMessage(string.IsNullOrEmpty(extraMessage) ? "导出成功" : $"导出成功，{extraMessage}");
         }
 
         /// <summary>

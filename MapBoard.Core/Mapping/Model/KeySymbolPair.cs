@@ -1,13 +1,19 @@
-﻿using MapBoard.Model;
-using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using MapBoard.Model;
 
 namespace MapBoard.Mapping.Model
 {
     /// <summary>
     /// 唯一值渲染器中，唯一值的值和对应的符号
     /// </summary>
-    public class KeySymbolPair : INotifyPropertyChanged
+    /// <remarks>
+    /// B6 起去掉 PropertyChanged.Fody，改由 <see cref="ObservableObject.SetProperty{T}"/> 显式通知。
+    /// </remarks>
+    public class KeySymbolPair : ObservableObject
     {
+        private string key;
+        private SymbolInfo symbol;
+
         public KeySymbolPair()
         {
         }
@@ -18,10 +24,16 @@ namespace MapBoard.Mapping.Model
             Symbol = symbol;
         }
 
-        public event PropertyChangedEventHandler PropertyChanged;
+        public string Key
+        {
+            get => key;
+            set => SetProperty(ref key, value);
+        }
 
-        public string Key { get; set; }
-
-        public SymbolInfo Symbol { get; set; }
+        public SymbolInfo Symbol
+        {
+            get => symbol;
+            set => SetProperty(ref symbol, value);
+        }
     }
 }

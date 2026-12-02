@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using ImageMagick;
 using MapBoard.IO;
@@ -29,6 +29,8 @@ namespace MapBoard.Mapping
         private readonly ConcurrentDictionary<string, TileCacheEntity> cacheDic = new ConcurrentDictionary<string, TileCacheEntity>();
         private readonly ConcurrentQueue<TileCacheEntity> cacheQueue = new ConcurrentQueue<TileCacheEntity>();
         private readonly HttpClient httpClient;
+        private int maxLevel = -1;
+        private int minLevel = -1;
         private XYZTiledLayer(BaseLayerInfo layerInfo, string userAgent, Esri.ArcGISRuntime.ArcGISServices.TileInfo tileInfo, Envelope fullExtent, bool enableCache) : base(tileInfo, fullExtent)
         {
             TemplateUrl = layerInfo.Path;
@@ -59,12 +61,34 @@ namespace MapBoard.Mapping
         /// <summary>
         /// 最大缩放比例
         /// </summary>
-        public int MaxLevel { get; set; } = -1;
+        public int MaxLevel
+        {
+            get => maxLevel;
+            set
+            {
+                if (maxLevel != value)
+                {
+                    maxLevel = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
 
         /// <summary>
         /// 最小缩放比例
         /// </summary>
-        public int MinLevel { get; set; } = -1;
+        public int MinLevel
+        {
+            get => minLevel;
+            set
+            {
+                if (minLevel != value)
+                {
+                    minLevel = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
 
         /// <summary>
         /// 瓦片地址的模板链接
@@ -341,3 +365,4 @@ namespace MapBoard.Mapping
         }
     }
 }
+

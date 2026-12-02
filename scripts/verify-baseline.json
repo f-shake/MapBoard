@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-01T22:29:21.7641252+08:00",
+  "generatedAt": "2026-12-02T07:59:50.5830064+08:00",
   "sdkVersion": "10.0.400",
   "configuration": "Debug",
   "note": "各工程允许的警告数上限（相等即通过，超过即失败）。有意增减时用 -UpdateBaseline 重写。",
   "projects": {
-    "MapBoard.Core": 10,
+    "MapBoard.Core": 2,
     "MapBoard.Extension.AMap": 0,
     "MapBoard.Extension": 0,
     "MapBoard.MAUI": 148,
@@ -12,6 +12,7 @@
     "MapBoard.Tests": 0,
     "MapBoard.UI": 2,
     "MapBoard.UiTests": 0,
-    "MapBoard.Wpf": 0
+    "MapBoard.Wpf": 0,
+    "MapBoard.Presentation": 0
   }
 }

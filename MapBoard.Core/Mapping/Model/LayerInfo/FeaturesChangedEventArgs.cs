@@ -1,4 +1,5 @@
-﻿using Esri.ArcGISRuntime.Data;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Esri.ArcGISRuntime.Data;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -9,8 +10,10 @@ namespace MapBoard.Mapping.Model
     /// <summary>
     /// 要素改变事件
     /// </summary>
-    public class FeaturesChangedEventArgs : EventArgs, INotifyPropertyChanged
+    public class FeaturesChangedEventArgs : ObservableObject
     {
+        private bool canUndo = true;
+
         public FeaturesChangedEventArgs(MapLayerInfo layer,
             IEnumerable<Feature> addedFeatures,
             IEnumerable<Feature> deletedFeatures,
@@ -39,7 +42,6 @@ namespace MapBoard.Mapping.Model
             Layer = layer;
         }
 
-        public event PropertyChangedEventHandler PropertyChanged;
         /// <summary>
         /// 增加的要素集合
         /// </summary>
@@ -47,7 +49,11 @@ namespace MapBoard.Mapping.Model
         /// <summary>
         /// 是否允许撤销操作
         /// </summary>
-        public bool CanUndo { get; set; } = true;
+        public bool CanUndo
+        {
+            get => canUndo;
+            set => SetProperty(ref canUndo, value);
+        }
         /// <summary>
         /// 删除的要素集合
         /// </summary>

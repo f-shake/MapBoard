@@ -10,9 +10,8 @@ namespace MapBoard.Tests.Util
 {
     /// <summary>
     /// 坐标转换（WGS84 / GCJ02 / BD09）的特征测试。
-    /// 数据来源是 MapBoard.Core/Util/ChineseCoordinateTransformation.cs 的公开契约：
-    /// 境外纠偏要判 OutOfChina 是行业惯例，但当前实现没有用这个判断，行为记录在
-    /// “OutOfChinaPoint_StillOffset_D54” 一条里，缺陷编号见 docs/refactor/2026-12-baseline-inventory.md。
+    /// D54 已修：正算与反算两个方向都先判 <see cref="ChineseCoordinateTransformation.OutOfChina"/>，
+    /// 境外点原样返回、往返不漂移；境内点保持原有偏移行为。
     /// </summary>
     public class CoordinateTransformationTests
     {
@@ -107,16 +106,63 @@ namespace MapBoard.Tests.Util
         }
 
         [Fact]
-        public void OutOfChinaPoint_StillOffset_D54()
+        public void OutOfChinaPoint_IsNotOffset_D54()
         {
-            // D54：WGS84ToGCJ02 没有使用 OutOfChina 判断，境外坐标也会被加偏移。
-            // 本用例锁定“当前行为”，修掉 D54 时这条会失败，届时改为断言“境外不偏移”。
+            // D54 已修：境外坐标不再被加偏移。纽约、伦敦两个方向都要为 0 偏移。
+            var newYork = new MapPoint(-74.0059, 40.7128);
+            var london = new MapPoint(-0.1276, 51.5072);
+
+            foreach (var point in new[] { newYork, london })
+            {
+                var gcj02 = CoordinateTransformation.Transformate(point, CoordinateSystem.WGS84, CoordinateSystem.GCJ02);
+                var bd09 = CoordinateTransformation.Transformate(point, CoordinateSystem.WGS84, CoordinateSystem.BD09);
+
+                Assert.Equal(point.X, gcj02.X, 10);
+                Assert.Equal(point.Y, gcj02.Y, 10);
+                Assert.Equal(point.X, bd09.X, 10);
+                Assert.Equal(point.Y, bd09.Y, 10);
+            }
+        }
+
+        [Fact]
+        public void OutOfChinaPoint_KeepsSpatialReference_D54()
+        {
+            // 原样返回时必须保留坐标系：境外点常用于与底图叠加，丢了 SR 会让上层在地图上定位失败。
+            SpatialReference wgs84 = SpatialReference.Create(4326);
+            var newYork = new MapPoint(-74.0059, 40.7128, wgs84);
+
+            var result = ChineseCoordinateTransformation.WGS84ToGCJ02(newYork);
+
+            Assert.Equal(wgs84.Wkid, result.SpatialReference.Wkid);
+        }
+
+        [Fact]
+        public void InChinaPoint_StillOffset_D54()
+        {
+            // 境内（矩形口径内）必须保持原来的偏移行为，别把修 D54 做成“全都不偏移”
+            var beijing = new MapPoint(TiananmenLon, TiananmenLat);
+
+            var gcj02 = ChineseCoordinateTransformation.WGS84ToGCJ02(beijing);
+
+            Assert.NotEqual(beijing.X, gcj02.X);
+            Assert.NotEqual(beijing.Y, gcj02.Y);
+        }
+
+        [Fact]
+        public void OutOfChinaPoint_ReverseTransformKeepsPosition_D54()
+        {
+            // 反算也要判境外：否则境外点正算不动、反算却减去一个偏移，往返相差数百米
             var newYork = new MapPoint(-74.0059, 40.7128);
 
-            var gcj02 = CoordinateTransformation.Transformate(newYork, CoordinateSystem.WGS84, CoordinateSystem.GCJ02);
+            var gcj = ChineseCoordinateTransformation.WGS84ToGCJ02(newYork);
+            var back = ChineseCoordinateTransformation.GCJ02ToWGS84(gcj);
+            var bd = ChineseCoordinateTransformation.WGS84ToBD09(newYork);
+            var bdBack = ChineseCoordinateTransformation.BD09ToWgs84(bd);
 
-            double offset = Math.Sqrt(Math.Pow(gcj02.X - newYork.X, 2) + Math.Pow(gcj02.Y - newYork.Y, 2));
-            Assert.True(offset > 1e-4, $"境外点当前仍会被偏移，实测偏移 {offset}");
+            Assert.Equal(newYork.X, back.X, 10);
+            Assert.Equal(newYork.Y, back.Y, 10);
+            Assert.Equal(newYork.X, bdBack.X, 10);
+            Assert.Equal(newYork.Y, bdBack.Y, 10);
         }
 
         [Theory]

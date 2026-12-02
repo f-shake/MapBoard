@@ -95,7 +95,7 @@ namespace MapBoard.UI.Menu
             var dialog = new BufferDialog(mapView.Layers);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                await LayerUtility.BufferAsync(layer, mapView.Layers, dialog.ToNewLayer ? null : dialog.TargetLayer, dialog.Distances, dialog.Union, features);
+                await LayerUtility.BufferAsync(layer, mapView.Layers, dialog.ViewModel.ToNewLayer ? null : dialog.ViewModel.TargetLayer, dialog.ViewModel.Distances, dialog.ViewModel.Union, features);
             }
         }
 
@@ -106,9 +106,9 @@ namespace MapBoard.UI.Menu
         private async Task CoordinateTransformateAsync()
         {
             CoordinateTransformationDialog dialog = new CoordinateTransformationDialog();
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary && dialog.Source != dialog.Target)
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && dialog.ViewModel.Source != dialog.ViewModel.Target)
             {
-                await FeatureUtility.CoordinateTransformateAsync(editableLayer, features, dialog.Source, dialog.Target);
+                await FeatureUtility.CoordinateTransformateAsync(editableLayer, features, dialog.ViewModel.Source, dialog.ViewModel.Target);
             }
         }
 
@@ -123,18 +123,18 @@ namespace MapBoard.UI.Menu
             {
                 ItemsOperationErrorCollection errors = null;
 
-                switch (dialog.Type)
+                switch (dialog.ViewModel.Type)
                 {
                     case FieldAssignmentType.Field:
-                        errors = await AttributeUtility.CopyAttributesAsync(editableLayer, features, dialog.SourceField, dialog.TargetField);
+                        errors = await AttributeUtility.CopyAttributesAsync(editableLayer, features, dialog.ViewModel.SourceField, dialog.ViewModel.TargetField);
                         break;
 
                     case FieldAssignmentType.Const:
-                        errors = await AttributeUtility.SetAttributesAsync(editableLayer, features, dialog.TargetField, dialog.Text, false);
+                        errors = await AttributeUtility.SetAttributesAsync(editableLayer, features, dialog.ViewModel.TargetField, dialog.ViewModel.Text, false);
                         break;
 
                     case FieldAssignmentType.Custom:
-                        errors = await AttributeUtility.SetAttributesAsync(editableLayer, features, dialog.TargetField, dialog.Text, true);
+                        errors = await AttributeUtility.SetAttributesAsync(editableLayer, features, dialog.ViewModel.TargetField, dialog.ViewModel.Text, true);
                         break;
 
                     default:
@@ -305,9 +305,9 @@ namespace MapBoard.UI.Menu
         {
             OverlayAnalysisDialog dialog = new OverlayAnalysisDialog(mapView.Layers, layer);
 
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary && dialog.SelectedLayer != null)
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && dialog.ViewModel.SelectedLayer != null)
             {
-                var results = await OverlayAnalysisUtility.OverlayAnalysisAsync(layer, mapView.Layers, features, dialog.SelectedLayer, dialog.Operation);
+                var results = await OverlayAnalysisUtility.OverlayAnalysisAsync(layer, mapView.Layers, features, dialog.ViewModel.SelectedLayer, dialog.ViewModel.Operation);
                 if (results.Count == 0)
                 {
                     await CommonDialog.ShowOkDialogAsync("叠加分析", "叠加分析结果为空");
@@ -453,11 +453,11 @@ namespace MapBoard.UI.Menu
             var dialog = new SmoothDialog();
             if (await dialog.ShowAsync(ContentDialogPlacement.InPlace) == ContentDialogResult.Primary)
             {
-                var newFeatures = (await FeatureUtility.Smooth(editableLayer, features, dialog.PointsPerSegment, dialog.Level, dialog.DeleteOldFeature, dialog.MinSmoothAngle)).ToArray();
+                var newFeatures = (await FeatureUtility.Smooth(editableLayer, features, dialog.ViewModel.PointsPerSegment, dialog.ViewModel.Level, dialog.ViewModel.DeleteOldFeature, dialog.ViewModel.MinSmoothAngle)).ToArray();
                 mapView.Selection.ClearSelection();
-                if (dialog.Simplify)
+                if (dialog.ViewModel.Simplify)
                 {
-                    await FeatureUtility.GeneralizeSimplifyAsync(editableLayer, newFeatures, dialog.MaxDeviation);
+                    await FeatureUtility.GeneralizeSimplifyAsync(editableLayer, newFeatures, dialog.ViewModel.MaxDeviation);
                 }
             }
         }
@@ -474,3 +474,5 @@ namespace MapBoard.UI.Menu
         }
     }
 }
+
+

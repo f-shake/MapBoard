@@ -1,57 +1,35 @@
-﻿using MapBoard.Model;
-using MapBoard.Mapping;
+using MapBoard.Mapping.Model;
+using MapBoard.Presentation.ViewModels;
 using MapBoard.Wpf.CommonDialog;
+using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Esri.ArcGISRuntime.Geometry;
-using MapBoard.Mapping.Model;
-using ABI.System;
-using System;
 
 namespace MapBoard.UI.Dialog
 {
     /// <summary>
-    /// 选择图层对话框
+    /// 选择图层对话框。候选筛选在 <see cref="SelectLayerViewModel"/>；
+    /// 这里保留 Loaded 里的内容替换，因为那是纯控件操作。
     /// </summary>
     public partial class SelectLayerDialog : CommonDialog
     {
-        /// <summary>
-        /// 是否能够选择
-        /// </summary>
-        private bool canSelect = false;
-
         public SelectLayerDialog(MapLayerCollection layers, Func<MapLayerInfo, bool> filter, bool excludeSelectedLayer)
         {
+            ViewModel = new SelectLayerViewModel(layers, filter, excludeSelectedLayer);
+            ViewModel.SelectedLayer = ViewModel.Layers.FirstOrDefault();
             InitializeComponent();
-            var list = layers.Cast<MapLayerInfo>();
-            list = list.Where(p => filter(p));
-
-            if (excludeSelectedLayer)
-            {
-                list = list.Where(p => p != layers.Selected);
-            }
-
-            if (list.Any())
-            {
-                lbx.ItemsSource = list.ToList();
-                lbx.SelectedIndex = 0;
-                canSelect = true;
-            }
-            else
-            {
-                IsPrimaryButtonEnabled = false;
-            }
+            DataContext = ViewModel;
         }
 
         /// <summary>
-        /// 选择的图层
+        /// 对话框的状态与校验。
         /// </summary>
-        public MapLayerInfo SelectedLayer { get; set; }
+        public SelectLayerViewModel ViewModel { get; }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            if (canSelect == false)
+            if (!ViewModel.HasSelectable)
             {
                 Content = new TextBlock()
                 {

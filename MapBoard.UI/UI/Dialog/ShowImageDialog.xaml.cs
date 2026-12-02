@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using MapBoard.Mapping;
 using MapBoard.UI.Bar;
 using System.Collections.ObjectModel;
@@ -34,6 +34,11 @@ namespace MapBoard.UI.Dialog
         /// 已经经过转换的源文件和转换后文件的映射
         /// </summary>
         private static Dictionary<string, string> convertedImages = new Dictionary<string, string>();
+
+        /// <summary>
+        /// 上次没删掉的临时文件，下次换图/关闭时重试（D45）。
+        /// </summary>
+        private static readonly List<string> pendingDeletes = new List<string>();
 
         /// <summary>
         /// 本窗口为单例模式，以保证窗口大小和位置不变
@@ -97,6 +102,8 @@ namespace MapBoard.UI.Dialog
         /// <returns></returns>
         public async Task SetImageAsync(string imagePath)
         {
+            // D45：换图前重试上次没删掉的临时文件（隐藏时正在显示的那张可能还占着句柄）
+            RetryPendingDeletes();
             currentImagePath = imagePath;
             ImageUri = null;
             if (imagePath == null)
@@ -184,6 +191,78 @@ namespace MapBoard.UI.Dialog
             if (e.NewTask is not BoardTask.Select && Visibility == Visibility.Visible)
             {
                 Hide();
+                // D45：隐藏即清掉缩略图转换产生的临时文件，否则每看一张 HEIF 就在 %TEMP% 留一份
+                ClearConvertedImages();
+            }
+        }
+
+        /// <summary>
+        /// 窗口关闭时清理临时文件。
+        /// </summary>
+        /// <remarks>
+        /// 关窗时正在显示的那一张可能还被 WPF 占着句柄，删不掉就留给系统临时目录（进程退出后由系统回收）。
+        /// 这里不紧跟一次重试：同一个调用栈里重试必然再失败，为一个临时文件强行 `GC.Collect()` 也不值得。
+        /// 下次换图时会重试（`SetImageAsync` 开头）。
+        /// </remarks>
+        protected override void OnClosed(EventArgs e)
+        {
+            ClearConvertedImages();
+            base.OnClosed(e);
+        }
+
+        /// <summary>
+        /// 删掉本窗口创建的所有临时转换文件（D45）。
+        /// </summary>
+        /// <remarks>
+        /// 删之前必须先断开 <see cref="ImageUri"/>：正在显示的那张图的 `BitmapImage` 可能还占着文件句柄，
+        /// 直接删会抛 IOException 被吞掉，于是“每次隐藏漏一张”，等于没清理。
+        /// 删不掉的记进 <see cref="pendingDeletes"/>，下次换图或关闭时再试。
+        /// </remarks>
+        private void ClearConvertedImages()
+        {
+            ImageUri = null;
+            foreach (string tempPath in convertedImages.Values)
+            {
+                // 删不掉就排队，等下次换图或关闭时再试（这里不再立刻重试同一个文件，那次必然也失败）
+                if (!TryDeleteTempFile(tempPath))
+                {
+                    pendingDeletes.Add(tempPath);
+                }
+            }
+            convertedImages.Clear();
+        }
+
+        /// <summary>
+        /// 重试上次没删掉的临时文件（D45）。
+        /// </summary>
+        private static void RetryPendingDeletes()
+        {
+            foreach (string tempPath in pendingDeletes.ToArray())
+            {
+                if (TryDeleteTempFile(tempPath))
+                {
+                    pendingDeletes.Remove(tempPath);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 删除一个临时文件，返回是否已经不存在。
+        /// </summary>
+        private static bool TryDeleteTempFile(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                App.Log?.Error($"临时预览文件删除失败：{path}", ex);
+                return false;
             }
         }
         /// <summary>
@@ -200,3 +279,4 @@ namespace MapBoard.UI.Dialog
         }
     }
 }
+

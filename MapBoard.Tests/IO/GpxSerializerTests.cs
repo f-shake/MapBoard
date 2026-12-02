@@ -40,6 +40,61 @@ namespace MapBoard.Tests.IO
         }
 
         [Fact]
+        public void RoundTrip_UnderGermanCulture_KeepsDotDecimal_D18()
+        {
+            // D18：读写两侧原来都走 CurrentCulture，在小数点是逗号的区域会写出 116,3913 这种不合规范的坐标、
+            // 读回时直接抛 FormatException。这里把当前区域切成 de-DE 来验证两侧都钉在不变文化上。
+            var original = System.Globalization.CultureInfo.CurrentCulture;
+            try
+            {
+                System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+
+                var document = new GpxDocument { Name = "德式区域" };
+                var track = document.CreateTrack();
+                var segment = track.CreateSegment();
+                segment.Points.Add(new GpxPoint(116.3913, 39.9075, 45.5, new DateTime(2026, 12, 1, 10, 0, 0)));
+
+                string xml = document.ToXmlString();
+                Assert.Contains("lon=\"116.3913\"", xml);
+                Assert.Contains("lat=\"39.9075\"", xml);
+                Assert.Contains("<ele>45.5</ele>", xml);
+                Assert.DoesNotContain("116,3913", xml);
+
+                var loaded = GpxSerializer.LoadFromString(xml, "german.gpx");
+                var point = loaded.Tracks[0].Segments[0].Points[0];
+                Assert.Equal(116.3913, point.X, 6);
+                Assert.Equal(39.9075, point.Y, 6);
+                Assert.Equal(45.5, point.Z!.Value, 3);
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = original;
+            }
+        }
+
+        [Fact]
+        public void LoadFromString_WithCommaDecimals_StillLoads_D18()
+        {
+            // 旧版本在逗号小数点区域写出的文件：不变文化解析失败后要能回退到当前区域，不能直接报错
+            var original = System.Globalization.CultureInfo.CurrentCulture;
+            try
+            {
+                System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+                const string xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><gpx version=\"1.1\" creator=\"test\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg><trkpt lat=\"39,9075\" lon=\"116,3913\"><ele>45,5</ele></trkpt></trkseg></trk></gpx>";
+
+                var loaded = GpxSerializer.LoadFromString(xml, "legacy.gpx");
+                var point = loaded.Tracks[0].Segments[0].Points[0];
+                Assert.Equal(116.3913, point.X, 6);
+                Assert.Equal(39.9075, point.Y, 6);
+                Assert.Equal(45.5, point.Z!.Value, 3);
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = original;
+            }
+        }
+
+        [Fact]
         public void MultipleTracks_AllTracksAreLoaded_D55()
         {
             // D55：此前 LoadFromString 只取第一条 trk，多轨 GPX 会丢轨迹；现在应当全部读入

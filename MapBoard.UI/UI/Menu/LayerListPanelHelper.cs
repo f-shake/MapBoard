@@ -286,7 +286,7 @@ namespace MapBoard.UI.Menu
                 , true);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                await LayerUtility.CopyAllFeaturesAsync(layer, dialog.SelectedLayer as IMapLayerInfo);
+                await LayerUtility.CopyAllFeaturesAsync(layer, dialog.ViewModel.SelectedLayer as IMapLayerInfo);
             }
         }
 
@@ -300,8 +300,8 @@ namespace MapBoard.UI.Menu
             SelectLayerDialog dialog = new SelectLayerDialog(MapView.Layers, p => true, true);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                LayerUtility.CopyStyles(layer, dialog.SelectedLayer);
-                dialog.SelectedLayer.ApplyStyle();
+                LayerUtility.CopyStyles(layer, dialog.ViewModel.SelectedLayer);
+                dialog.ViewModel.SelectedLayer.ApplyStyle();
             }
         }
 

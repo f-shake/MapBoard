@@ -1,4 +1,4 @@
-﻿<commondialog:CommonDialog
+<commondialog:CommonDialog
     x:Class="MapBoard.UI.Dialog.CopyAttributesDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -10,8 +10,7 @@
     xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     Title="为属性赋值"
     CloseButtonText="取消"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
-    IsPrimaryButtonEnabled="False"
+    IsPrimaryButtonEnabled="{Binding CanConfirm}"
     PrimaryButtonClick="CommonDialog_PrimaryButtonClick"
     PrimaryButtonText="确定"
     mc:Ignorable="d">
@@ -76,7 +75,7 @@
             x:Name="tab"
             Grid.Row="2"
             Width="300"
-            SelectionChanged="Tab_SelectionChanged">
+            SelectedIndex="{Binding TabIndex}">
             <TabItem Header="字段赋值">
                 <Grid Margin="0,8">
                     <Grid.ColumnDefinitions>
@@ -118,7 +117,7 @@
         <TextBlock
             Grid.Row="4"
             Foreground="{DynamicResource SystemControlErrorTextForegroundBrush}"
-            Text="{Binding Message}" />
+            Text="{Binding ErrorMessage}" />
         <Grid Grid.Row="6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />

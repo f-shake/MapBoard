@@ -25,12 +25,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="CsvHelper" />
     <PackageReference Include="Esri.ArcGISRuntime" />
-    <PackageReference Include="Fody">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
     <PackageReference Include="hyjiacan.pinyin4net" />
     <PackageReference Include="Magick.NET-Q8-AnyCPU" />
     <PackageReference Include="Mapster" />
@@ -39,7 +36,6 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="FzLib" />
     <PackageReference Include="Newtonsoft.Json" />
-    <PackageReference Include="PropertyChanged.Fody" />
 
   </ItemGroup>
 
@@ -57,3 +53,5 @@
   </ItemGroup>
 
 </Project>
+
+

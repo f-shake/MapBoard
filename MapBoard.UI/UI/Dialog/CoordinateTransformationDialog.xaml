@@ -1,4 +1,4 @@
-﻿<commondialog:CommonDialog
+<commondialog:CommonDialog
     x:Class="MapBoard.UI.Dialog.CoordinateTransformationDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -8,7 +8,7 @@
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
     Title="坐标转换"
     CloseButtonText="取消"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
+    IsPrimaryButtonEnabled="{Binding CanConfirm}"
     PrimaryButtonText="确定"
     mc:Ignorable="d">
     <Grid>
@@ -24,12 +24,10 @@
             Text="到" />
         <ListView
             ItemsSource="{Binding CoordinateSystems}"
-            SelectedItem="{Binding Source}"
-            SelectionChanged="ListView_SelectionChanged" />
+            SelectedItem="{Binding Source}" />
         <ListView
             Grid.Column="2"
             ItemsSource="{Binding CoordinateSystems}"
-            SelectedItem="{Binding Target}"
-            SelectionChanged="ListView_SelectionChanged" />
+            SelectedItem="{Binding Target}" />
     </Grid>
 </commondialog:CommonDialog>

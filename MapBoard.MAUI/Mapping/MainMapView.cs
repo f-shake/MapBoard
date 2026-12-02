@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI;
@@ -7,7 +7,6 @@ using Esri.ArcGISRuntime.UI.Editing;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.Util;
-using PropertyChanged;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;

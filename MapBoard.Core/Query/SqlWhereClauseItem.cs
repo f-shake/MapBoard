@@ -1,4 +1,4 @@
-﻿using MapBoard.Model;
+using MapBoard.Model;
 using System;
 using System.ComponentModel;
 using System.Reflection;
@@ -9,7 +9,8 @@ namespace MapBoard.Query
 {
     public class SqlWhereClauseItem : INotifyPropertyChanged
     {
-        private FieldInfo field;
+        private FieldInfo fieldValue;
+        private bool isFirstItem;
         private SqlLogicalOperator logicalOperator = SqlLogicalOperator.And;
         private string value;
         private Enum valueOperator;
@@ -18,10 +19,10 @@ namespace MapBoard.Query
 
         public FieldInfo Field
         {
-            get => field;
+            get => fieldValue;
             set
             {
-                field = value;
+                fieldValue = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(ValueType));
                 ValueOperator = GetDefaultOperatorForField();
@@ -29,7 +30,18 @@ namespace MapBoard.Query
             }
         }
 
-        public bool IsFirstItem { get; set; }
+        public bool IsFirstItem
+        {
+            get => isFirstItem;
+            set
+            {
+                if (isFirstItem != value)
+                {
+                    isFirstItem = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
 
         public SqlLogicalOperator LogicalOperator
         {

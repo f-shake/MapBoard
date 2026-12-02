@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.Model;
 using MapBoard.Mapping;
@@ -29,7 +29,8 @@ namespace MapBoard.IO.Formats
                 var fields = layer.Fields;
                 foreach (var field in fields)
                 {
-                    csv.WriteField(field.DisplayName);
+                    // D41：表头原来写 DisplayName（中文别名），而导入侧把列名当字段名用，导出再导入必然对不上
+                    csv.WriteField(field.Name);
                 }
                 csv.NextRecord();
 
@@ -39,7 +40,7 @@ namespace MapBoard.IO.Formats
                     csv.WriteField(++index);
                     foreach (var field in fields)
                     {
-                        csv.WriteField(feature.GetAttributeValue(field.Name));
+                        ExportValueFormatter.WriteField(csv, feature.GetAttributeValue(field.Name));
                     }
                     csv.NextRecord();
                 }

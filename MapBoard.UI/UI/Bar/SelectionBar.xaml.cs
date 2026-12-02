@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using FzLib.Programming;
 using MapBoard.Wpf.Dialog;
 using MapBoard.UI.Dialog;
@@ -135,7 +135,7 @@ namespace MapBoard.UI.Bar
                         true);
                     if (await dialog.ShowAsync() == ContentDialogResult.Primary)
                     {
-                        await FeatureUtility.CopyToLayerAsync(Layers.Selected, dialog.SelectedLayer, MapView.Selection.SelectedFeatures);
+                        await FeatureUtility.CopyToLayerAsync(Layers.Selected, dialog.ViewModel.SelectedLayer, MapView.Selection.SelectedFeatures);
 
                         if (isMove)
                         {

@@ -1,4 +1,5 @@
-﻿using Esri.ArcGISRuntime.Data;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Esri.ArcGISRuntime.Data;
 using MapBoard.Model;
 using MapBoard.Util;
 using Newtonsoft.Json;
@@ -16,34 +17,34 @@ namespace MapBoard.Mapping.Model
     /// <summary>
     /// 要素属性集合。单个要素的所有属性的集合。
     /// </summary>
-    public class FeatureAttributeCollection : INotifyPropertyChanged
+    /// <remarks>
+    /// B6 起去掉 PropertyChanged.Fody，改由 <see cref="ObservableObject.SetProperty{T}"/> 显式通知；
+    /// 同时修 D48：<see cref="IsSelected"/> 原来只赋值不通知，属性表的复选框永远不跟着地图选择刷新。
+    /// </remarks>
+    public class FeatureAttributeCollection : ObservableObject
     {
         private List<FeatureAttribute> all = new List<FeatureAttribute>();
         private bool isSelected;
+        private Feature feature;
 
         private FeatureAttributeCollection()
         {
         }
 
-        public event PropertyChangedEventHandler PropertyChanged;
-
         public IReadOnlyList<FeatureAttribute> Attributes => all.AsReadOnly();
 
         [JsonIgnore]
-        public Feature Feature { get; set; }
+        public Feature Feature
+        {
+            get => feature;
+            set => SetProperty(ref feature, value);
+        }
 
         [JsonIgnore]
         public bool IsSelected
         {
             get => isSelected;
-            set
-            {
-                if (isSelected == value)
-                {
-                    return;
-                }
-                isSelected = value;
-            }
+            set => SetProperty(ref isSelected, value);
         }
 
         /// <summary>

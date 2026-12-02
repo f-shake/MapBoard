@@ -1,43 +1,30 @@
-﻿using MapBoard.Wpf.Dialog;
-using MapBoard.Mapping.Model;
 using MapBoard.Model;
-using MapBoard.Util;
+using MapBoard.Presentation.ViewModels;
 using MapBoard.Wpf.CommonDialog;
-using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
 
 namespace MapBoard.UI.Dialog
 {
     /// <summary>
-    /// 加载错误信息对话框
+    /// 批量操作错误列表对话框。内容与标题由 <see cref="ItemsOperationErrorsViewModel"/> 提供。
     /// </summary>
     public partial class ItemsOperaionErrorsDialog : CommonDialog
     {
         public ItemsOperaionErrorsDialog(string title, ICollection<ItemsOperationError> errors)
         {
-            Title = title;
-            Errors = errors;
+            ViewModel = new ItemsOperationErrorsViewModel(title, errors);
             InitializeComponent();
+            DataContext = ViewModel;
         }
 
         /// <summary>
-        /// 错误信息
+        /// 对话框的状态。
         /// </summary>
-        public ICollection<ItemsOperationError> Errors { get; }
+        public ItemsOperationErrorsViewModel ViewModel { get; }
 
         /// <summary>
-        /// 显示对话框
+        /// 有错误才弹出来。
         /// </summary>
         /// <param name="title"></param>
         /// <param name="errors"></param>

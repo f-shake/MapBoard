@@ -23,9 +23,15 @@ namespace MapBoard.IO
             return ExportLayerAsync(new CsvXY(), path, layer, features);
         }
 
-        public static Task ExportGeoJsonAsync(string path, IMapLayerInfo layer, IEnumerable<Feature> features = null)
+        /// <summary>
+        /// 导出为 GeoJSON。
+        /// </summary>
+        /// <returns>因为没有几何而被跳过的要素数（D20：0 表示没有丢弃）。</returns>
+        public static async Task<int> ExportGeoJsonAsync(string path, IMapLayerInfo layer, IEnumerable<Feature> features = null)
         {
-            return ExportLayerAsync(new GeoJson(), path, layer, features);
+            var exporter = new GeoJson();
+            await ExportLayerAsync(exporter, path, layer, features);
+            return exporter.SkippedFeatureCount;
         }
 
         public static Task ExportKmlAsync(string path, IMapLayerInfo layer, IEnumerable<Feature> features = null)

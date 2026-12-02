@@ -1,4 +1,4 @@
-﻿<commondialog:CommonDialog
+<commondialog:CommonDialog
     x:Class="MapBoard.UI.Dialog.BufferDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -9,7 +9,6 @@
     xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     Title="建立缓冲区"
     CloseButtonText="取消"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
     PrimaryButtonClick="CommonDialog_PrimaryButtonClick"
     PrimaryButtonText="确定"
     mc:Ignorable="d">
@@ -52,6 +51,6 @@
             SelectedItem="{Binding TargetLayer}" />
         <TextBlock
             Foreground="Red"
-            Text="{Binding Message}" />
+            Text="{Binding ErrorMessage}" />
     </ikw:SimpleStackPanel>
 </commondialog:CommonDialog>

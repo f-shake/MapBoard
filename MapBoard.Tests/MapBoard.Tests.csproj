@@ -29,6 +29,7 @@
     <ProjectReference Include="..\MapBoard.Core\MapBoard.Core.csproj" />
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
     <ProjectReference Include="..\MapBoard.Wpf\MapBoard.Wpf.csproj" />
+    <ProjectReference Include="..\MapBoard.Presentation\MapBoard.Presentation.csproj" />
   </ItemGroup>
 
   <ItemGroup>

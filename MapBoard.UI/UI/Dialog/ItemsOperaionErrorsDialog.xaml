@@ -1,4 +1,4 @@
-﻿<commondialog:CommonDialog
+<commondialog:CommonDialog
     x:Class="MapBoard.UI.Dialog.ItemsOperaionErrorsDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -8,7 +8,7 @@
     xmlns:model="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern" xmlns:m="clr-namespace:MapBoard"
     xmlns:fzc="clr-namespace:MapBoard.Wpf.Controls;assembly=MapBoard.Wpf"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
+    Title="{Binding Title}"
     PrimaryButtonText="关闭" mc:Ignorable="d">
     <Grid
         Margin="8" HorizontalAlignment="Stretch"
@@ -20,7 +20,7 @@
         </Grid.RowDefinitions>
         <TextBlock>
             <Run>共有</Run>
-            <Run Text="{Binding Errors.Count, Mode=OneWay}" />
+            <Run Text="{Binding Count, Mode=OneWay}" />
             <Run>项发生错误</Run>
         </TextBlock>
         <DataGrid
@@ -52,3 +52,5 @@
         </DataGrid>
     </Grid>
 </commondialog:CommonDialog>
+
+

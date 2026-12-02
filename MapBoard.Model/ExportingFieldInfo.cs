@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using System.Diagnostics;
 
 namespace MapBoard.Model
@@ -9,6 +9,9 @@ namespace MapBoard.Model
     [DebuggerDisplay("Name={Name} Disp={DisplayName} Type={Type}")]
     public class ExportingFieldInfo : FieldInfo
     {
+        private bool enable;
+        private FieldInfo oldField;
+
         public ExportingFieldInfo(string name, string displayName, FieldInfoType type)
         {
             Name = name;
@@ -28,11 +31,19 @@ namespace MapBoard.Model
         /// <summary>
         /// 是否导出
         /// </summary>
-        public bool Enable { get; set; }
+        public bool Enable
+        {
+            get => enable;
+            set => SetProperty(ref enable, value);
+        }
 
         /// <summary>
         /// 旧字段
         /// </summary>
-        public FieldInfo OldField { get; set; }
+        public FieldInfo OldField
+        {
+            get => oldField;
+            set => SetProperty(ref oldField, value);
+        }
     }
 }

@@ -1,74 +1,35 @@
-﻿using MapBoard.Model;
-using MapBoard.Mapping;
+using MapBoard.Mapping.Model;
+using MapBoard.Model;
+using MapBoard.Presentation.ViewModels;
 using MapBoard.Wpf.CommonDialog;
-using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Esri.ArcGISRuntime.Geometry;
-using MapBoard.Mapping.Model;
-using ABI.System;
-using System;
-using System.Collections.ObjectModel;
-using MapBoard.Util;
 
 namespace MapBoard.UI.Dialog
 {
     /// <summary>
-    /// 选择图层对话框
+    /// 叠加分析对话框。可选图层与操作在 <see cref="OverlayAnalysisViewModel"/>；
+    /// 这里只保留从 RadioButton.Tag 取枚举这一句控件相关的代码。
     /// </summary>
     public partial class OverlayAnalysisDialog : CommonDialog
     {
-
         public OverlayAnalysisDialog(MapLayerCollection layers, IMapLayerInfo mainLayer)
         {
+            ViewModel = new OverlayAnalysisViewModel(layers, mainLayer);
             InitializeComponent();
-            AllLayers = layers;
-            MainLayer = mainLayer;
-
-            UdpateSelectableLayers();
+            DataContext = ViewModel;
         }
-
-        public MapLayerCollection AllLayers { get; }
-
-        public ObservableCollection<IMapLayerInfo> Layers { get; set; }
-
-        public IMapLayerInfo MainLayer { get; set; }
 
         /// <summary>
-        /// 拓扑操作
+        /// 对话框的状态。
         /// </summary>
-        public OverlayAnalysisOperation Operation { get; set; } = OverlayAnalysisOperation.Intersect;
-
-        /// <summary>
-        /// 选择的图层
-        /// </summary>
-        public MapLayerInfo SelectedLayer { get; set; }
-
-        private void UdpateSelectableLayers()
-        {
-            var list = AllLayers.Cast<MapLayerInfo>()
-                .Where(p => p != AllLayers.Selected)
-                .Where(p => OverlayAnalysisUtility.GetValidAnotherLayerGeometryType(Operation, MainLayer.GeometryType).Contains(p.GeometryType));
-            Layers = [.. list];
-        }
-
-        private void Window_Loaded(object sender, RoutedEventArgs e)
-        {
-            PropertyChanged += (s, e) =>
-            {
-                if (e.PropertyName == nameof(SelectedLayer))
-                {
-                    IsPrimaryButtonEnabled = SelectedLayer != null;
-                }
-            };
-        }
+        public OverlayAnalysisViewModel ViewModel { get; }
 
         private void RadioButton_Checked(object sender, RoutedEventArgs e)
         {
-            if ((sender as RadioButton).Tag is OverlayAnalysisOperation o)
+            if ((sender as RadioButton)?.Tag is OverlayAnalysisOperation operation)
             {
-                Operation = o;
-                UdpateSelectableLayers();
+                ViewModel.Operation = operation;
             }
         }
     }

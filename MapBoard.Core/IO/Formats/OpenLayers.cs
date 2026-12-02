@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using MapBoard.IO.Abstractions;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
@@ -141,11 +141,19 @@ map.on('click', function(e) {
             StringBuilder str = new StringBuilder();
             foreach (var layer in layers)
             {
-                string temp = Path.GetTempFileName() + ".kmz";
-                await Exporter.ExportKmlAsync(temp, layer);
-                using var fs = File.OpenRead(temp);
-                using ZipArchive zip = new ZipArchive(fs, ZipArchiveMode.Read, false);
-                zip.Entries[0].ExtractToFile(Path.Combine(dir, $"{layer.Name}.kml"));
+                // D38：每个图层会生成一个临时 kmz，用完必须删（原来只关流、文件留在 %TEMP%）
+                string temp = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".kmz");
+                try
+                {
+                    await Exporter.ExportKmlAsync(temp, layer);
+                    using var fs = File.OpenRead(temp);
+                    using ZipArchive zip = new ZipArchive(fs, ZipArchiveMode.Read, false);
+                    zip.Entries[0].ExtractToFile(Path.Combine(dir, $"{layer.Name}.kml"));
+                }
+                finally
+                {
+                    PathUtility.TryDeleteFile(temp);
+                }
                 str.Append(JS_KML.Replace("{{url}}", $"{layer.Name}.kml"));
             }
             mainJS = mainJS.Replace("{{vector}}", str.ToString());

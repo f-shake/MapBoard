@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using FzLib.Programming;
@@ -7,7 +7,6 @@ using MapBoard.Util;
 using Mapster;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using PropertyChanged;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -29,6 +28,7 @@ namespace MapBoard.Mapping.Model
         protected FeatureTable table;
 
         private FeatureLayer layer;
+        private bool isLoaded;
 
         public MapLayerInfo()
         {
@@ -61,8 +61,18 @@ namespace MapBoard.Mapping.Model
         public bool HasTable => table != null;
 
         [JsonIgnore]
-        [AlsoNotifyFor(nameof(GeometryType))]
-        public bool IsLoaded { get; set; }
+        public bool IsLoaded
+        {
+            get => isLoaded;
+            set
+            {
+                if (SetProperty(ref isLoaded, value))
+                {
+                    // 图层加载状态变了，几何类型才读得到，绑定方需要跟着刷新
+                    OnPropertyChanged(nameof(GeometryType));
+                }
+            }
+        }
 
         [JsonIgnore]
         public FeatureLayer Layer => layer;
@@ -141,7 +151,7 @@ namespace MapBoard.Mapping.Model
             //应用符号和标签
             this.ApplyStyle();
             IsLoaded = true;
-            this.Notify(nameof(GeometryType));
+            OnPropertyChanged(nameof(GeometryType));
         }
 
         public Task<Envelope> QueryExtentAsync(QueryParameters parameters)
@@ -181,7 +191,8 @@ namespace MapBoard.Mapping.Model
             layers.RefreshEsriLayer(this);
 
             IsLoaded = true;
-            this.Notify(nameof(NumberOfFeatures), nameof(GeometryType));
+            OnPropertyChanged(nameof(NumberOfFeatures));
+            OnPropertyChanged(nameof(GeometryType));
         }
 
         protected virtual void ApplyProperties()
@@ -311,42 +322,41 @@ namespace MapBoard.Mapping.Model
         /// </summary>
         /// <param name="features"></param>
         /// <param name="source"></param>
-        /// <param name="rebuildFeature">是否需要根据属性和图形新建要素。若源要素属于另一个拥有不同字段的要素类，则该值应设为True</param>
+        /// <param name="rebuildFeature">保留参数只为兼容接口形状：当前实现始终按属性和图形克隆新要素（见下方注释）</param>
         /// <returns></returns>
         public async Task<IEnumerable<Feature>> AddFeaturesAsync(IEnumerable<Feature> features, FeaturesChangedSource source, bool rebuildFeature)
         {
             ThrowIfNotEditable(source);
             Dictionary<string, FieldInfo> key2Field = Fields.ToDictionary(p => p.Name);
-            //为了避免出现问题，改成了强制重建，经测试用不了多长时间
-            if (true || rebuildFeature)
+            // 原实现是 if (true || rebuildFeature)，等于强制克隆重建，else 里的时间戳分支永远走不到（D40）。
+            // 保留“始终克隆”（作者注明是为了规避某个问题），但时间戳必须两条路径一致，所以克隆后统一补。
+            List<Feature> newFeatures = new List<Feature>();
+            foreach (var feature in features)
             {
-                List<Feature> newFeatures = new List<Feature>();
-                foreach (var feature in features)
-                {
-                    Feature newFeature = feature.Clone(table, key2Field);
-                    newFeatures.Add(newFeature);
-                }
-                await table.AddFeaturesAsync(newFeatures);
-                NotifyFeaturesChanged(newFeatures, null, null, source);
-                features = newFeatures;
+                Feature newFeature = feature.Clone(table, key2Field);
+                // 没有创建时间的视为新增，已有的视为从别的源导入/复制
+                string timeField = GetTimeFieldToFill(newFeature);
+                AddTimeAttributeIfExistField(newFeature, timeField, timeField == Parameters.CreateTimeFieldName);
+                newFeatures.Add(newFeature);
             }
-            else
+            await table.AddFeaturesAsync(newFeatures);
+            NotifyFeaturesChanged(newFeatures, null, null, source);
+            return newFeatures;
+        }
+
+        /// <summary>
+        /// 批量新增要素时该补哪个时间字段：要素还没有创建时间就走创建时间，否则算“导入/复制”补修改时间。
+        /// </summary>
+        /// <remarks>
+        /// 抽出来是为了能单独测：这段判定原先埋在一个永远走不到的分支里（D40）。
+        /// </remarks>
+        internal static string GetTimeFieldToFill(Feature feature)
+        {
+            if (!feature.Attributes.TryGetValue(Parameters.CreateTimeFieldName, out object value) || value == null)
             {
-                foreach (var feature in features)
-                {
-                    if (!feature.Attributes.TryGetValue(Parameters.CreateTimeFieldName, out object value) || value == null) //一般Add
-                    {
-                        AddTimeAttributeIfExistField(feature, Parameters.CreateTimeFieldName, true);
-                    }
-                    else//从其他源导入或从其他图层复制
-                    {
-                        AddTimeAttributeIfExistField(feature, Parameters.ModifiedTimeFieldName, false);
-                    }
-                }
-                await table.AddFeaturesAsync(features);
-                NotifyFeaturesChanged(features, null, null, source);
+                return Parameters.CreateTimeFieldName;
             }
-            return features;
+            return Parameters.ModifiedTimeFieldName;
         }
 
         /// <summary>
@@ -486,7 +496,7 @@ namespace MapBoard.Mapping.Model
             IEnumerable<UpdatedFeature> updated,
             FeaturesChangedSource source)
         {
-            this.Notify(nameof(NumberOfFeatures));
+            OnPropertyChanged(nameof(NumberOfFeatures));
             var h = new FeaturesChangedEventArgs(this, added, deleted, updated, source);
             FeaturesChanged?.Invoke(this, h);
             MappingHistory.Add(Histories, h);
@@ -509,3 +519,4 @@ namespace MapBoard.Mapping.Model
         }
     }
 }
+

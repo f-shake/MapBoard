@@ -1,4 +1,4 @@
-﻿using CsvHelper;
+using CsvHelper;
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.IO.Abstractions;
@@ -104,7 +104,8 @@ namespace MapBoard.IO.Formats
 
                         foreach (var key in attrKeys)
                         {
-                            csv.WriteField(attributes.TryGetValue(key, out var value) ? value : null);
+                            // D41：时间字段要带毫秒，且不受当前区域影响
+                            ExportValueFormatter.WriteField(csv, attributes.TryGetValue(key, out var value) ? value : null);
                         }
 
                         csv.NextRecord();

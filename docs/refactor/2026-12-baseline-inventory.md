@@ -12,6 +12,8 @@
 > **B3 进展（2026-12-01）**：D42 提前到本批修复（`UpdateExtentAsync` 补 await），新增并修复 **D60**（多点 `.shp/.shx` 类型字节不一致）；EGIS 内化完成（§G），`EGIS.ShapeFileLib`/`EGIS.Projections` 两工程与 `geomutil_lib*.dll` 已删除。
 > **UI 自动化批次（2026-12-01，B0 之后）**：建立 `MapBoard.UiTests`（FlaUI/UIA3）与 `scripts/verify-ui.ps1`；随之发现并修复 **D53**（启动期提示框永久挂起，并把后续提示一起堵死）。自动化覆盖扩展到：D02/D23 的**用户可见提示**、启动/关闭、单实例。原“手测未覆盖”清单只剩 4 项（D01 导入零变更、D04 非空目录导出、D05/D52 两档样式、D06 5000+ 要素简化），见 B0 清单 §记录表。
 
+> **B6 进展（2026-12-02）**：关闭 **12 条**——D09/D11/D12/D17/D18/D20/D38/D40/D41/D45/D48/D54；D17 只做到“配置不再被保存抹掉”，可见占位另登记 **D63（B9）**。同批把 `MapBoard.Model`/`MapBoard.Core` 的 PropertyChanged.Fody 全部摘除（11 类 84 属性 + 10 类 32 属性），改 CommunityToolkit.Mvvm 的 `ObservableObject`/`SetProperty`。新增 `MapBoard.Presentation`（8 个样板对话框的 ViewModel + 5 个服务接口），`MapBoard.UI` 接入 DI 并落 5 个服务实现。
+
 ### P0 数据丢失 / 崩溃（8）
 
 | ID | 问题 | 位置 | 本轮处理 |
@@ -29,18 +31,18 @@
 
 | ID | 问题 | 位置 | 本轮处理 |
 |---|---|---|---|
-| D09 | FileGDB Multipoint 转换返回 null 几何 | `MapBoard.Core/IO/Gdb/FileGeodatabase.cs:343-353` | 本轮修（B6） |
+| D09 | FileGDB Multipoint 转换返回 null 几何 | `MapBoard.Core/IO/Gdb/FileGeodatabase.cs:343-353` | **已修（B6）**：新增 `ConvertMultiPoint`，多点图层不再整批丢要素 |
 | D10 | 扩展加载空 `catch{}` 吞异常 | `MapBoard.UI/Util/ExtensionUtility.cs`（B5 后为 `catch (Exception ex)` + `AppLogging.LogError`） | **已修（B5）**：只补日志，界面行为不变 |
-| D11 | 旧样式迁移空 `catch{}` 吞异常 | `MapBoard.Model/VersionTransition.cs:57-59` | 本轮修（B6） |
-| D12 | 照片 EXIF 不读 Lat/Lon Ref，南/西半球坐标变正 | `MapBoard.Core/IO/Formats/Photo.cs:146-159` | 本轮修（B6） |
+| D11 | 旧样式迁移空 `catch{}` 吞异常 | `MapBoard.Model/VersionTransition.cs:57-59` | **已修（B6）**：先算后写（异常时图层保持原样）+ `ModelLogging` 留痕 |
+| D12 | 照片 EXIF 不读 Lat/Lon Ref，南/西半球坐标变正 | `MapBoard.Core/IO/Formats/Photo.cs:146-159` | **已修（B6）**：读 tag 1/3 的 S/W 定符号，度分秒统一按分子除分母 |
 | D13 | 导入 GPX 返回值被丢弃，`features` 恒 null | `MapBoard.UI/Util/IOUtility.cs:391-399` | 本轮修（B8） |
 | D14 | `ClearSelection` 空选择提前 return，`isClearing` 不复位 | `MapBoard.UI/Mapping/SelectionHelper.cs:207-214` | 本轮修（B7） |
 | D15 | 瓦片缓存层静态单例 DbContext 服务并发请求 | `MapBoard.Core/Mapping/CacheableWebTiledLayer.cs:33,41,97-99` | **已修（B2，随 CacheableWebTiledLayer 删除）** |
 | D16 | 删除图层吞异常仍从列表移除 | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:323-336` | **已修（B2，不再吞异常，改为回滚并提示）** |
-| D17 | 图层加载失败只进 `LoadErrors`，图层消失不可操作 | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:221-229` | 本轮修（B6） |
-| D18 | GPX 坐标/高程用当前区域格式解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:238-239,251,393-394` | 本轮修（B6） |
+| D17 | 图层加载失败只进 `LoadErrors`，图层消失不可操作 |  `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:221-229` （实际改动在 `MapLayerCollection.cs` 的 `GetLayersForSave`/`Clear`/加载循环） | **部分修（B6）**：加载失败的图层配置按原索引写回，不再“打开一次就永久丢”，也不会打乱压盖顺序；**“界面上看不见、也删不掉”这一半随 D63 在 B9 收口** |
+| D18 | GPX 坐标/高程用当前区域格式解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:238-239,251,393-394` | **已修（B6）**：读写两侧钉在不变文化，旧文件按当前区域回退解析并记日志 |
 | D19 | 无时间戳 GPX 访问 `Time.Value`，空轨迹 `new double[-1]` | `MapBoard.Core/Util/GpxUtility.cs:84-85,102` | **已修（B2）** |
-| D20 | GeoJSON 跳过空几何要素但不统计 | `MapBoard.Core/IO/Formats/GeoJson.cs:76-80` | 本轮修（B6） |
+| D20 | GeoJSON 跳过空几何要素但不统计 | `MapBoard.Core/IO/Formats/GeoJson.cs:76-80` | **已修（B6）**：统计跳过数，写日志并在导出提示里告知 |
 | D21 | 安卓 GeoShare `DispatcherTimer` 创建后从未 Start | `MapBoard.MAUI/Services/GeoShareService.cs:94-95` | **随功能删除（B2：GeoShare 已整删）** |
 | D22 | 安卓轨迹保存异常被空 catch 吞 | `MapBoard.MAUI/Services/TrackService.cs:219-231` | 本轮修（B10） |
 | D23 | `layers.json` 被 Newtonsoft 直接解析，无损坏兜底 | `MapBoard.Model/LayerCollection.cs:65` | 已修（B0） |
@@ -63,10 +65,10 @@
 | D35 | 四个地图视图 static Instances 只增不减 | UI | 本轮修（B7） |
 | D36 | 右键图层菜单全量查询要素 | UI | 本轮修（B9） |
 | D37 | OpenLayers 零宽范围算 Infinity | Core | 已修（B0） |
-| D38 | 导入导出临时目录从不清理 | Core | 本轮修（B6） |
+| D38 | 导入导出临时目录从不清理 | Core | **已修（B6）**：包导出/导入、FTP 临时包、OpenLayers 临时 kmz 都在 `finally` 里删（只删本次创建的，不动 `%TEMP%` 历史残留） |
 | D39 | 属性表保存无 try/catch | UI | 本轮修（B8） |
-| D40 | `if (true \|\| rebuildFeature)` 强行跳过时间字段 | Core | 本轮修（B6） |
-| D41 | CSV 表头用 DisplayName、时间丢毫秒 | Core | 本轮修（B6） |
+| D40 | `if (true \|\| rebuildFeature)` 强行跳过时间字段 | Core | **已修（B6）**：保留始终克隆，删死分支，克隆后按同一规则补 `CrtTime`/`MdfTime` |
+| D41 | CSV 表头用 DisplayName、时间丢毫秒 | Core | **已修（B6）**：表头改字段名，时间固定 `yyyy-MM-dd HH:mm:ss.fff`；`CsvXY` 同模式一并改 |
 | D42 | Shapefile `UpdateExtentAsync` 未 await（导出可能在包围盒回写前返回；空图层时 `extent` 为 null 会静默抛 NRE） | Core | **已修（B3）**：补 `await`，并对空图层的 null 加保护 |
 | D43 | 单例 DbContext（CacheableWebTiledLayer）——**与 D15 同一处，本条不单独计数** | Core | **已修（B2，随 CacheableWebTiledLayer 删除）** |
 
@@ -79,15 +81,15 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | ID | 问题 | 位置 | 处理 |
 |---|---|---|---|
 | D44 | 停止下载后确认关闭要点两次 | `TileDownloaderWindow.xaml.cs:806-820` | **已随功能删除（B2）** |
-| D45 | 照片预览临时文件泄漏 | `MapBoard.Core/IO/Formats/Photo.cs:55` | 本轮修（B6） |
+| D45 | 照片预览临时文件泄漏 | `MapBoard.Core/IO/Formats/Photo.cs:55` | **已修（B6）**：改用随机名不再留 0 字节基文件，预览窗口隐藏/关闭时删除 |
 | D46 | GPX 导出 PNG 的 Graphics/Bitmap 不 Dispose | `GpxWindow.xaml.cs:313-322` | **已修（B2，截图改用 ArcGIS 导出并释放资源）** |
 | D47 | `MapScalePercent` 越界校验查错字段 | `MapViewSidePanel.xaml.cs:248-254` | 本轮修（B9） |
-| D48 | `IsSelected` 改值不发 PropertyChanged | `FeatureAttributeCollection.cs:37-48` | 本轮修（B6） |
+| D48 | `IsSelected` 改值不发 PropertyChanged | `FeatureAttributeCollection.cs:37-48` | **已修（B6）**：改由 `SetProperty` 通知 |
 | D49 | 查询前强制显示图层不恢复 | `QueryFeaturesDialog.xaml.cs:169` | 本轮修（B8） |
 | D50 | GPX 图表每点一个 Geometry + 每点一次 Dispatcher.Invoke | `TimeBasedChartHelper.cs:809-826` | **已随图表整删（B2）** |
 | D52 | GeoJSON 两档导出的样式开关接反：带样式入口反而走了无样式实现、无样式入口写入了 `style` | `MapBoard.Core/IO/Formats/GeoJson.cs`（`ExportFeatureTableAsync`） | 已修（B0） |
 | D53 | 启动期提示框全部弹不出来：`ShowLoadErrorsAsync` 在窗口渲染完成前调用 `CommonDialog.ShowErrorDialogAsync`，ContentDialog 拿不到窗口宿主而永久挂起；`CommonDialog.ShowAsync` 的静态 `CurrentDialog` 串行队列还会把后续提示（底图/图层加载错误）一起堵死，用户看不到任何数据隔离或加载失败提示。同类问题还存在于构造函数里的扩展加载失败提示、以及 `.mbmpkg` 文件关联启动时的“是否加载地图包”询问与“找不到文件”报错 | `MapBoard.UI/UI/MainWindow.xaml.cs`（`InitializeAsync` 调用点、构造函数、`LoadFile` 分支）、`libs/ModernWpf.FzExtension.dll`（`CommonDialog.ShowAsync`） | 已修（UI 自动化批次：三处全部改到 `ContentRendered` 之后显示，并补异常记录；文件关联启动路径新增命令行用例覆盖） |
-| D54 | 中国坐标系转换不判境外：`WGS84ToGCJ02` / `WGS84ToBD09` 没有调用 `OutOfChina`，境外坐标同样被加偏移（量级数百米）；`ChineseCoordinateTransformation.OutOfChina` 已存在但全仓无人调用 | `MapBoard.Core/Util/ChineseCoordinateTransformation.cs:34-56` | 本轮修（B6，与 GPX/坐标类缺陷同批）；B1 先加特征测试锁定当前行为 |
+| D54 | 中国坐标系转换不判境外：`WGS84ToGCJ02` / `WGS84ToBD09` 没有调用 `OutOfChina`，境外坐标同样被加偏移（量级数百米）；`ChineseCoordinateTransformation.OutOfChina` 已存在但全仓无人调用 | `MapBoard.Core/Util/ChineseCoordinateTransformation.cs:34-56` | **已修（B6）**：正算、反算四个方向都先判 `OutOfChina`（矩形口径，港澳台仍算境内），境外点原样返回、往返不漂移；锁死旧行为的用例已改写 |
 | D55 | GPX 解析丢字段：① `LoadFromString` 用 `gpxNode["trk"]` 只取第一条 `trk`（写出侧是完整的），导入多轨 GPX 会丢轨迹；② trk 的子元素（`name`/`desc`）不解析，只读属性（`LoadTrack` 只遍历 `trackNode.Attributes`）；③ 文档级 `Description` 既不写出也不解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:170-221`（解析）、`:264-274`（trk 解析）、`:299-359`（写出） | **已修（B2：多轨全部读取、trk 子元素与文档 desc 解析/写出）** |
 | D56 | 启动期 6 条绑定错误：`ColorPicker.xaml` 的 `Background="{Binding Path=CurrentColor, Mode=TwoWay}"` 在 `SolidColorBrush`（源）与 `Brush`（目标）之间做 TwoWay 转换，没有默认转换器，运行期报 “Cannot create default converter to perform 'two-way' conversions” ×6（由 B1 的绑定诊断机制测得，见 `docs/refactor/baseline-bindings.json`）。功能上颜色仍显示，但 TwoWay 回写无效且刷错误日志 | `MapBoard.UI/UI/Component/ColorPicker.xaml:296` | **已修（B2，去掉 TwoWay）** |
 | D57 | 批量删除慢：每次删除都整写 463 KB 的 `layers.json`（UI 线程，且触发它的是 `[JsonIgnore]` 的 `NumberOfFeatures`）、要素删除没有地理数据库事务、图层多选删除是 N 次串行 DDL、删除无重入抑制（连点 Delete 会并发） | `MapLayerInfo.cs`、`MapLayerCollection.cs`、`LayerCollection.cs`、`LayerListPanelHelper.cs` | **已修（B2）**：删除外包事务、写盘只对持久化属性、原子写、图层批删事务化、加删除闸；1/100/1000 耗时基线待手测（见 B2 计划） |
@@ -96,6 +98,8 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D60 | 多点 shapefile 的 `.shp` 与 `.shx` 头部类型字节不一致：旧 EGIS 实现只能建“点”骨架，事后只把 `.shp` 第 32 字节改成 8，`.shx` 仍是 1（实测 Esri 写入要素后也不会修正），第三方工具做文件完整性检查会报不一致 | 旧 `MapBoard.Core/IO/Formats/Shapefile.cs`（`CreateEgisShapefileAsync` 的多点特例） | **已修（B3）**：新 `ShapefileSkeletonWriter` 对多点两个文件的类型字节都写 8；golden 测试对这一组保留一处说明性例外（其余字节仍逐字节比对） |
 | D61 | 导出 shapefile 的包围盒只回填 `.shp` 头部，`.shx` 头部仍全 0；GDAL/QGIS 读图层范围时会看 `.shx` 头（`addFeatures` 只追加索引、不回填头部），于是图层范围被读成 (0,0)-(0,0)，“缩放到图层”落到空区域。注意这是从 EGIS 时代延续的既有缺陷，非 B3 引入 | `MapBoard.Core/IO/Formats/Shapefile.cs`（`UpdateExtentAsync`） | **已修（B3，阶段四验证发现）**：同时回填 `.shp` 与 `.shx` 第 36 字节起的 32 字节（规范要求两文件头除文件长度字段外一致）；单测断言两文件包围盒逐字节相同；导出产物经 `ogrinfo` 复验范围正确 |
 | D62 | `CommonDialog.ShowAsync` 的串行队列在异常时不释放：前一个对话框的 `base.ShowAsync()` 抛异常（典型场景是宿主窗口已关闭）后，`ShowTask` 与静态 `CurrentDialog` 都不会被清空，之后**所有**提示都会永久卡在 `await CurrentDialog.ShowTask` 上——与 D53 是同一类病灶的第二个坑 | `MapBoard.Wpf/CommonDialog/CommonDialog.cs`（B5 前在 `libs/ModernWpf.FzExtension.dll`） | **已修（B5）**：`ShowAsync` 用 `try/finally` 清 `ShowTask` 与 `CurrentDialog` |
+| D63 | 加载失败的图层在界面上完全消失：用户既看不到它、也无法手动删除，只能等下次启动再失败一遍（B6 修 D17 时只做到“配置不丢”，可见占位需要界面改动） | `MapBoard.UI/UI/LayerListPanel*`（B9 迁移该面板时落地） | **本轮修（B9）**：作为可见占位出现在图层列表，灰显并禁止选中/编辑/查询，但允许手动删除 |
+| D64 | `FeatureAttribute.Value` 的 setter 对 Integer/Float/Date/DateTime 直接强转，属性值为 null 时抛 NRE——于是 `FeatureAttributeCollection.Empty()` 对任何非文本字段都崩（属性表“新增一行”就走这条路） | `MapBoard.Model/FeatureAttribute.cs`（`Value` 的 setter） | **已修（B6，复核第 1 轮顺带发现）**：空值按 null 写入各 typed 字段 |
 
 ## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的视图后 37 个，其中 34 个迁移【B6 8 + B8 19 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
 
@@ -190,3 +194,7 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 阶段三复核后另修三处：`ApplicationInfo.ProgramDirectoryPath` 的尾随分隔符（日志与 GDAL 报错文案里 trim）、`LayerInfo.cs` 的 BOM 落空行、`Model.csproj` 的多余空行；文档计数按实测校正。
 
 详见 [B4 计划](2026-12-B4-plan.md)、[B4 手测清单](checklists/B4.md)。
+
+
+
+

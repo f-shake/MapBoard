@@ -1,4 +1,4 @@
-﻿using MapBoard.Wpf;
+using MapBoard.Wpf;
 using MapBoard.Wpf.CommonDialog;
 using System;
 using System.ComponentModel;
@@ -84,7 +84,7 @@ namespace MapBoard.UI
         /// <summary>
         /// 隐藏Loading遮罩
         /// </summary>
-        protected void HideLoading()
+        public void HideLoading()
         {
             loading?.Hide();
         }
@@ -101,7 +101,7 @@ namespace MapBoard.UI
         /// <param name="delay"></param>
         /// <param name="message"></param>
         /// <exception cref="NotSupportedException"></exception>
-        protected void ShowLoading(int delay, string message)
+        public void ShowLoading(int delay, string message)
         {
             if (loading == null)
             {

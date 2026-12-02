@@ -1,4 +1,5 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Esri.ArcGISRuntime.Geometry;
 using MapBoard;
 using System;
 using System.Collections.Generic;
@@ -12,9 +13,16 @@ namespace MapBoard.IO.Formats.Gps
     /// <summary>
     /// GPX trkpt对象
     /// </summary>
-    public class GpxPoint : IGpxElement, INotifyPropertyChanged
+    public class GpxPoint : ObservableObject, IGpxElement
     {
         public HashSet<string> HiddenElements => hiddenElements;
+
+        private Dictionary<string, string> extensions = new Dictionary<string, string>();
+        private double speed;
+        private DateTime? time;
+        private double x;
+        private double y;
+        private double? z;
 
         private static readonly HashSet<string> hiddenElements = ["magvar", "geoidheight", "name", "cmt", "desc",
         "src","link","sym","type","fix","sat","hdop","vdop","pdop","ageofdgpsdata","dgpsid"];
@@ -26,37 +34,59 @@ namespace MapBoard.IO.Formats.Gps
             Time = time;
         }
 
-        public event PropertyChangedEventHandler PropertyChanged;
-
         /// <summary>
         /// 其他属性
         /// </summary>
-        public Dictionary<string, string> Extensions { get; set; } = new Dictionary<string, string>();
+        public Dictionary<string, string> Extensions
+        {
+            get => extensions;
+            set => SetProperty(ref extensions, value);
+        }
 
         /// <summary>
         /// 速度，需要计算后得出
         /// </summary>
-        public double Speed { get; set; }
+        public double Speed
+        {
+            get => speed;
+            set => SetProperty(ref speed, value);
+        }
 
         /// <summary>
         /// 时间
         /// </summary>
-        public DateTime? Time { get; set; }
+        public DateTime? Time
+        {
+            get => time;
+            set => SetProperty(ref time, value);
+        }
 
         /// <summary>
         /// 经度
         /// </summary>
-        public double X { get; set; }
+        public double X
+        {
+            get => x;
+            set => SetProperty(ref x, value);
+        }
 
         /// <summary>
         /// 纬度
         /// </summary>
-        public double Y { get; set; }
+        public double Y
+        {
+            get => y;
+            set => SetProperty(ref y, value);
+        }
 
         /// <summary>
         /// 高程
         /// </summary>
-        public double? Z { get; set; }
+        public double? Z
+        {
+            get => z;
+            set => SetProperty(ref z, value);
+        }
 
         public object Clone()
         {

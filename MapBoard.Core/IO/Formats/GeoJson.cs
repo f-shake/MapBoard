@@ -1,6 +1,7 @@
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.IO.Abstractions;
+using MapBoard.Logging;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.Util;
@@ -18,12 +19,17 @@ namespace MapBoard.IO.Formats
 {
     internal class GeoJson : IFeatureTableExporter
     {
+        /// <summary>
+        /// 上一次导出里因为没有几何而被跳过的要素数（D20：原来静默丢弃，调用方无从知道丢了多少）。
+        /// </summary>
+        public int SkippedFeatureCount { get; private set; }
+
         public Task ExportFeatureTableAsync(string path, IMapLayerInfo layer, IEnumerable<Feature> features)
         {
             return ExportAsync(path, features);
         }
 
-        private static JObject Convert(IEnumerable<Feature> features)
+        private static (JObject json, int skipped) Convert(IEnumerable<Feature> features)
         {
             JObject jRoot = new JObject
             {
@@ -31,6 +37,7 @@ namespace MapBoard.IO.Formats
             };
             JArray jFeatures = new JArray();
             jRoot.Add("features", jFeatures);
+            int skipped = 0;
 
             foreach (var f in features)
             {
@@ -40,6 +47,7 @@ namespace MapBoard.IO.Formats
                 var g = GetGeometryJson(f);
                 if (g == null)
                 {
+                    skipped++;
                     continue;
                 }
 
@@ -47,15 +55,21 @@ namespace MapBoard.IO.Formats
                 jF.Add("properties", GetPropertiesJson(f));
                 jFeatures.Add(jF);
             }
-            return jRoot;
+            return (jRoot, skipped);
         }
 
-        private async static Task<string> ExportAsync(string path, IEnumerable<Feature> features)
+        private async Task<string> ExportAsync(string path, IEnumerable<Feature> features)
         {
             string result = null;
             await Task.Run(() =>
             {
-                result = Convert(features).ToString();
+                var (json, skipped) = Convert(features);
+                result = json.ToString();
+                SkippedFeatureCount = skipped;
+                if (skipped > 0)
+                {
+                    AppLogging.LogInfo($"GeoJSON 导出跳过 {skipped} 个无几何的要素：{path}");
+                }
                 File.WriteAllText(path, result, new UTF8Encoding(true));
             });
             return result;

@@ -1,4 +1,4 @@
-﻿#if !RELEASEWITHOUTGDAL
+#if !RELEASEWITHOUTGDAL
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.IO.Abstractions;
@@ -298,14 +298,6 @@ public class FileGeodatabase : IMemoryLayerImporter
     {
         var geom = feature.GetGeometryRef();
 
-        if (geom.GetGeometryType() is
-            wkbGeometryType.wkbMultiSurface
-            or wkbGeometryType.wkbMultiSurfaceZ
-            or wkbGeometryType.wkbMultiSurfaceZM)
-        {
-
-        }
-
         AGeometry newGeom = geom.GetGeometryType() switch
         {
             wkbGeometryType.wkbPoint
@@ -337,18 +329,27 @@ public class FileGeodatabase : IMemoryLayerImporter
             or wkbGeometryType.wkbMultiCurveM
             or wkbGeometryType.wkbMultiCurveZM => ConvertMultiCurve(geom, sr),
 
+            // D09：多点图层原来在这里显式返回 null，导致多点要素进 Importer 后被整批丢弃，
+            // 最后建出一个 0 要素的图层（导入“成功”但什么都没有）
             wkbGeometryType.wkbMultiPoint
             or wkbGeometryType.wkbMultiPointM
-            or wkbGeometryType.wkbMultiPointZM => null,
+            or wkbGeometryType.wkbMultiPointZM => ConvertMultiPoint(geom, sr),
             _ => null
         };
 
-        if (newGeom == null)
-        {
-
-        }
         return newGeom;
 
+    }
+
+    /// <summary>
+    /// 转换多点几何（D09）。
+    /// </summary>
+    private Multipoint ConvertMultiPoint(OGeometry geom, ASR sr)
+    {
+        Assert(geom.GetGeometryType() is wkbGeometryType.wkbMultiPoint
+            or wkbGeometryType.wkbMultiPointM
+            or wkbGeometryType.wkbMultiPointZM, "不是MultiPoint");
+        return new Multipoint(GetPoints2(geom, sr));
     }
 
     private MapPoint GetPoint(OGeometry geom, int i, ASR sr)

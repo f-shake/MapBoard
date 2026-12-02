@@ -36,6 +36,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapBoard.UiTests", "MapBoar
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapBoard.Wpf", "MapBoard.Wpf\MapBoard.Wpf.csproj", "{25DD5EF6-FD3E-4E85-8613-416B461344B3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapBoard.Presentation", "MapBoard.Presentation\MapBoard.Presentation.csproj", "{91289F11-82AD-44AE-ABF2-8E0350AF34B9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -375,6 +377,36 @@ Global
 		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|x64.Build.0 = ReleaseWithoutGDAL|Any CPU
 		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|x86.ActiveCfg = ReleaseWithoutGDAL|Any CPU
 		{25DD5EF6-FD3E-4E85-8613-416B461344B3}.ReleaseWithoutGDAL|x86.Build.0 = ReleaseWithoutGDAL|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Debug|ARM.ActiveCfg = Debug|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Debug|ARM.Build.0 = Debug|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Debug|ARM64.Build.0 = Debug|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Debug|x64.Build.0 = Debug|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Debug|x86.Build.0 = Debug|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Release|ARM.ActiveCfg = Release|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Release|ARM.Build.0 = Release|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Release|ARM64.Build.0 = Release|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Release|x64.ActiveCfg = Release|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Release|x64.Build.0 = Release|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Release|x86.ActiveCfg = Release|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.Release|x86.Build.0 = Release|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.ReleaseWithoutGDAL|Any CPU.ActiveCfg = ReleaseWithoutGDAL|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.ReleaseWithoutGDAL|Any CPU.Build.0 = ReleaseWithoutGDAL|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.ReleaseWithoutGDAL|ARM.ActiveCfg = ReleaseWithoutGDAL|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.ReleaseWithoutGDAL|ARM.Build.0 = ReleaseWithoutGDAL|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.ReleaseWithoutGDAL|ARM64.ActiveCfg = ReleaseWithoutGDAL|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.ReleaseWithoutGDAL|ARM64.Build.0 = ReleaseWithoutGDAL|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.ReleaseWithoutGDAL|x64.ActiveCfg = ReleaseWithoutGDAL|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.ReleaseWithoutGDAL|x64.Build.0 = ReleaseWithoutGDAL|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.ReleaseWithoutGDAL|x86.ActiveCfg = ReleaseWithoutGDAL|Any CPU
+		{91289F11-82AD-44AE-ABF2-8E0350AF34B9}.ReleaseWithoutGDAL|x86.Build.0 = ReleaseWithoutGDAL|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

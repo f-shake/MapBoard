@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using FzLib.Programming;
 using MapBoard.Mapping;
@@ -90,7 +90,7 @@ namespace MapBoard.UI.Dialog
             QuerySqlBuilderDialog dialog = new QuerySqlBuilderDialog(Layer);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                txtWhere.Text = Parameters.WhereClause = QuerySqlBuilder.Build(dialog.Items);
+                txtWhere.Text = Parameters.WhereClause = QuerySqlBuilder.Build(dialog.ViewModel.Items);
             }
         }
 

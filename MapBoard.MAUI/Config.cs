@@ -1,9 +1,8 @@
-﻿using FzLib.Programming;
+using FzLib.Programming;
 using MapBoard.IO;
 using MapBoard.Model;
 using MapBoard.Models;
 using Newtonsoft.Json;
-using PropertyChanged;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;

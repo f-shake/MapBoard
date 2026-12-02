@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Symbology;
 using Esri.ArcGISRuntime.UI;
@@ -15,8 +16,12 @@ namespace MapBoard.Mapping.Model
     /// <summary>
     /// GPS轨迹信息
     /// </summary>
-    public class TrackInfo : INotifyPropertyChanged, ICloneable
+    public class TrackInfo : ObservableObject, ICloneable
     {
+        private ObservableCollection<GpxPoint> points;
+        private bool smoothed = false;
+        private int trackIndex;
+
         public TrackInfo(string file, GpxDocument gpx, int trackIndex)
         {
             FilePath = file;
@@ -45,7 +50,11 @@ namespace MapBoard.Mapping.Model
         /// </summary>
         public GpxDocument Gpx { get; init; }
 
-        public ObservableCollection<GpxPoint> Points { get;private set; }
+        public ObservableCollection<GpxPoint> Points
+        {
+            get => points;
+            private set => SetProperty(ref points, value);
+        }
 
         public void UpdatePoints(ObservableCollection<GpxPoint> points)
         {
@@ -61,7 +70,11 @@ namespace MapBoard.Mapping.Model
         /// <summary>
         /// 是否已经平滑
         /// </summary>
-        public bool Smoothed { get; set; } = false;
+        public bool Smoothed
+        {
+            get => smoothed;
+            set => SetProperty(ref smoothed, value);
+        }
 
         public TimeSpan Duration => Points.GetDuration() ?? TimeSpan.Zero;
         /// <summary>
@@ -72,7 +85,11 @@ namespace MapBoard.Mapping.Model
         /// <summary>
         /// 轨迹在GPX中的索引
         /// </summary>
-        public int TrackIndex { get; set; }
+        public int TrackIndex
+        {
+            get => trackIndex;
+            set => SetProperty(ref trackIndex, value);
+        }
 
         /// <summary>
         /// 对应的图形
@@ -83,8 +100,6 @@ namespace MapBoard.Mapping.Model
         /// 对应的图形
         /// </summary>
         private GraphicsOverlay SimpleLineOverlay { get; set; }
-
-        public event PropertyChangedEventHandler PropertyChanged;
 
         public void AddToOverlays(GraphicsOverlayCollection overlays, Dictionary<GraphicsOverlay, TrackInfo> dictionary)
         {

@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using FzLib.Programming;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -16,8 +17,15 @@ namespace MapBoard.Model
     /// <summary>
     /// 图层集合
     /// </summary>
-    public class LayerCollection : IReadOnlyList<ILayerInfo>, INotifyPropertyChanged, INotifyCollectionChanged
+    /// <remarks>
+    /// B6 起去掉 PropertyChanged.Fody：属性通知走 <see cref="ObservableObject.SetProperty{T}"/>，
+    /// 集合变更通知与图层属性冒泡保持原来的实现。
+    /// </remarks>
+    public class LayerCollection : ObservableObject, IReadOnlyList<ILayerInfo>, INotifyCollectionChanged
     {
+        private string mapViewExtentJson;
+        private int selectedIndex;
+
         public LayerCollection()
         {
         }
@@ -29,8 +37,6 @@ namespace MapBoard.Model
 
         public event EventHandler<LayerPropertyChangedEventArgs> LayerPropertyChanged;
 
-        public event PropertyChangedEventHandler PropertyChanged;
-
         /// <summary>
         /// 图层数量
         /// </summary>
@@ -39,12 +45,20 @@ namespace MapBoard.Model
         /// <summary>
         /// 地图边界位置
         /// </summary>
-        public string MapViewExtentJson { get; set; }
+        public string MapViewExtentJson
+        {
+            get => mapViewExtentJson;
+            set => SetProperty(ref mapViewExtentJson, value);
+        }
 
         /// <summary>
         /// 当前选择的图层序号
         /// </summary>
-        public int SelectedIndex { get; set; }
+        public int SelectedIndex
+        {
+            get => selectedIndex;
+            set => SetProperty(ref selectedIndex, value);
+        }
 
         /// <summary>
         /// 实际的图层列表
@@ -209,7 +223,7 @@ namespace MapBoard.Model
             {
                 { nameof(MapViewExtentJson), MapViewExtentJson },
                 { nameof(SelectedIndex), SelectedIndex },
-                { "Layers", JArray.FromObject(LayerList) }
+                { "Layers", JArray.FromObject(GetLayersForSave()) }
             };
             string jsonStr = json.ToString(Formatting.Indented);
             string dir = Path.GetDirectoryName(path);
@@ -228,6 +242,17 @@ namespace MapBoard.Model
             {
                 File.Move(tempPath, path);
             }
+        }
+
+        /// <summary>
+        /// 写盘时要序列化的图层集合。
+        /// </summary>
+        /// <remarks>
+        /// 默认就是当前列表；子类可以在此基础上补上“本次没加载出来、但配置必须保留”的图层（见 D17）。
+        /// </remarks>
+        protected virtual IEnumerable<ILayerInfo> GetLayersForSave()
+        {
+            return LayerList ?? Enumerable.Empty<ILayerInfo>();
         }
 
         /// <summary>
@@ -298,3 +323,5 @@ namespace MapBoard.Model
         }
     }
 }
+
+

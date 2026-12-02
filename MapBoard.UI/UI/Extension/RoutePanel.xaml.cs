@@ -156,10 +156,10 @@ namespace MapBoard.UI.Extension
             var dialog = new SelectLayerDialog((MapView as IMapBoardGeoView).Layers,
                     p => p.CanEdit && p.GeometryType is GeometryType.Point or GeometryType.Multipoint or GeometryType.Polyline,
                     false);
-            if (await dialog.ShowAsync() == iNKORE.UI.WPF.Modern.Controls.ContentDialogResult.Primary && dialog.SelectedLayer != null)
+            if (await dialog.ShowAsync() == iNKORE.UI.WPF.Modern.Controls.ContentDialogResult.Primary && dialog.ViewModel.SelectedLayer != null)
             {
-                Debug.Assert(dialog.SelectedLayer is IMapLayerInfo);
-                var layer = dialog.SelectedLayer as IMapLayerInfo;
+                Debug.Assert(dialog.ViewModel.SelectedLayer is IMapLayerInfo);
+                var layer = dialog.ViewModel.SelectedLayer as IMapLayerInfo;
                 var route = SelectedRoute;
                 List<Feature> newFeatures = new List<Feature>();
                 Debug.Assert(SelectedRoute != null);

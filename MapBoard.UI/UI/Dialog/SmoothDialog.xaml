@@ -1,4 +1,4 @@
-﻿<commondialog:CommonDialog
+<commondialog:CommonDialog
     x:Class="MapBoard.UI.Dialog.SmoothDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -10,7 +10,6 @@
     xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
     Title="平滑"
     CloseButtonText="取消"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
     PrimaryButtonClick="CommonDialog_PrimaryButtonClick"
     PrimaryButtonText="确定"
     mc:Ignorable="d">
@@ -24,7 +23,7 @@
             HorizontalAlignment="Stretch"
             ui:ControlHelper.Header="两个节点之间生成新节点的数量"
             Maximum="100"
-            Minimum="1"
+            Minimum="2"
             Value="{Binding PointsPerSegment}" />
         <ComboBox
             HorizontalAlignment="Stretch"
@@ -73,6 +72,6 @@
             Value="{Binding MaxDeviation}" />
         <TextBlock
             Foreground="Red"
-            Text="{Binding Message}" />
+            Text="{Binding ErrorMessage}" />
     </ikw:SimpleStackPanel>
 </commondialog:CommonDialog>

@@ -1,4 +1,4 @@
-﻿<commondialog:CommonDialog
+<commondialog:CommonDialog
     x:Class="MapBoard.UI.Dialog.QuerySqlBuilderDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -12,7 +12,6 @@
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
     Title="构建查询条件"
     CloseButtonText="取消"
-    DataContext="{Binding RelativeSource={RelativeSource Self}}"
     PrimaryButtonText="确定"
     mc:Ignorable="d">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -77,86 +76,7 @@
                                 Grid.Column="4"
                                 HorizontalAlignment="Stretch"
                                 Text="{Binding Value}" />
-                            <!--  动态值输入（使用内联DataTrigger实现）  -->
-                            <!--<ContentControl
-                                Grid.Row="2"
-                                Grid.Column="4"
-                                HorizontalAlignment="Stretch"
-                                Content="{Binding}">
-                                <ContentControl.ContentTemplate>
-                                    <DataTemplate>
-                                        <Grid>
-                            -->
-                            <!--  数字类型  -->
-                            <!--
-                                            <ui:NumberBox HorizontalAlignment="Stretch">
-                                                <ui:NumberBox.Style>
-                                                    <Style
-                                                        BasedOn="{StaticResource {x:Type ui:NumberBox}}"
-                                                        TargetType="ui:NumberBox">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding ValueType}">
-                                                                <DataTrigger.Value>
-                                                                    <q:SqlWhereClauseItemValueType>Number</q:SqlWhereClauseItemValueType>
-                                                                </DataTrigger.Value>
-                                                                <Setter Property="Visibility" Value="Visible" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </ui:NumberBox.Style>
-                                            </ui:NumberBox>
-
-                            -->
-                            <!--  字符串类型  -->
-                            <!--
-                                            <TextBox
-                                                HorizontalAlignment="Stretch"
-                                                Text="{Binding Value}">
-                                                <TextBox.Style>
-                                                    <Style
-                                                        BasedOn="{StaticResource DefaultTextBoxStyle}"
-                                                        TargetType="TextBox">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding ValueType}">
-                                                                <DataTrigger.Value>
-                                                                    <q:SqlWhereClauseItemValueType>String</q:SqlWhereClauseItemValueType>
-                                                                </DataTrigger.Value>
-                                                                <Setter Property="Visibility" Value="Visible" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBox.Style>
-                                            </TextBox>
-
-                            -->
-                            <!--  日期类型  -->
-                            <!--
-                                            <TextBox
-                                                HorizontalAlignment="Stretch"
-                                                ui:TextBoxHelper.IsDeleteButtonVisible="False"
-                                                Text="{Binding Value, StringFormat={StaticResource DateTimeFormat}}">
-                                                <TextBox.Style>
-                                                    <Style
-                                                        BasedOn="{StaticResource DefaultTextBoxStyle}"
-                                                        TargetType="TextBox">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding ValueType}">
-                                                                <DataTrigger.Value>
-                                                                    <q:SqlWhereClauseItemValueType>Datetime</q:SqlWhereClauseItemValueType>
-                                                                </DataTrigger.Value>
-                                                                <Setter Property="Visibility" Value="Visible" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBox.Style>
-                                            </TextBox>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ContentControl.ContentTemplate>
-                            </ContentControl>-->
+                            <!--  取值的输入框：运算符与值的联动由 SqlWhereClauseItem 自己维护  -->
 
                             <Button
                                 Grid.Row="2"

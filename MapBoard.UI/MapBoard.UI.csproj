@@ -65,6 +65,7 @@
     <ProjectReference Include="..\MapBoard.Extension\MapBoard.Extension.csproj" />
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
     <ProjectReference Include="..\MapBoard.Wpf\MapBoard.Wpf.csproj" />
+    <ProjectReference Include="..\MapBoard.Presentation\MapBoard.Presentation.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\.editorconfig" Link=".editorconfig" />
@@ -87,11 +88,12 @@
     <PackageReference Include="JKang.IpcServiceFramework.Client.Tcp" />
     <PackageReference Include="JKang.IpcServiceFramework.Hosting.Tcp" />
     <PackageReference Include="log4net" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="iNKORE.UI.WPF.Modern" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="PropertyChanged.Fody" />
-    <PackageReference Include="MaxRev.Gdal.WindowsRuntime.Minimal"   Condition="'$(Configuration)' != 'ReleaseWithoutGDAL'"/>
+    <PackageReference Include="MaxRev.Gdal.WindowsRuntime.Minimal" Condition="'$(Configuration)' != 'ReleaseWithoutGDAL'" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="UI\Component\colorChart.PNG" />

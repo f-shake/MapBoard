@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.Model;
 using MapBoard.Mapping;
@@ -52,7 +52,9 @@ namespace MapBoard.IO.Formats
         /// <returns></returns>
         public static async Task<string> GetDisplayableImage(string imagePath, uint maxLength)
         {
-            string tempPath = Path.GetTempFileName() + ".jpg";
+            // D45：GetTempFileName 会顺手建一个 0 字节的基文件且没人删，改用随机名只留一个可显示文件。
+            // 临时文件的删除责任在调用方（ShowImageDialog 关闭时清理）。
+            string tempPath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".jpg");
             await Task.Run(() =>
             {
                 using MagickImage image = new MagickImage(imagePath);
@@ -124,10 +126,32 @@ namespace MapBoard.IO.Formats
                 throw new ArgumentException();
             }
 
-            double d = rationals[0].Numerator;
-            double m = rationals[1].Numerator;
-            double s = 1.0 * rationals[2].Numerator / rationals[2].Denominator;
+            // D12：度、分、秒都要按分子除以分母算；原来度、分只取分子，遇到分母不为 1 的 EXIF 会算错
+            double d = ToDouble(rationals[0]);
+            double m = ToDouble(rationals[1]);
+            double s = ToDouble(rationals[2]);
             return d + m / 60 + s / 3600;
+        }
+
+        /// <summary>
+        /// 把一个 EXIF 有理数转成 double；分母为 0 时按 0 处理，避免算出 Infinity 污染坐标。
+        /// </summary>
+        private static double ToDouble(Rational rational)
+        {
+            return rational.Denominator == 0 ? 0 : 1.0 * rational.Numerator / rational.Denominator;
+        }
+
+        /// <summary>
+        /// 判断 EXIF 的方向引用是否表示负值（南纬 S / 西经 W）。缺失或无法识别时按正值处理。
+        /// </summary>
+        private static bool IsNegativeReference(string reference)
+        {
+            if (string.IsNullOrWhiteSpace(reference))
+            {
+                return false;
+            }
+            char c = char.ToUpperInvariant(reference.Trim()[0]);
+            return c is 'S' or 'W';
         }
 
         /// <summary>
@@ -151,6 +175,16 @@ namespace MapBoard.IO.Formats
                 {
                     latDegree = GetDegree(lat);
                     lngDegree = GetDegree(lng);
+                    // D12：EXIF 的度分量恒为正数，南纬/西经靠 tag 1/3 的 S/W 表达。
+                    // 原来不读这两个 tag，南半球和西半球的照片会被当成北纬/东经。
+                    if (IsNegativeReference(gps.GetString(1)))
+                    {
+                        latDegree = -latDegree;
+                    }
+                    if (IsNegativeReference(gps.GetString(3)))
+                    {
+                        lngDegree = -lngDegree;
+                    }
 
                     var main = directories.FirstOrDefault(p => p.Name == "Exif IFD0");
                     if (main != null && !main.HasError)
