@@ -12,7 +12,6 @@
                 <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
                 <ResourceDictionary Source="Resources/Styles/Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <c:KbConverter x:Key="KbConverter" />
             <c:InverseBoolConverter x:Key="InverseBoolConverter" />
             <c:DistanceConverter x:Key="DistanceConverter" />
             <c:EqualConverter x:Key="EqualConverter" />

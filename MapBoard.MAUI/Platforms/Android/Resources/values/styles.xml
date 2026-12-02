@@ -1,6 +1,13 @@
 ﻿<?xml version="1.0" encoding="utf-8" ?>
 <resources>
+  <!--
+    MAUI 10 起窗口一律 edge-to-edge（老式的 FLAG_LAYOUT_NO_LIMITS 在 API 36 上已无效）。
+    状态栏/导航条本身仍会画自己的底色，Window.SetStatusBarColor 在 API 35+ 又被忽略，
+    所以只能在主题里声明透明，否则会留下一条黑边把已经铺到栏后的地图挡住。
+  -->
   <style name="MyAppTheme" parent="Maui.SplashTheme">
-    <!--<item name="android:windowSplashScreenBackground">@color/colorPrimary</item>-->
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:windowDrawsSystemBarBackgrounds">true</item>
   </style>
 </resources>

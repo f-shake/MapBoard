@@ -12,7 +12,7 @@ public partial class TrackingBar : ContentView, ISidePanel
 
     public SwipeDirection Direction => SwipeDirection.Up;
 
-    public int Length => 96;
+    public int Length => 0;
 
     public bool Standalone => true;
     public void OnPanelClosed()

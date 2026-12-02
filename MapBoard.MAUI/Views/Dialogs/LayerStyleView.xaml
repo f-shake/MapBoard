@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="MapBoard.Views.Dialogs.LayerStyleView"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:lm="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
+    x:DataType="{x:Type lm:IMapLayerInfo}">
+    <ContentView.Resources>
+        <Style
+            x:Key="SectionTitleStyle"
+            BasedOn="{StaticResource DefaultLabelStyle}"
+            TargetType="Label">
+            <Setter Property="FontAttributes" Value="Bold" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Margin" Value="0,8,0,0" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray200}}" />
+        </Style>
+        <Style
+            x:Key="FieldLabelStyle"
+            BasedOn="{StaticResource DefaultLabelStyle}"
+            TargetType="Label">
+            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}" />
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+        <Style
+            x:Key="SectionDividerStyle"
+            TargetType="BoxView">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Gray300}, Dark={StaticResource Gray600}}" />
+            <Setter Property="HeightRequest" Value="1" />
+            <Setter Property="HorizontalOptions" Value="Fill" />
+        </Style>
+    </ContentView.Resources>
+    <VerticalStackLayout Padding="16" Spacing="8">
+        <Label
+            Style="{StaticResource SectionTitleStyle}"
+            Text="显示" />
+        <Grid ColumnDefinitions="120,8,*">
+            <Label
+                Style="{StaticResource FieldLabelStyle}"
+                Text="最大比例" />
+            <Entry
+                Grid.Column="2"
+                Text="{Binding Display.MaxScale}" />
+        </Grid>
+        <Grid ColumnDefinitions="120,8,*">
+            <Label
+                Style="{StaticResource FieldLabelStyle}"
+                Text="最小比例" />
+            <Entry
+                Grid.Column="2"
+                Text="{Binding Display.MinScale}" />
+        </Grid>
+        <Grid ColumnDefinitions="120,8,*">
+            <Label
+                Style="{StaticResource FieldLabelStyle}"
+                Text="透明度" />
+            <Slider
+                Grid.Column="2"
+                Maximum="1"
+                Minimum="0"
+                Value="{Binding Display.Opacity}" />
+        </Grid>
+        <Grid ColumnDefinitions="120,8,*">
+            <Label
+                Style="{StaticResource FieldLabelStyle}"
+                Text="渲染类型" />
+            <Picker
+                Grid.Column="2"
+                SelectedIndex="{Binding Display.RenderingMode}"
+                Title="选择渲染类型"
+                VerticalOptions="Center">
+                <Picker.ItemsSource>
+                    <x:Array Type="{x:Type x:String}">
+                        <x:String>自动</x:String>
+                        <x:String>静态</x:String>
+                        <x:String>动态</x:String>
+                    </x:Array>
+                </Picker.ItemsSource>
+            </Picker>
+        </Grid>
+
+        <BoxView
+            Margin="0,8"
+            Style="{StaticResource SectionDividerStyle}" />
+
+        <Label
+            Style="{StaticResource SectionTitleStyle}"
+            Text="交互" />
+        <Grid ColumnDefinitions="120,8,*">
+            <Label
+                Style="{StaticResource FieldLabelStyle}"
+                Text="允许选择" />
+            <Switch
+                Grid.Column="2"
+                IsToggled="{Binding Interaction.CanSelect}" />
+        </Grid>
+        <Grid ColumnDefinitions="120,8,*">
+            <Label
+                Style="{StaticResource FieldLabelStyle}"
+                Text="允许编辑" />
+            <Switch
+                Grid.Column="2"
+                IsToggled="{Binding Interaction.CanEdit}" />
+        </Grid>
+
+        <BoxView
+            Margin="0,8"
+            Style="{StaticResource SectionDividerStyle}" />
+
+        <Label Text="符号系统与标注请在 MapBoard 桌面端完成" />
+    </VerticalStackLayout>
+</ContentView>

@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="MapBoard.Views.Dialogs.AttributeTableView"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:local="clr-namespace:MapBoard.Views.Dialogs"
+    xmlns:m="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
+    xmlns:mm="clr-namespace:MapBoard.Mapping.Model;assembly=MapBoard.Core"
+    xmlns:vm="clr-namespace:MapBoard.ViewModels"
+    x:DataType="vm:AttributeTableViewModel">
+
+    <Grid
+        Padding="8"
+        RowDefinitions="Auto,*,Auto"
+        RowSpacing="4">
+
+        <!--  表头：横向 CollectionView，列宽与表体共用 CellWidth  -->
+        <CollectionView
+            x:Name="HeaderCollectionView"
+            HeightRequest="40"
+            HorizontalScrollBarVisibility="Never"
+            VerticalScrollBarVisibility="Never">
+            <CollectionView.ItemsLayout>
+                <LinearItemsLayout ItemSpacing="0" Orientation="Horizontal" />
+            </CollectionView.ItemsLayout>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="m:FieldInfo">
+                    <Grid
+                        WidthRequest="{Binding Source={RelativeSource AncestorType={x:Type local:AttributeTableView}}, Path=CellWidth}"
+                        HeightRequest="40"
+                        Padding="2,0">
+                        <Label
+                            FontAttributes="Bold"
+                            LineBreakMode="TailTruncation"
+                            MaxLines="1"
+                            Text="{Binding DisplayName}"
+                            VerticalOptions="Center" />
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <!--  表体：纵向 CollectionView，不套 ScrollView，保持虚拟化  -->
+        <CollectionView
+            x:Name="TableCollectionView"
+            Grid.Row="1"
+            ItemsSource="{Binding CurrentPageItems}"
+            SelectionMode="None">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="mm:FeatureAttributeCollection">
+                    <Grid
+                        Padding="0,2"
+                        ColumnDefinitions="*,Auto"
+                        ColumnSpacing="8">
+                        <HorizontalStackLayout
+                            BindableLayout.ItemsSource="{Binding Attributes}"
+                            Spacing="0">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="{x:Type m:FeatureAttribute}">
+                                    <Label
+                                        Padding="2,0"
+                                        LineBreakMode="TailTruncation"
+                                        MaxLines="1"
+                                        Text="{Binding Value, StringFormat='{0}'}"
+                                        VerticalOptions="Center"
+                                        WidthRequest="{Binding Source={RelativeSource AncestorType={x:Type local:AttributeTableView}}, Path=CellWidth}" />
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </HorizontalStackLayout>
+                        <Button
+                            Grid.Column="1"
+                            BackgroundColor="Transparent"
+                            Command="{Binding Source={RelativeSource AncestorType={x:Type CollectionView}}, Path=BindingContext.SelectFeatureCommand}"
+                            CommandParameter="{Binding Feature}"
+                            FontSize="13"
+                            HeightRequest="40"
+                            Padding="0"
+                            Text="选择"
+                            TextColor="{StaticResource Primary}"
+                            WidthRequest="64" />
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <Label
+            x:Name="EmptyLabel"
+            Grid.Row="1"
+            HorizontalOptions="Center"
+            IsVisible="False"
+            Text="没有可显示的要素"
+            VerticalOptions="Center" />
+
+        <!--  分页：普通按钮 + 页码文本，不再用下划线 Label 与 ActionSheet 选页  -->
+        <Grid
+            Grid.Row="2"
+            ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto"
+            ColumnSpacing="8">
+            <Button
+                Command="{Binding PreviousPageCommand}"
+                HeightRequest="44"
+                IsEnabled="{Binding HasPreviousPage}"
+                Text="上一页"
+                WidthRequest="88" />
+            <Label
+                Grid.Column="1"
+                Text="{Binding CurrentPageDisplay}"
+                VerticalOptions="Center" />
+            <Button
+                Grid.Column="2"
+                Command="{Binding NextPageCommand}"
+                HeightRequest="44"
+                IsEnabled="{Binding HasNextPage}"
+                Text="下一页"
+                WidthRequest="88" />
+            <Label
+                Grid.Column="4"
+                Text="每页条数"
+                VerticalOptions="Center" />
+            <Picker
+                Grid.Column="5"
+                ItemsSource="{Binding PageSizeOptions}"
+                SelectedItem="{Binding ItemsPerPage}"
+                WidthRequest="80" />
+        </Grid>
+    </Grid>
+</ContentView>

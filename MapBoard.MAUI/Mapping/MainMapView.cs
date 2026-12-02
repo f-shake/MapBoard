@@ -145,10 +145,20 @@ namespace MapBoard.Mapping
         public TrackOverlayHelper TrackOverlay { get; private set; }
         public void ClearSelection()
         {
-            DismissCallout();
-            if (SelectedFeature != null)
+            Feature feature = SelectedFeature;
+            try
             {
-                (SelectedFeature.FeatureTable.Layer as FeatureLayer).UnselectFeature(SelectedFeature);
+                DismissCallout();
+                //图层可能已经被移除或关闭，此时 Layer 不再是可取消选中的 FeatureLayer，
+                //不能直接解引用；无论成败，选中状态都必须在 finally 里清掉，
+                //否则每次按返回键 / 点取消选择都会在同一处再抛一次。
+                if (feature?.FeatureTable?.Layer is FeatureLayer layer)
+                {
+                    layer.UnselectFeature(feature);
+                }
+            }
+            finally
+            {
                 SelectedFeature = null;
             }
         }
@@ -247,9 +257,11 @@ namespace MapBoard.Mapping
 
         public async void SelectFeature(Feature feature, Point? point = null)
         {
-            if (SelectedFeature != null)
+            Feature previousFeature = SelectedFeature;
+            //与 ClearSelection 同理：旧要素所在图层可能已经不可用，不能直接解引用
+            if (previousFeature?.FeatureTable?.Layer is FeatureLayer previousLayer)
             {
-                (SelectedFeature.FeatureTable.Layer as FeatureLayer).UnselectFeature(SelectedFeature);
+                previousLayer.UnselectFeature(previousFeature);
             }
             (feature.FeatureTable.Layer as FeatureLayer).SelectFeature(feature);
             if (point.HasValue)
@@ -402,6 +414,10 @@ namespace MapBoard.Mapping
 
         private async Task<bool> TapTrackOverlay(GeoViewInputEventArgs e)
         {
+            if (TrackOverlay == null) //地图还没加载完时轨迹图层尚未创建，直接当作没有点中
+            {
+                return false;
+            }
             var result = await IdentifyGraphicsOverlayAsync(TrackOverlay.Overlay, e.Position, 10, false, 1);
             if (result != null && result.Graphics.Count > 0)
             {

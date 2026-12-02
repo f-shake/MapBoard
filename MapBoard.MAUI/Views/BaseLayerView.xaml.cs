@@ -1,15 +1,9 @@
-#if ANDROID
-using Android.App;
-using Android.Content;
-using Android.Widget;
-using AndroidX.AppCompat.Widget;
-using Google.Android.Material.TextField;
-#endif
 using Esri.ArcGISRuntime.Mapping;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.ViewModels;
+using MapBoard.Views.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using Application = Microsoft.Maui.Controls.Application;
@@ -43,71 +37,87 @@ public partial class BaseLayerView : ContentView, ISidePanel
         BindingContext ??= new BaseLayerViewViewModel();
     }
 
-    private void AddNewBaseLayerButton_Clicked(object sender, EventArgs e)
+    private async void AddNewBaseLayerButton_Clicked(object sender, EventArgs e)
     {
-#if ANDROID
-        ShowAndroidDialog(false);
-#else
-        throw new NotImplementedException();
-#endif
+        await ShowBaseLayerDialogAsync(false);
     }
-#if ANDROID
-    private void ShowAndroidDialog(bool modify, BaseLayerInfo modifyingBaseLayer = null)
+
+    /// <summary>
+    /// 新增或修改底图。原生对话框承载“名称 + 地址”两行内容，校验失败时保持对话框打开。
+    /// </summary>
+    private async Task ShowBaseLayerDialogAsync(bool modify, BaseLayerInfo modifyingBaseLayer = null)
     {
-        var layout = new LinearLayoutCompat(Platform.CurrentActivity);
-        layout.Orientation = LinearLayoutCompat.Vertical;
-        layout.SetPadding(8, 8, 8, 8);
-
-        var nameEdit = new TextInputEditText(Platform.CurrentActivity);
-        nameEdit.SetSingleLine();
-        nameEdit.Hint = "图层名";
-        if (modify)
+        var nameEntry = new Entry
         {
-            nameEdit.Text = modifyingBaseLayer.Name;
-        }
-        layout.AddView(nameEdit);
-
-        var urlEdit = new TextInputEditText(Platform.CurrentActivity);
-        urlEdit.SetSingleLine(false);
-        urlEdit.SetMaxLines(3);
-        urlEdit.Hint = "瓦片图层地址";
-        if (modify)
+            Text = modify ? modifyingBaseLayer.Name : string.Empty,
+        };
+        var addressEditor = new Editor
         {
-            urlEdit.Text = modifyingBaseLayer.Path;
-        }
-        layout.AddView(urlEdit);
+            HeightRequest = 100,
+            Text = modify ? modifyingBaseLayer.Path : string.Empty,
+        };
+        var errorLabel = new Label
+        {
+            IsVisible = false,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
+        errorLabel.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#B3261E"), Color.FromArgb("#F2B8B5"));
 
-        new AlertDialog.Builder(Platform.CurrentActivity)
-             .SetTitle("新增底图")
-             .SetView(layout)
-             .SetNegativeButton("取消", (IDialogInterfaceOnClickListener)null)
-             .SetPositiveButton("确定", new EventHandler<DialogClickEventArgs>(async (s, e) =>
-             {
-                 var name = nameEdit.Text;
-                 var url = urlEdit.Text;
-                 if (!string.IsNullOrEmpty(url) && !string.IsNullOrEmpty(name))
-                 {
-                     if ((BindingContext as BaseLayerViewViewModel).BaseLayers.Any(p => p.Name == name)
-                     && (!modify || modifyingBaseLayer.Name != name))
-                     {
-                         await MainPage.Current.DisplayAlert("添加失败", "该名称的底图已存在", "确定");
-                         return;
-                     }
-                     if (modify)
-                     {
-                         await ModifyLayerAsync(modifyingBaseLayer, name, url);
-                     }
-                     else
-                     {
-                         await AddLayerAsync(name, url);
-                     }
-                 }
-             }))
-             .SetCancelable(true)
-             .Create()
-             .Show();
+        var content = new VerticalStackLayout
+        {
+            Padding = new Thickness(24, 8, 24, 0),
+            Spacing = 4,
+        };
+        content.Add(new Label { Text = "名称" });
+        content.Add(nameEntry);
+        content.Add(new Label
+        {
+            Text = "地址",
+            Margin = new Thickness(0, 8, 0, 0),
+        });
+        content.Add(addressEditor);
+        content.Add(errorLabel);
+
+        var options = new DialogOptions
+        {
+            Title = modify ? "修改底图" : "新增底图",
+            Cancelable = true,
+            PrimaryText = "确定",
+            SecondaryText = "取消",
+        };
+
+        await NativeDialogHost.ShowAsync(content, options, async () =>
+        {
+            var name = nameEntry.Text;
+            var url = addressEditor.Text;
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(url))
+            {
+                errorLabel.Text = "名称和地址都必须填写";
+                errorLabel.IsVisible = true;
+                return false;
+            }
+
+            var viewModel = BindingContext as BaseLayerViewViewModel;
+            if (viewModel.BaseLayers.Any(p => p.Name == name)
+                && (!modify || modifyingBaseLayer.Name != name))
+            {
+                errorLabel.Text = "该名称的底图已存在";
+                errorLabel.IsVisible = true;
+                return false;
+            }
+
+            if (modify)
+            {
+                await ModifyLayerAsync(modifyingBaseLayer, name, url);
+            }
+            else
+            {
+                await AddLayerAsync(name, url);
+            }
+
+            return true;
+        });
     }
-#endif
 
     private async Task AddLayerAsync(string name, string url)
     {
@@ -133,12 +143,6 @@ public partial class BaseLayerView : ContentView, ISidePanel
         }
     }
 
-    private void ContentView_Loaded(object sender, EventArgs e)
-    {
-
-    }
-
-
     private async Task ModifyLayerAsync(BaseLayerInfo baseLayer, string name, string url)
     {
         var handle = ProgressPopup.Show("正在修改底图");
@@ -163,7 +167,6 @@ public partial class BaseLayerView : ContentView, ISidePanel
         }
     }
 
-
     private void LayerVisibleSwitch_Toggled(object sender, ToggledEventArgs e)
     {
         var view = sender as Switch;
@@ -175,12 +178,22 @@ public partial class BaseLayerView : ContentView, ISidePanel
                 esriBaseLayer.IsVisible = baseLayer.Visible;
             }
         }
-
     }
 
-    private async void ListView_ItemTapped(object sender, ItemTappedEventArgs e)
+    private async void BaseLayerCollection_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        var baseLayer = e.Item as BaseLayerInfo;
+        var collectionView = sender as CollectionView;
+        if (collectionView == null || e.CurrentSelection.Count == 0)
+        {
+            return;
+        }
+
+        var baseLayer = e.CurrentSelection[0] as BaseLayerInfo;
+        collectionView.SelectedItem = null;
+        if (baseLayer == null)
+        {
+            return;
+        }
 
         string deleteText = "删除";
         string modifyText = "修改";
@@ -193,11 +206,7 @@ public partial class BaseLayerView : ContentView, ISidePanel
         }
         else if (result == modifyText)
         {
-#if ANDROID
-            ShowAndroidDialog(true, baseLayer);
-#else
-            throw new NotImplementedException();
-#endif
+            await ShowBaseLayerDialogAsync(true, baseLayer);
         }
     }
 
@@ -208,6 +217,5 @@ public partial class BaseLayerView : ContentView, ISidePanel
             await TileCacheDbContext.ClearCacheAsync();
             await MainPage.Current.DisplayAlert("清除缓存", "缓存已清空", "关闭");
         }
-
     }
 }

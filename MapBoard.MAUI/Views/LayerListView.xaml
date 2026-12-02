@@ -8,24 +8,26 @@
     x:DataType="{x:Type vm:LayerViewViewModel}"
     Loaded="ContentView_Loaded">
     <ContentView.Resources>
+        <!--  按分组与按层序共用同一份行模板：图层名 + 可见开关，整行点击弹出行菜单  -->
         <DataTemplate
             x:Key="LayerListDataTemplate"
             x:DataType="{x:Type mmm:MapLayerInfo}">
-            <ViewCell>
-                <Grid
-                    Margin="8"
-                    ColumnDefinitions="*,8,Auto">
-                    <Label
-                        LineBreakMode="MiddleTruncation"
-                        Text="{Binding Name}"
-                        TextColor="{AppThemeBinding Dark=White,
-                                                    Light=Black}"
-                        VerticalOptions="Center" />
-                    <Switch
-                        Grid.Column="2"
-                        IsToggled="{Binding LayerVisible}" />
-                </Grid>
-            </ViewCell>
+            <Grid
+                Padding="8"
+                ColumnDefinitions="*,8,Auto">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="LayerRow_Tapped" />
+                </Grid.GestureRecognizers>
+                <Label
+                    LineBreakMode="MiddleTruncation"
+                    Text="{Binding Name}"
+                    TextColor="{AppThemeBinding Dark=White,
+                                                Light=Black}"
+                    VerticalOptions="Center" />
+                <Switch
+                    Grid.Column="2"
+                    IsToggled="{Binding LayerVisible}" />
+            </Grid>
         </DataTemplate>
     </ContentView.Resources>
     <Grid
@@ -45,42 +47,58 @@
                 Content="按分组"
                 GroupName="ViewType" />
         </HorizontalStackLayout>
-        <!--  https://github.com/dotnet/maui/issues/12312  -->
-        <!--  https://github.com/dotnet/maui/issues/11598  -->
-        <!--  https://github.com/dotnet/maui/issues/11640  -->
+
+        <!--  按分组：CollectionView 原生分组，组头与组内图层在同一个滚动容器里  -->
         <CollectionView
             x:Name="lvwGroups"
             Grid.Row="2"
-            ItemsSource="{Binding Groups}">
-            <CollectionView.ItemTemplate>
+            IsGrouped="True"
+            IsVisible="False"
+            ItemTemplate="{StaticResource LayerListDataTemplate}"
+            ItemsSource="{Binding Groups}"
+            SelectionMode="None">
+            <CollectionView.GroupHeaderTemplate>
                 <DataTemplate x:DataType="{x:Type vm:LayerGroupList}">
-                    <VerticalStackLayout>
+                    <Grid
+                        Padding="8,10,8,4"
+                        ColumnDefinitions="*,Auto">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="GroupHeader_Tapped" />
+                        </Grid.GestureRecognizers>
                         <Label
-                            Margin="0,8,0,2"
                             FontAttributes="Bold"
-                            FontSize="18"
-                            HorizontalTextAlignment="Center"
-                            Text="{Binding Name}" />
-                        <ListView
-                            ItemTapped="lvwLevel_ItemTapped"
-                            ItemTemplate="{StaticResource LayerListDataTemplate}"
-                            ItemsSource="{Binding Layers}"
-                            SelectionMode="None"
-                            SeparatorVisibility="None"
-                            VerticalScrollBarVisibility="Never" />
-                    </VerticalStackLayout>
+                            FontSize="16"
+                            LineBreakMode="MiddleTruncation"
+                            Text="{Binding Name}"
+                            TextColor="{AppThemeBinding Dark=White,
+                                                        Light=Black}"
+                            VerticalOptions="Center" />
+                        <Label
+                            Grid.Column="1"
+                            FontSize="12"
+                            Text="{Binding VisibleText}"
+                            VerticalOptions="Center" />
+                    </Grid>
                 </DataTemplate>
-            </CollectionView.ItemTemplate>
+            </CollectionView.GroupHeaderTemplate>
         </CollectionView>
 
-        <ListView
+        <!--  按层序：同一份行模板，不分组  -->
+        <CollectionView
             x:Name="lvwLayers"
             Grid.Row="2"
-            ItemTapped="lvwLevel_ItemTapped"
             ItemTemplate="{StaticResource LayerListDataTemplate}"
             ItemsSource="{Binding Layers}"
-            SelectionMode="None"
-            SeparatorVisibility="None" />
+            SelectionMode="None" />
 
+        <Label
+            Grid.Row="2"
+            Margin="24"
+            HorizontalOptions="Center"
+            HorizontalTextAlignment="Center"
+            IsVisible="{Binding IsEmpty}"
+            LineBreakMode="WordWrap"
+            Text="暂无图层，请先从地图包导入"
+            VerticalOptions="Center" />
     </Grid>
 </ContentView>

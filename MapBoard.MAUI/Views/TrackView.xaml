@@ -3,75 +3,74 @@
     x:Class="MapBoard.Views.TrackView"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-    xmlns:base="clr-namespace:MapBoard"
     xmlns:c="clr-namespace:MapBoard.Converters"
-    xmlns:io="clr-namespace:System.IO;assembly=System.IO.FileSystem"
     xmlns:m="clr-namespace:MapBoard.Models"
-    xmlns:s="clr-namespace:MapBoard.Services"
     xmlns:vm="clr-namespace:MapBoard.ViewModels"
     x:DataType="{x:Type vm:TrackViewViewModel}"
-    Loaded="ContentPage_Loaded"
-    Unloaded="ContentPage_Unloaded">
+    Loaded="ContentPage_Loaded">
     <ContentView.Resources>
         <c:TrackDetailConverter x:Key="TrackDetailConverter" />
     </ContentView.Resources>
-    <Grid RowDefinitions="*,8,Auto,8,Auto">
-        <ListView
-            x:Name="lvwGpxList"
-            HasUnevenRows="True"
-            ItemTapped="GpxList_ItemTapped"
-            ItemsSource="{Binding GpxFiles}"
-            SelectionMode="None">
-            <ListView.ItemTemplate>
-                <DataTemplate>
-                    <ViewCell>
+    <Grid RowDefinitions="Auto,*,Auto,Auto,Auto">
+        <Label
+            Margin="8,8,8,0"
+            LineBreakMode="WordWrap"
+            Text="{Binding Status}" />
+
+        <Grid Grid.Row="1" Margin="0,4,0,4">
+            <CollectionView
+                x:Name="clvGpxList"
+                ItemsSource="{Binding GpxFiles}"
+                SelectionMode="None">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="m:GpxAndFileInfo">
                         <Grid
-                            Padding="8,4,8,0"
-                            x:DataType="m:GpxAndFileInfo"
-                            RowDefinitions="Auto,0,Auto,4,Auto">
+                            Padding="8,6"
+                            ColumnDefinitions="*,Auto"
+                            RowDefinitions="Auto,Auto">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer
+                                    CommandParameter="{Binding .}"
+                                    Tapped="GpxRow_Tapped" />
+                            </Grid.GestureRecognizers>
                             <Label
                                 FontAttributes="Bold"
-                                HorizontalOptions="Start"
-                                Text="{Binding Gpx.Time, StringFormat='{0:yyyy-MM-dd HH:mm}'}"
-                                VerticalOptions="Center" />
+                                LineBreakMode="TailTruncation"
+                                Text="{Binding Gpx.Name}" />
                             <Label
-                                Grid.Column="2"
-                                HorizontalOptions="End"
-                                Text="{Binding File.Length, Converter={StaticResource KbConverter}, StringFormat='{0:0.0} KB'}"
-                                VerticalOptions="Center" />
+                                Grid.Column="1"
+                                Margin="8,0,0,0"
+                                Text="{Binding Gpx.Time, StringFormat='{0:yyyy-MM-dd HH:mm}'}" />
+                            <Label Grid.Row="1" Text="{Binding Gpx.Duration, StringFormat='{}{0:hh\\:mm}'}" />
                             <Label
-                                Grid.Row="2"
-                                HorizontalOptions="Start"
-                                Text="{Binding Gpx.Duration, StringFormat='{}{0:hh\\:mm}'}" />
-                            <Label
-                                Grid.Row="2"
-                                Grid.Column="2"
-                                HorizontalOptions="End"
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                Margin="8,0,0,0"
                                 Text="{Binding Gpx.Distance, Converter={StaticResource DistanceConverter}}" />
-                            <!--<Line
-                                Grid.Row="4"
-                                Grid.ColumnSpan="99"
-                                Stroke="{DynamicResource Gray300}"
-                                StrokeThickness="1"
-                                X1="0"
-                                X2="1000" />-->
                         </Grid>
-                    </ViewCell>
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+                <CollectionView.EmptyView>
+                    <Label
+                        HorizontalOptions="Center"
+                        Text="暂无轨迹记录"
+                        VerticalOptions="Center" />
+                </CollectionView.EmptyView>
+            </CollectionView>
+            <Label
+                x:Name="lblRecordingHint"
+                Margin="8,16,8,0"
+                IsVisible="False"
+                Text="正在记录，结束后显示轨迹列表"
+                VerticalOptions="Start" />
+        </Grid>
 
-        <!--<Line
-            Grid.ColumnSpan="99"
-            Margin="8,0"
-            Stroke="{DynamicResource Gray300}"
-            StrokeThickness="1"
-            X1="0"
-            X2="1000" />-->
         <Grid
             x:Name="grdDetail"
+            Grid.Row="2"
             ColumnDefinitions="Auto,24,Auto"
             HorizontalOptions="Center"
+            IsVisible="False"
             RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
             VerticalOptions="Center">
             <Grid.Resources>
@@ -164,42 +163,50 @@
                 Grid.Column="2"
                 Text="{Binding TrackService.GnssStatus, Converter={StaticResource TrackDetailConverter}, ConverterParameter=8}" />
         </Grid>
+
+        <!--  动作按钮铺满面板宽度：居中排布会让左右留出大片空白，和面板里其它控件也对不起  -->
         <Grid
-            Grid.Row="2"
-            Margin="8,0"
-            ColumnDefinitions="*,16,*">
+            Grid.Row="3"
+            Margin="8,8,8,4"
+            ColumnDefinitions="*,8,*">
+            <Button
+                x:Name="btnResume"
+                Grid.Column="0"
+                BackgroundColor="Orange"
+                Clicked="ResumeButton_Clicked"
+                HorizontalOptions="Fill"
+                Text="继续上次" />
             <Button
                 x:Name="btnStart"
                 Grid.Column="2"
                 Clicked="StartTrackButton_Click"
                 HorizontalOptions="Fill"
-                MaximumWidthRequest="200"
-                Text="开始记录"
-                VerticalOptions="Center" />
-            <Button
-                x:Name="btnResume"
-                BackgroundColor="Orange"
-                Clicked="ResumeButton_Clicked"
-                HorizontalOptions="Fill"
-                MaximumWidthRequest="200"
-                Text="继续上次"
-                VerticalOptions="Center" />
+                Text="开始记录" />
             <Button
                 x:Name="btnStop"
-                Grid.ColumnSpan="99"
+                Grid.Column="0"
+                Grid.ColumnSpan="3"
                 BackgroundColor="Red"
                 Clicked="StopButton_Clicked"
                 HorizontalOptions="Fill"
-                MaximumWidthRequest="200"
-                Text="停止/暂停"
-                VerticalOptions="Center" />
+                IsVisible="False"
+                Text="停止/暂停" />
         </Grid>
-        <Grid
+
+        <HorizontalStackLayout
             Grid.Row="4"
             Margin="8"
-            ColumnDefinitions="Auto,16,Auto"
-            HorizontalOptions="Center">
-
+            HorizontalOptions="Center"
+            Spacing="24">
+            <Label
+                x:Name="lblRefresh"
+                HorizontalOptions="Center"
+                Style="{StaticResource LinkedLabelStyle}"
+                Text="刷新">
+                <Label.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="RefreshGpxFiles_Tapped" />
+                </Label.GestureRecognizers>
+            </Label>
             <Label
                 x:Name="lblLoadGpx"
                 HorizontalOptions="Center"
@@ -211,7 +218,6 @@
             </Label>
             <Label
                 x:Name="lblClearGpx"
-                Grid.Column="2"
                 HorizontalOptions="Center"
                 Style="{StaticResource LinkedLabelStyle}"
                 Text="移除轨迹">
@@ -219,6 +225,6 @@
                     <TapGestureRecognizer Tapped="ClearLoadedTracks_Tapped" />
                 </Label.GestureRecognizers>
             </Label>
-        </Grid>
+        </HorizontalStackLayout>
     </Grid>
 </ContentView>

@@ -32,12 +32,12 @@ using System.Xml.Linq;
 using MapBoard.IO;
 using CommunityToolkit.Maui.Alerts;
 using MapBoard.Diagnostics;
-using MapBoard.Presentation.Models;
-using CommunityToolkit.Maui.Views;
 using MapBoard.Models;
+using MapBoard.Services.Menus;
+using MapBoard.Views.Dialogs;
+using SafeAreaInsets = MapBoard.Presentation.Models.SafeAreaInsets;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Maui.Animations;
-using CommunityToolkit.Maui.Extensions;
 
 
 
@@ -50,7 +50,25 @@ namespace MapBoard.Views
     public partial class MainPage : ContentPage
     {
         public const int AnimationDurationMs = 250;
+
+        /// <summary>
+        /// 侧栏与浮条的基础内边距，安全区顶部在此基础上叠加。
+        /// </summary>
+        private const double PanelPaddingBase = 4;
+
+        /// <summary>
+        /// 平板/横屏浮动底栏离屏幕边缘的固定距离，安全区的右、下再叠加。
+        /// </summary>
+        private const double FloatingBottomBarMargin = 16;
+
+        /// <summary>
+        /// 浮动底栏每个按钮占的宽度。
+        /// </summary>
+        private const double BottomBarButtonWidth = 60;
+
         private SidePanelInfo[] sidePanels;
+        private readonly Microsoft.Maui.Controls.Grid[] safeAreaContainers;
+        private readonly bool isTabletLayout;
 
         private Dictionary<Type, SidePanelInfo> type2SidePanels;
         public MainPage()
@@ -63,25 +81,75 @@ namespace MapBoard.Views
             InitializeComponent();
             InitializeSidePanels();
 
+            //所有侧栏与浮条的容器都由安全区统一给内边距，不再共用一个会被状态栏改写的资源
+            safeAreaContainers = [cTrack, cSearch, cEdit, track, ftp, layer, baseLayer, import];
+            SafeArea.Changed += SafeArea_Changed;
+            Unloaded += MainPage_Unloaded;
+
+            //大屏设备，底部操作栏在右下角悬浮
+            isTabletLayout = DeviceInfo.Idiom != DeviceIdiom.Phone;
+            if (isTabletLayout)
+            {
+                ApplyTabletBottomBarLayout();
+            }
+            ApplySafeArea();
+
             TrackService.CurrentChanged += TrackService_CurrentChanged;
 
             TileCacheDbContext.InitializeAsync().Wait();
+        }
 
-            //大屏设备，底部操作栏在右下角悬浮
-            if (DeviceInfo.Idiom != DeviceIdiom.Phone)
+        /// <summary>
+        /// 平板/横屏时把底部工具栏从整条底栏挪到地图右下角悬浮。
+        /// </summary>
+        private void ApplyTabletBottomBarLayout()
+        {
+            grdMain.RowDefinitions.RemoveAt(grdMain.RowDefinitions.Count - 1);
+            Microsoft.Maui.Controls.Grid.SetRow(bdBottom, Microsoft.Maui.Controls.Grid.GetRow(bdBottom) - 1);
+            bdBottom.HorizontalOptions = LayoutOptions.End;
+            bdBottom.VerticalOptions = LayoutOptions.End;
+            bdBottom.WidthRequest = (bdBottom.Content as Microsoft.Maui.Controls.Grid).Children.Count * BottomBarButtonWidth;
+            bdBottom.StrokeShape = new RoundRectangle() { CornerRadius = new CornerRadius(8), Shadow = null };
+        }
+
+        /// <summary>
+        /// 按当前安全区刷新侧栏留白与底部工具栏边距，旋转、分屏后由 <see cref="SafeArea.Changed"/> 触发。
+        /// </summary>
+        private void ApplySafeArea()
+        {
+            // MAUI 10 会把页面的系统栏内边距加回来（Android 上 SafeAreaEdges 在导航宿主里不生效，
+            // 见 dotnet/maui#34472），所以 MainActivity 在平台层把页面内边距清零、页面从 y=0 开始。
+            // 因此这里按真正的安全区给控件补留白——只补一次。
+            var padding = new Thickness(PanelPaddingBase, SafeArea.Top + PanelPaddingBase, PanelPaddingBase, PanelPaddingBase);
+            foreach (var container in safeAreaContainers)
             {
-                grdMain.RowDefinitions.RemoveAt(grdMain.RowDefinitions.Count - 1);
-                Microsoft.Maui.Controls.Grid.SetRow(bdBottom, Microsoft.Maui.Controls.Grid.GetRow(bdBottom) - 1);
-                bdBottom.Margin = new Thickness(16, 16);
-                bdBottom.HorizontalOptions = LayoutOptions.End;
-                bdBottom.VerticalOptions = LayoutOptions.End;
-                bdBottom.WidthRequest = (bdBottom.Content as Microsoft.Maui.Controls.Grid).Children.Count * 60;
-                bdBottom.StrokeShape = new RoundRectangle() { CornerRadius = new CornerRadius(8), Shadow = null };
-#if DEBUG
-                //bdBottom.Margin = new Thickness(16, 16, 16, 216);
-#endif
+                container.Padding = padding;
             }
 
+            if (isTabletLayout)
+            {
+                //底部工具栏浮在地图上，右、下再让开导航条
+                bdBottom.Margin = new Thickness(
+                    FloatingBottomBarMargin,
+                    FloatingBottomBarMargin,
+                    FloatingBottomBarMargin + SafeArea.Right,
+                    FloatingBottomBarMargin + SafeArea.Bottom);
+            }
+            else
+            {
+                //整条底栏落在导航条上方
+                bdBottom.Padding = new Thickness(0, 0, 0, SafeArea.Bottom);
+            }
+        }
+
+        private void SafeArea_Changed(object sender, SafeAreaInsets e)
+        {
+            ApplySafeArea();
+        }
+
+        private void MainPage_Unloaded(object sender, EventArgs e)
+        {
+            SafeArea.Changed -= SafeArea_Changed;
         }
 
         public static MainPage Current { get; private set; }
@@ -205,7 +273,7 @@ namespace MapBoard.Views
                 await Toast.Make("不存在任何可见可编辑图层").Show();
                 return;
             }
-            var result = await (sender as View).PopupMenuAsync(layers, "选择图层");
+            var result = await MenuService.Instance.ShowMenuAsync(sender as View, layers);
             if (result >= 0)
             {
                 MainMapView.Current.Editor.StartDraw(layers[result].Tag as IMapLayerInfo);
@@ -273,27 +341,6 @@ namespace MapBoard.Views
             MainMapView.Current.MapViewStatusChanged += MapView_BoardTaskChanged;
             MainMapView.Current.MapLoaded += Current_MapLoaded;
 
-#if ANDROID
-            var navBarHeight = (Platform.CurrentActivity as MainActivity).GetNavBarHeight();
-            //navBarHeight /= DeviceDisplay.MainDisplayInfo.Density;
-            if (navBarHeight > 0)
-            {
-                if (DeviceInfo.Idiom == DeviceIdiom.Phone)
-                {
-                    //目前我的设备都不需要额外增加高度，增加了反而有问题，所以就先隐藏了
-                    //bdBottom.Padding = new Thickness(bdBottom.Padding.Left, bdBottom.Padding.Top, bdBottom.Padding.Right, bdBottom.Padding.Bottom + navBarHeight);
-                }
-                if (DeviceInfo.Idiom == DeviceIdiom.Tablet)
-                {
-                    //navBarHeight *= DeviceDisplay.MainDisplayInfo.Density;
-                    grdMain.Margin = new Thickness(0, 0, 0, navBarHeight);
-                }
-            }
-
-#endif
-
-            SetStatusBarConsidered(true);
-
             InitializeFromConfigs();
 
             await CheckAndRequestLocationPermission();
@@ -358,9 +405,9 @@ namespace MapBoard.Views
                 new SidePanelInfo(ftp, ftpView),
                 new SidePanelInfo(baseLayer, baseLayerView),
                 new SidePanelInfo(import, importView),
-                new SidePanelInfo(cTrack, tbar){Length=0},
-                new SidePanelInfo(cEdit, ebar){Length=0},
-                new SidePanelInfo(cSearch, sbar){Length=0}
+                new SidePanelInfo(cTrack, tbar),
+                new SidePanelInfo(cEdit, ebar),
+                new SidePanelInfo(cSearch, sbar)
             ];
             type2SidePanels = sidePanels.ToDictionary(p => p.Type);
 
@@ -417,13 +464,13 @@ namespace MapBoard.Views
 
         private async void MenuButton_Clicked(object sender, EventArgs e)
         {
-            var index = await PopupMenu.PopupMenuAsync(sender as View,
-                 [
+            var index = await MenuService.Instance.ShowMenuAsync(sender as View,
+                [
                     new PopupMenuItem("测量长度"),
                     new PopupMenuItem("测量面积"),
                     new PopupMenuItem("设置"),
                     new PopupMenuItem("退出")
-                 ]);
+                ]);
             switch (index)
             {
                 case 0:
@@ -433,8 +480,7 @@ namespace MapBoard.Views
                     MainMapView.Current.Editor.StartMeasureArea();
                     break;
                 case 2:
-                    SettingPopup popup2 = new SettingPopup();
-                    await this.ShowPopupAsync(popup2);
+                    await SettingView.ShowAsync();
                     break;
                 case 3:
                     if (TrackService.Current != null)
@@ -452,18 +498,27 @@ namespace MapBoard.Views
 #endif
                         }
                     }
-                    Application.Current.Quit();
+                        //统一走 Activity 的 ExitApp：Application.Quit 在 Android 上只 finish Activity、
+                        //不结束进程，重新打开会复现 “window already associated with an active Activity”
+                        if (Platform.CurrentActivity is MainActivity activity)
+                        {
+                        activity.ExitApp();
+                        }
+                        else
+                        {
+                        Application.Current.Quit();
+                        }
                     break;
             }
         }
 
         private async void MeterButton_Clicked(object sender, EventArgs e)
         {
-            var index = await PopupMenu.PopupMenuAsync(sender as View,
-                 [
+            var index = await MenuService.Instance.ShowMenuAsync(sender as View,
+                [
                     new PopupMenuItem("测量长度"),
                     new PopupMenuItem("测量面积"),
-                 ]);
+                ]);
             switch (index)
             {
                 case 0:
@@ -488,14 +543,6 @@ namespace MapBoard.Views
         private void SetBaseLayersTapGestureRecognizer_Tapped(object sender, TappedEventArgs e)
         {
             OpenPanel<BaseLayerView>();
-        }
-
-        private void SetStatusBarConsidered(bool consider)
-        {
-#if ANDROID       
-            var statusBarHeight = (Platform.CurrentActivity as MainActivity).GetStatusBarHeight();
-            Resources["SidePanelPadding"] = new Thickness(4, (consider ? statusBarHeight : 0) + 4, 4, 4);
-#endif
         }
 
         private void TrackButton_Clicked(object sender, EventArgs e)
@@ -525,8 +572,7 @@ namespace MapBoard.Views
                 {
                     items.Add(new PopupMenuItem(name));
                 }
-                var result = await (sender as View).PopupMenuAsync(items, "缩放到图层");
-                //string result = await DisplayActionSheet("缩放到图层", "取消", "全部", layers.Keys.ToArray());
+                var result = await MenuService.Instance.ShowMenuAsync(sender as View, items, "缩放到图层");
                 if (result >= 0)
                 {
                     Envelope extent = null;

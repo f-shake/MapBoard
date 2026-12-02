@@ -66,9 +66,21 @@ public partial class ImportView : ContentView, ISidePanel
         }
     }
 
-    private async void ListView_ItemTapped(object sender, ItemTappedEventArgs e)
+    private async void FileCollection_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        var file = e.Item as SimpleFile;
+        var collectionView = sender as CollectionView;
+        if (collectionView == null || e.CurrentSelection.Count == 0)
+        {
+            return;
+        }
+
+        var file = e.CurrentSelection[0] as SimpleFile;
+        collectionView.SelectedItem = null;
+        if (file == null)
+        {
+            return;
+        }
+
         await ImportAsync(file.FullName);
     }
 }

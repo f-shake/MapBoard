@@ -9,39 +9,7 @@
     HorizontalOptions="Center"
     Loaded="ContentView_Loaded">
     <ContentView.Resources>
-        <Style
-            BasedOn="{StaticResource DefaultButtonStyle}"
-            TargetType="{x:Type Button}">
-            <Setter Property="BackgroundColor" Value="{DynamicResource Gray600}" />
-            <Setter Property="WidthRequest" Value="60" />
-            <Setter Property="HeightRequest" Value="72" />
-            <Setter Property="ContentLayout" Value="0,Top" />
-            <Setter Property="Padding" Value="8" />
-            <Setter Property="VisualStateManager.VisualStateGroups">
-                <VisualStateGroupList>
-                    <VisualStateGroup x:Name="CommonStates">
-                        <VisualState x:Name="Normal" />
-                        <VisualState x:Name="Disabled">
-                            <VisualState.Setters>
-                                <Setter Property="Button.Opacity" Value="0.4" />
-                            </VisualState.Setters>
-                        </VisualState>
-                        <VisualState x:Name="Pressed">
-                            <VisualState.Setters>
-                                <Setter Property="Button.Opacity" Value="0.6" />
-                            </VisualState.Setters>
-                        </VisualState>
-                        <VisualState x:Name="PointerOver">
-                            <VisualState.Setters>
-                                <Setter Property="Button.Opacity" Value="0.8" />
-                            </VisualState.Setters>
-                        </VisualState>
-                    </VisualStateGroup>
-                </VisualStateGroupList>
-            </Setter>
-
-        </Style>
-
+        <Style BasedOn="{StaticResource TopBarButtonStyle}" TargetType="{x:Type Button}" />
     </ContentView.Resources>
     <Border
         Padding="8"
@@ -60,35 +28,22 @@
                     x:Name="btnViewTable"
                     Clicked="ViewTableButton_Click"
                     ImageSource="btn_table.png"
-                    Text="属性"
-                    WidthRequest="60" />
+                    Text="属性" />
                 <Button
                     x:Name="btnEdit"
-                    Padding="8"
                     Clicked="EditButton_Click"
-                    ContentLayout="0,Top"
-                    HeightRequest="72"
                     ImageSource="btn_draw.png"
-                    Text="编辑"
-                    WidthRequest="60" />
+                    Text="编辑" />
                 <Button
                     x:Name="btnDelete"
-                    Padding="8"
                     Clicked="DeleteButton_Click"
-                    ContentLayout="0,Top"
-                    HeightRequest="72"
                     ImageSource="btn_delete.png"
-                    Text="删除"
-                    WidthRequest="60" />
+                    Text="删除" />
                 <Button
                     x:Name="btnClearSelection"
-                    Padding="8"
                     Clicked="CancelSelectionButton_Click"
-                    ContentLayout="0,Top"
-                    HeightRequest="72"
                     ImageSource="btn_ok.png"
-                    Text="完成"
-                    WidthRequest="60" />
+                    Text="完成" />
 
 
 

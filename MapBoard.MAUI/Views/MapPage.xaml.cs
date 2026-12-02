@@ -2,6 +2,9 @@ using CommunityToolkit.Maui.Alerts;
 using Esri.ArcGISRuntime.UI;
 using MapBoard.Mapping;
 using MapBoard.Presentation.Models;
+using MapBoard.Services;
+using MapBoard.Services.Menus;
+using PopupMenuItem = MapBoard.Services.Menus.PopupMenuItem;
 #if ANDROID
 using MapBoard.Platforms.Android;
 #endif
@@ -13,11 +16,34 @@ namespace MapBoard.Views
         public MapPage()
         {
             InitializeComponent();
+            ApplySafeAreaMargins();
             HandleLongPress();
         }
 
         private void ContentPage_Loaded(object sender, EventArgs e)
         {
+            SafeArea.Changed -= SafeArea_Changed;
+            SafeArea.Changed += SafeArea_Changed;
+            ApplySafeAreaMargins();
+        }
+
+        private void ContentPage_Unloaded(object sender, EventArgs e)
+        {
+            SafeArea.Changed -= SafeArea_Changed;
+        }
+
+        private void SafeArea_Changed(object sender, SafeAreaInsets e)
+        {
+            ApplySafeAreaMargins();
+        }
+
+        /// <summary>
+        /// 罗盘只避让顶部、比例尺只避让底部，两者互不影响，也不再借用侧栏的内边距资源。
+        /// </summary>
+        private void ApplySafeAreaMargins()
+        {
+            compass.Margin = new Thickness(0, SafeArea.Top + 8, 8, 0);
+            scaleLine.Margin = new Thickness(8, 0, 0, SafeArea.Bottom + 8);
         }
 
         private void HandleLongPress()
@@ -45,7 +71,7 @@ namespace MapBoard.Views
                     }
                     else if (view == btnLocate && map.LocationDisplay != null)
                     {
-                        var index = await PopupMenu.PopupMenuAsync(btnLocate,
+                        var index = await MenuService.Instance.ShowMenuAsync(btnLocate,
                                    [
                                     new PopupMenuItem("定位"),
                                     new PopupMenuItem("导航"),

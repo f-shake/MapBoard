@@ -66,7 +66,9 @@ namespace MapBoard.Services
 
         public TrackService()
         {
-            TrackOverlay.Clear();
+            //服务可能在地图加载完成之前就连接（例如 Activity 重建后立刻 BindService），
+            //此时轨迹图层还不存在，跳过清理即可；Start() 里还会再清理一次。
+            TrackOverlay?.Clear();
         }
 
         public static event EventHandler CurrentChanged;
@@ -154,7 +156,12 @@ namespace MapBoard.Services
             private set => this.SetValueAndNotify(ref updateTime, value, nameof(UpdateTime), nameof(Duration));
         }
 
-        private TrackOverlayHelper TrackOverlay => MainMapView.Current.TrackOverlay;
+        /// <summary>
+        /// 轨迹绘制图层。地图加载完成前为 null（服务可能先于地图连接），每次使用时现取；
+        /// 地图就绪后由既有的 MainMapView.LoadAsync 创建，后续定位点自然开始绘制。
+        /// </summary>
+        private TrackOverlayHelper TrackOverlay
+            => MainMapView.Instances.Count == 0 ? null : MainMapView.Current.TrackOverlay;
 
         protected abstract void BeginListening();
 
@@ -172,7 +179,7 @@ namespace MapBoard.Services
 
             try
             {
-                TrackOverlay.Clear();
+                TrackOverlay?.Clear();
 
                 string backupDir = Path.Combine(FolderPaths.TrackPath, "backup");
                 if (!Directory.Exists(backupDir))
@@ -188,8 +195,13 @@ namespace MapBoard.Services
                     gpxTrack = gpx.Tracks[0];
                     StartTime = gpx.Time;
                     PointsCount = gpxTrack.GetPointsCount();
-                    //Overlay.LoadLine(gpxTrack.Points.Select(p => new MapPoint(p.X, p.Y)));
-                    await TrackOverlay.LoadColoredGpxAsync(gpx);
+                    //地图还没加载完成时没有轨迹图层，跳过绘制；轨迹照常写入 GPX，
+                    //地图就绪后的定位点会从当前位置自动开始绘制。
+                    TrackOverlayHelper overlay = TrackOverlay;
+                    if (overlay != null)
+                    {
+                        await overlay.LoadColoredGpxAsync(gpx);
+                    }
                 }
                 else
                 {
@@ -256,7 +268,8 @@ namespace MapBoard.Services
             if (PointsCount == 0 || distance > MobileConfig.Instance.TrackMinDistance)
             {
                 TotalDistance += distance;
-                TrackOverlay.AddPoint(location.Longitude, location.Latitude, location.Timestamp.LocalDateTime, location.Speed ?? 0d, location.Altitude);
+                //地图还没加载完成时没有轨迹图层，先只记录；地图就绪后再画
+                TrackOverlay?.AddPoint(location.Longitude, location.Latitude, location.Timestamp.LocalDateTime, location.Speed ?? 0d, location.Altitude);
                 UpdateGpx(location);
                 lastRecordLocation = location;
                 PointsCount++;

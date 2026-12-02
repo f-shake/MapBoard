@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="MapBoard.Views.Dialogs.SettingView"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:mb="clr-namespace:MapBoard"
+    x:DataType="mb:MobileConfig">
+    <ContentView.Resources>
+        <Color x:Key="ErrorTextColorLight">#C62828</Color>
+        <Color x:Key="ErrorTextColorDark">#EF9A9A</Color>
+
+        <Style x:Key="SectionTitleStyle" TargetType="Label">
+            <Setter Property="Margin" Value="0,12,0,2" />
+            <Setter Property="FontAttributes" Value="Bold" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray200}}" />
+        </Style>
+        <Style x:Key="ItemDescriptionStyle" TargetType="Label">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+        </Style>
+        <Style x:Key="ErrorLabelStyle" TargetType="Label">
+            <Setter Property="IsVisible" Value="False" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource ErrorTextColorLight}, Dark={StaticResource ErrorTextColorDark}}" />
+        </Style>
+    </ContentView.Resources>
+
+    <ScrollView>
+        <VerticalStackLayout Padding="16,4,16,16">
+
+            <!--  显示  -->
+            <Label Style="{StaticResource SectionTitleStyle}" Text="显示" />
+            <Grid
+                RowDefinitions="Auto"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="12"
+                Padding="0,6">
+                <VerticalStackLayout Spacing="2">
+                    <Label Text="允许手势旋转地图" />
+                    <Label
+                        Style="{StaticResource ItemDescriptionStyle}"
+                        Text="双指旋转地图，不改变屏幕方向" />
+                </VerticalStackLayout>
+                <Switch
+                    Grid.Column="1"
+                    IsToggled="{Binding CanRotate}"
+                    VerticalOptions="Center" />
+            </Grid>
+            <Grid
+                RowDefinitions="Auto"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="12"
+                Padding="0,6">
+                <VerticalStackLayout Spacing="2">
+                    <Label Text="屏幕常亮" />
+                    <Label
+                        Style="{StaticResource ItemDescriptionStyle}"
+                        Text="使用期间不自动熄屏" />
+                </VerticalStackLayout>
+                <Switch
+                    Grid.Column="1"
+                    IsToggled="{Binding ScreenAlwaysOn}"
+                    VerticalOptions="Center" />
+            </Grid>
+            <Grid
+                RowDefinitions="Auto"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="12"
+                Padding="0,6">
+                <VerticalStackLayout Spacing="2">
+                    <Label Text="进入后台 1 分钟后自动退出" />
+                    <Label
+                        Style="{StaticResource ItemDescriptionStyle}"
+                        Text="从桌面重新打开应用才能继续使用" />
+                </VerticalStackLayout>
+                <Switch
+                    Grid.Column="1"
+                    IsToggled="{Binding AutoQuit}"
+                    VerticalOptions="Center" />
+            </Grid>
+
+            <!--  绘制和编辑  -->
+            <Label Style="{StaticResource SectionTitleStyle}" Text="绘制和编辑" />
+            <Grid
+                RowDefinitions="Auto"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="12"
+                Padding="0,6">
+                <Label Text="在图形绘制中使用准星模式" VerticalOptions="Center" />
+                <Switch
+                    Grid.Column="1"
+                    IsToggled="{Binding UseReticleInDraw}"
+                    VerticalOptions="Center" />
+            </Grid>
+            <Grid
+                RowDefinitions="Auto"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="12"
+                Padding="0,6">
+                <Label Text="在测量中使用准星模式" VerticalOptions="Center" />
+                <Switch
+                    Grid.Column="1"
+                    IsToggled="{Binding UseReticleInMeasure}"
+                    VerticalOptions="Center" />
+            </Grid>
+
+            <!--  轨迹记录  -->
+            <Label Style="{StaticResource SectionTitleStyle}" Text="轨迹记录" />
+            <Grid
+                RowDefinitions="Auto"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="12"
+                Padding="0,6">
+                <VerticalStackLayout Spacing="2">
+                    <Label Text="最短记录距离（米）" />
+                    <Label
+                        Style="{StaticResource ItemDescriptionStyle}"
+                        Text="移动超过该距离才记录下一个点" />
+                    <Label
+                        x:Name="TrackMinDistanceError"
+                        Style="{StaticResource ErrorLabelStyle}"
+                        Text="请输入不小于 0 的整数" />
+                </VerticalStackLayout>
+                <Entry
+                    x:Name="TrackMinDistanceEntry"
+                    Grid.Column="1"
+                    WidthRequest="96"
+                    HorizontalTextAlignment="End"
+                    Keyboard="Numeric"
+                    Text="{Binding TrackMinDistance, Mode=OneWay}"
+                    VerticalOptions="Center" />
+            </Grid>
+            <Grid
+                RowDefinitions="Auto"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="12"
+                Padding="0,6">
+                <VerticalStackLayout Spacing="2">
+                    <Label Text="最短记录时间间隔（秒）" />
+                    <Label
+                        Style="{StaticResource ItemDescriptionStyle}"
+                        Text="两次记录之间的最小时间间隔" />
+                    <Label
+                        x:Name="TrackMinTimeSpanError"
+                        Style="{StaticResource ErrorLabelStyle}"
+                        Text="请输入不小于 0 的整数" />
+                </VerticalStackLayout>
+                <Entry
+                    x:Name="TrackMinTimeSpanEntry"
+                    Grid.Column="1"
+                    WidthRequest="96"
+                    HorizontalTextAlignment="End"
+                    Keyboard="Numeric"
+                    Text="{Binding TrackMinTimeSpan, Mode=OneWay}"
+                    VerticalOptions="Center" />
+            </Grid>
+            <Grid
+                RowDefinitions="Auto"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="12"
+                Padding="0,6">
+                <VerticalStackLayout Spacing="2">
+                    <Label Text="通知更新时间间隔（秒）" />
+                    <Label
+                        Style="{StaticResource ItemDescriptionStyle}"
+                        Text="记录轨迹时通知栏的刷新间隔" />
+                    <Label
+                        x:Name="TrackNotificationUpdateTimeSpanError"
+                        Style="{StaticResource ErrorLabelStyle}"
+                        Text="请输入不小于 1 的整数" />
+                </VerticalStackLayout>
+                <Entry
+                    x:Name="TrackNotificationUpdateTimeSpanEntry"
+                    Grid.Column="1"
+                    WidthRequest="96"
+                    HorizontalTextAlignment="End"
+                    Keyboard="Numeric"
+                    Text="{Binding TrackNotificationUpdateTimeSpan, Mode=OneWay}"
+                    VerticalOptions="Center" />
+            </Grid>
+
+            <!--  关于  -->
+            <Label Style="{StaticResource SectionTitleStyle}" Text="关于" />
+            <Grid
+                RowDefinitions="Auto"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="12"
+                Padding="0,6"
+                BackgroundColor="Transparent">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="About_Tapped" />
+                </Grid.GestureRecognizers>
+                <VerticalStackLayout Spacing="2">
+                    <Label Text="f-shake" />
+                    <Label
+                        Style="{StaticResource ItemDescriptionStyle}"
+                        Text="https://github.com/f-shake/MapBoard" />
+                </VerticalStackLayout>
+                <Label
+                    Grid.Column="1"
+                    Text="打开"
+                    TextColor="{StaticResource Primary}"
+                    VerticalOptions="Center" />
+            </Grid>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentView>

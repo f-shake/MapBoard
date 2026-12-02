@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <BuildInParallel>true</BuildInParallel>
@@ -131,22 +131,13 @@
   <ItemGroup>
     <ProjectReference Include="..\MapBoard.Core\MapBoard.Core.csproj" />
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
-    <!-- B10：共享层（ViewModelBase、IPopupMenuService、菜单定位与绑定分类），不含任何平台类型 -->
+    <!-- B10：共享层（ViewModelBase、LayerGrouping、CrashLogThrottle、SafeAreaInsets、绑定分类），不含任何平台类型 -->
     <ProjectReference Include="..\MapBoard.Presentation\MapBoard.Presentation.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Update="Views\AttributeListPopup.xaml.cs">
-      <DependentUpon>AttributeListPopup.xaml</DependentUpon>
-    </Compile>
     <Compile Update="Views\SearchResultBar.xaml.cs">
       <DependentUpon>SearchResultBar.xaml</DependentUpon>
-    </Compile>
-    <Compile Update="Views\LayerQueryPopup.xaml.cs">
-      <DependentUpon>LayerQueryPopup.xaml</DependentUpon>
-    </Compile>
-    <Compile Update="Views\SettingPopup.xaml.cs">
-      <DependentUpon>SettingPopup.xaml</DependentUpon>
     </Compile>
     <Compile Update="Views\ImportView.xaml.cs">
       <DependentUpon>ImportView.xaml</DependentUpon>
@@ -160,12 +151,6 @@
     <Compile Update="Views\MapPage.xaml.cs">
       <DependentUpon>MapPage.xaml</DependentUpon>
     </Compile>
-    <Compile Update="Views\AttributeListPopup.xaml.cs">
-      <DependentUpon>AttributeListPopup.xaml</DependentUpon>
-    </Compile>
-    <Compile Update="Views\ProgressPopup.xaml.cs">
-      <DependentUpon>ProgressPopup.xaml</DependentUpon>
-    </Compile>
     <Compile Update="Views\EditBar.xaml.cs">
       <DependentUpon>EditBar.xaml</DependentUpon>
     </Compile>
@@ -175,16 +160,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <MauiXaml Update="Views\AttributeListPopup.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </MauiXaml>
     <MauiXaml Update="Views\SearchResultBar.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </MauiXaml>
-    <MauiXaml Update="Views\LayerQueryPopup.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </MauiXaml>
-    <MauiXaml Update="Views\SettingPopup.xaml">
       <Generator>MSBuild:Compile</Generator>
     </MauiXaml>
     <MauiXaml Update="Views\ImportView.xaml">
@@ -193,16 +169,7 @@
     <MauiXaml Update="Views\BaseLayerView.xaml">
       <Generator>MSBuild:Compile</Generator>
     </MauiXaml>
-    <MauiXaml Update="Views\LayerStylePopup.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </MauiXaml>
     <MauiXaml Update="Views\MapPage.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </MauiXaml>
-    <MauiXaml Update="Views\AttributeListPopup.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </MauiXaml>
-    <MauiXaml Update="Views\ProgressPopup.xaml">
       <Generator>MSBuild:Compile</Generator>
     </MauiXaml>
     <MauiXaml Update="Views\EditBar.xaml">

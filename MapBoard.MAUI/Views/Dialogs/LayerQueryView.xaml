@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="MapBoard.Views.Dialogs.LayerQueryView"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:q="clr-namespace:MapBoard.Query;assembly=MapBoard.Core"
+    xmlns:vm="clr-namespace:MapBoard.ViewModels"
+    x:DataType="{x:Type vm:LayerQueryViewModel}">
+    <ContentView.Resources>
+        <Color x:Key="ErrorTextColorLight">#C62828</Color>
+        <Color x:Key="ErrorTextColorDark">#EF9A9A</Color>
+        <Style
+            x:Key="SectionTitleStyle"
+            BasedOn="{StaticResource DefaultLabelStyle}"
+            TargetType="Label">
+            <Setter Property="FontAttributes" Value="Bold" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Margin" Value="0,8,0,0" />
+            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray200}}" />
+        </Style>
+        <Style
+            x:Key="SqlInputStyle"
+            TargetType="Border">
+            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray600}}" />
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="StrokeShape">
+                <Setter.Value>
+                    <RoundRectangle CornerRadius="4" />
+                </Setter.Value>
+            </Setter>
+            <Setter Property="StrokeThickness" Value="0" />
+        </Style>
+    </ContentView.Resources>
+    <VerticalStackLayout Padding="16" Spacing="8">
+        <Grid ColumnDefinitions="*,Auto">
+            <Label
+                Text="自定义查询SQL"
+                VerticalOptions="Center" />
+            <Switch
+                Grid.Column="1"
+                IsToggled="{Binding UseSql}" />
+        </Grid>
+
+        <VerticalStackLayout IsVisible="{Binding UseSql, Converter={StaticResource InverseBoolConverter}}" Spacing="4">
+            <Label
+                Style="{StaticResource SectionTitleStyle}"
+                Text="查询条件" />
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" Spacing="0">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="q:SqlWhereClauseItem">
+                        <!--  列宽：逻辑运算符、字段、操作符、值、删除。首行的逻辑运算符不显示，但要占位对齐  -->
+                        <Grid
+                            ColumnDefinitions="80,8,1.2*,8,0.9*,8,1.6*,8,44"
+                            Margin="0,2">
+                            <Picker
+                                IsVisible="{Binding IsFirstItem, Converter={StaticResource InverseBoolConverter}}"
+                                ItemDisplayBinding="{Binding ., Converter={StaticResource DescriptionConverter}}"
+                                ItemsSource="{Binding Source={RelativeSource AncestorType={x:Type VerticalStackLayout}}, Path=BindingContext.SqlLogicalOperators}"
+                                SelectedItem="{Binding LogicalOperator, Mode=TwoWay}" />
+                            <Picker
+                                Grid.Column="2"
+                                ItemDisplayBinding="{Binding DisplayName}"
+                                ItemsSource="{Binding Source={RelativeSource AncestorType={x:Type VerticalStackLayout}}, Path=BindingContext.Fields}"
+                                SelectedItem="{Binding Field, Mode=TwoWay}" />
+                            <Picker
+                                Grid.Column="4"
+                                ItemDisplayBinding="{Binding ., Converter={StaticResource DescriptionConverter}}"
+                                ItemsSource="{Binding ValueOperator, Converter={StaticResource SqlOperatorTypeToItemsConverter}}"
+                                SelectedItem="{Binding ValueOperator, Mode=TwoWay}" />
+                            <Entry
+                                Grid.Column="6"
+                                Text="{Binding Value}" />
+                            <Button
+                                Grid.Column="8"
+                                BackgroundColor="Transparent"
+                                Command="{Binding Source={RelativeSource AncestorType={x:Type VerticalStackLayout}}, Path=BindingContext.RemoveItemCommand}"
+                                CommandParameter="{Binding .}"
+                                HeightRequest="44"
+                                IsVisible="{Binding IsFirstItem, Converter={StaticResource InverseBoolConverter}}"
+                                Padding="0"
+                                Text="×"
+                                TextColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}"
+                                WidthRequest="44" />
+                        </Grid>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+            <Button
+                Command="{Binding AddConditionCommand}"
+                HorizontalOptions="Start"
+                Margin="0,8,0,0"
+                Text="添加条件" />
+        </VerticalStackLayout>
+
+        <Border IsVisible="{Binding UseSql}" Style="{StaticResource SqlInputStyle}">
+            <Editor
+                HeightRequest="120"
+                Placeholder="Name = 'aaa' AND Text LIKE '%bbb%' OR AND Count &gt; 3 AND Time &gt;&lt; date '2000-01-01 00:00:00'"
+                Text="{Binding Sql}" />
+        </Border>
+
+        <Label
+            x:Name="ErrorLabel"
+            IsVisible="False"
+            TextColor="{AppThemeBinding Light={StaticResource ErrorTextColorLight}, Dark={StaticResource ErrorTextColorDark}}" />
+    </VerticalStackLayout>
+</ContentView>

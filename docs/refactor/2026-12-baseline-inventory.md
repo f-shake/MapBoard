@@ -1,4 +1,4 @@
-# MapBoard 重构底账（2026-12 盘点）
+﻿# MapBoard 重构底账（2026-12 盘点）
 
 > 用途：让计划里的“修问题 / 删功能 / MVVM 覆盖 / 泄漏清理”有可勾销的清单，不再是数字摘要。
 > 来源：2026-12-01 对 `origin/dev @ 6359ac6` 的只读审计（6 个子代理 + 人工复核），每条带文件与行号。
@@ -20,7 +20,7 @@
 
 | ID | 问题 | 位置 | 本轮处理 |
 |---|---|---|---|
-| D01 | 导入地图包先清空数据库再校验包内容，坏包直接抹掉当前全部图层 | `MapBoard.Core/IO/Package.cs:165,171-175` | 已修（B0） |
+| D01 | 导入地图包先清空数据库再校验包内容，坏包直接抹掉时前全部图层 | `MapBoard.Core/IO/Package.cs:165,171-175` | 已修（B0） |
 | D02 | 打开 geodatabase 失败被空 catch 吞掉，`Current` 停在已关闭对象 | `MapBoard.Core/IO/MobileGeodatabase.cs:82-90` | 已修（B0） |
 | D03 | 替换地理数据库先关库置 null 再复制，失败无回滚 | `MapBoard.Core/IO/MobileGeodatabase.cs:93-101` | 已修（B0） |
 | D04 | 导出 OpenLayers 递归删除用户选中目录 | `MapBoard.Core/IO/Formats/OpenLayers.cs:141-145` | 已修（B0） |
@@ -42,7 +42,7 @@
 | D15 | 瓦片缓存层静态单例 DbContext 服务并发请求 | `MapBoard.Core/Mapping/CacheableWebTiledLayer.cs:33,41,97-99` | **已修（B2，随 CacheableWebTiledLayer 删除）** |
 | D16 | 删除图层吞异常仍从列表移除 | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:323-336` | **已修（B2，不再吞异常，改为回滚并提示）** |
 | D17 | 图层加载失败只进 `LoadErrors`，图层消失不可操作 |  `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:221-229` （实际改动在 `MapLayerCollection.cs` 的 `GetLayersForSave`/`Clear`/加载循环） | **部分修（B6）**：加载失败的图层配置按原索引写回，不再“打开一次就永久丢”，也不会打乱压盖顺序；**“界面上看不见、也删不掉”这一半随 D63 在 B9 收口** |
-| D18 | GPX 坐标/高程用当前区域格式解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:238-239,251,393-394` | **已修（B6）**：读写两侧钉在不变文化，旧文件按当前区域回退解析并记日志 |
+| D18 | GPX 坐标/高程用时前区域格式解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:238-239,251,393-394` | **已修（B6）**：读写两侧钉在不变文化，旧文件按时前区域回退解析并记日志 |
 | D19 | 无时间戳 GPX 访问 `Time.Value`，空轨迹 `new double[-1]` | `MapBoard.Core/Util/GpxUtility.cs:84-85,102` | **已修（B2）** |
 | D20 | GeoJSON 跳过空几何要素但不统计 | `MapBoard.Core/IO/Formats/GeoJson.cs:76-80` | **已修（B6）**：统计跳过数，写日志并在导出提示里告知 |
 | D21 | 安卓 GeoShare `DispatcherTimer` 创建后从未 Start | `MapBoard.MAUI/Services/GeoShareService.cs:94-95` | **随功能删除（B2：GeoShare 已整删）** |
@@ -76,7 +76,7 @@
 
 D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/生命周期缺陷，顺手在对应批次修，不另设性能优化目标。
 
-> 待补条目：**D51 MAUI Popup 已知问题**——2026-12-01 平板手测已补现象与根因（与 D59 同源），**B10 已正式登记并修复**（见下表 D51）。
+> 待补条目：**D51 MAUI Popup 已知问题**——2026-12-01 平板手测已补现象与根此（与 D59 同源），**B10 已正式登记并修复**（见下表 D51）。
 
 ### P3 小问题（7）
 
@@ -95,8 +95,8 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D55 | GPX 解析丢字段：① `LoadFromString` 用 `gpxNode["trk"]` 只取第一条 `trk`（写出侧是完整的），导入多轨 GPX 会丢轨迹；② trk 的子元素（`name`/`desc`）不解析，只读属性（`LoadTrack` 只遍历 `trackNode.Attributes`）；③ 文档级 `Description` 既不写出也不解析 | `MapBoard.Core/IO/Gps/GpxSerializer.cs:170-221`（解析）、`:264-274`（trk 解析）、`:299-359`（写出） | **已修（B2：多轨全部读取、trk 子元素与文档 desc 解析/写出）** |
 | D56 | 启动期 6 条绑定错误：`ColorPicker.xaml` 的 `Background="{Binding Path=CurrentColor, Mode=TwoWay}"` 在 `SolidColorBrush`（源）与 `Brush`（目标）之间做 TwoWay 转换，没有默认转换器，运行期报 “Cannot create default converter to perform 'two-way' conversions” ×6（由 B1 的绑定诊断机制测得，见 `docs/refactor/baseline-bindings.json`）。功能上颜色仍显示，但 TwoWay 回写无效且刷错误日志 | `MapBoard.UI/UI/Component/ColorPicker.xaml:296` | **已修（B2，去掉 TwoWay）** |
 | D57 | 批量删除慢：每次删除都整写 463 KB 的 `layers.json`（UI 线程，且触发它的是 `[JsonIgnore]` 的 `NumberOfFeatures`）、要素删除没有地理数据库事务、图层多选删除是 N 次串行 DDL、删除无重入抑制（连点 Delete 会并发） | `MapLayerInfo.cs`、`MapLayerCollection.cs`、`LayerCollection.cs`、`LayerListPanelHelper.cs` | **已修（B2）**：删除外包事务、写盘只对持久化属性、原子写、图层批删事务化、加删除闸；1/100/1000 耗时基线待手测（见 B2 计划） |
-| D59 | MAUI 弹窗与提示的投机写法（B2 平板手测发现）：`PopupMenu` 用 `ListView + TextCell` 拼菜单、用 `Popup<int?>` + `TryClose` + 吞 `ObjectDisposedException` 处理关闭竞态、靠 `GetVisualTreeDescendants` 反查视觉树定位上下文、固定宽度 200，且 Popup 容器背景未透明导致**深色主题下白框套黑块**；全仓还有 **30 处**直接 `DisplayAlert`、**26 处**散落的 `ShowPopupAsync/ShowPopup/TryClose`、**119 处** `MainPage.Current`/`MainMapView.Current` 静态单例、**38 处** `async void`。属既有技术债，非 B2 引入（`PopupMenu.cs` 自 `2281b14` 未改动）。**根因已定位（2026-12-01 平板手测 + git 对比）**：dev 线 .NET 10 升级 `2281b14` 把 `CommunityToolkit.Maui` 从 11.2 升到 14.1，旧代码的 `Popup { Color = Transparent, Anchor = view }` 被删改成 `Popup<int?>` + `ShowPopupAsync(ppp, PopupOptions{PageOverlayColor})`——v2 版 API 移除了 `Anchor` 与容器 `Color`，于是弹窗**从“锚定在点击的控件旁”变成“屏幕正中”**，同时容器背景失去透明（深色主题白框）。用户 2026-12-01 明确要求把“居中”也作为待修点 | `MapBoard.MAUI/Views/PopupMenu.cs`、各 `Views/*.xaml.cs`、`Mapping/MainMapView.cs` | **已修（B10）**：升 `CommunityToolkit.Maui 16.0.0` + `Microsoft.Maui.Controls 10.0.110`；`PopupMenu` 改为共享层 `IPopupMenuService` + `MauiPopupMenuService`，用 `Margin` + `H/V=Start` 锚定触发控件（含下方放不下时上翻、左右/上下钳制），去掉 ListView/TextCell 与视觉树反查，卡片背景走 `AppThemeBinding`、弹窗容器透明；30 处 `DisplayAlert`/38 处 `async void`/119 处静态单例仍随 B11 收敛。人工冒烟见 `checklists/B10.md` |
-| D51 | **MAUI Popup 已知问题（正式登记）**：菜单固定显示在屏幕正中（v2 删 `Anchor` 后）、深色主题容器白框、靠视觉树反查被点行、固定宽 200、关闭竞态靠吞 `ObjectDisposedException`。现象、根因与 D59 同源 | B10 前的 `MapBoard.MAUI/Views/PopupMenu.cs`（`PopupMenuAsync` 第 18/29 行、`Popup<int?>` 第 36 行、`ShowPopupAsync` 第 102 行、空吞异常第 108 行） | **已修（B10）**：与 D59 同批修复；预期行为=菜单贴着触发控件（列表场景为列表控件），点外/返回键取消，深色主题卡片外透明；验证步骤见 `checklists/B10.md` C 节（真机锚定/深色/点外关闭），绑定计数脚本只验绑定失败、不能替代视觉验证 |
+| D59 | MAUI 弹窗与提示的投机写法（B2 平板手测发现）：`PopupMenu` 用 `ListView + TextCell` 拼菜单、用 `Popup<int?>` + `TryClose` + 吞 `ObjectDisposedException` 处理关闭竞态、靠 `GetVisualTreeDescendants` 反查视觉树定位上下文、固定宽度 200，且 Popup 容器背景未透明导致**深色主题下白框套黑块**；全仓还有 **30 处**直接 `DisplayAlert`、**26 处**散落的 `ShowPopupAsync/ShowPopup/TryClose`、**119 处** `MainPage.Current`/`MainMapView.Current` 静态单例、**38 处** `async void`。属既有技术债，非 B2 引入（`PopupMenu.cs` 自 `2281b14` 未改动）。**根此已定位（2026-12-01 平板手测 + git 对比）**：dev 线 .NET 10 升级 `2281b14` 把 `CommunityToolkit.Maui` 从 11.2 升到 14.1，旧代码的 `Popup { Color = Transparent, Anchor = view }` 被删改成 `Popup<int?>` + `ShowPopupAsync(ppp, PopupOptions{PageOverlayColor})`——v2 版 API 移除了 `Anchor` 与容器 `Color`，于是弹窗**从“锚定在点击的控件旁”变成“屏幕正中”**，同时容器背景失去透明（深色主题白框）。用户 2026-12-01 明确要求把“居中”也作为待修点 | `MapBoard.MAUI/Views/PopupMenu.cs`、各 `Views/*.xaml.cs`、`Mapping/MainMapView.cs` | **已修（B10）**：升 `CommunityToolkit.Maui 16.0.0` + `Microsoft.Maui.Controls 10.0.110`；`PopupMenu` 改为共享层 `IPopupMenuService` + `MauiPopupMenuService`，用 `Margin` + `H/V=Start` 锚定触发控件（含下方放不下时上翻、左右/上下钳制），去掉 ListView/TextCell 与视觉树反查，卡片背景走 `AppThemeBinding`、弹窗容器透明；30 处 `DisplayAlert`/38 处 `async void`/119 处静态单例仍随 B11 收敛。人工冒烟见 `checklists/B10.md` |
+| D51 | **MAUI Popup 已知问题（正式登记）**：菜单固定显示在屏幕正中（v2 删 `Anchor` 后）、深色主题容器白框、靠视觉树反查被点行、固定宽 200、关闭竞态靠吞 `ObjectDisposedException`。现象、根此与 D59 同源 | B10 前的 `MapBoard.MAUI/Views/PopupMenu.cs`（`PopupMenuAsync` 第 18/29 行、`Popup<int?>` 第 36 行、`ShowPopupAsync` 第 102 行、空吞异常第 108 行） | **已修（B10）**：与 D59 同批修复；预期行为=菜单贴着触发控件（列表场景为列表控件），点外/返回键取消，深色主题卡片外透明；验证步骤见 `checklists/B10.md` C 节（真机锚定/深色/点外关闭），绑定计数脚本只验绑定失败、不能替代视觉验证 |
 | D58 | 自定义捕捉死代码与失效设置：`EditorHelper.cs:506` 无条件 `return` 使其后 43 行与两个辅助方法成为死代码，三个相关设置项实际永不生效；`AGENTS.md` 里“Ctrl+Shift+右键捕捉”的交互承诺随之失效 | `MapBoard.UI/Mapping/EditorHelper.cs`、`SettingDialog.xaml`、`Config.cs` | **已修（B2）**：删死链与三个设置项，吸附改由 Esri `GeometryEditor.SnapSettings` 内置能力提供，并同步改 AGENTS 的交互承诺；内置吸附的实际手感待手测 |
 | D60 | 多点 shapefile 的 `.shp` 与 `.shx` 头部类型字节不一致：旧 EGIS 实现只能建“点”骨架，事后只把 `.shp` 第 32 字节改成 8，`.shx` 仍是 1（实测 Esri 写入要素后也不会修正），第三方工具做文件完整性检查会报不一致 | 旧 `MapBoard.Core/IO/Formats/Shapefile.cs`（`CreateEgisShapefileAsync` 的多点特例） | **已修（B3）**：新 `ShapefileSkeletonWriter` 对多点两个文件的类型字节都写 8；golden 测试对这一组保留一处说明性例外（其余字节仍逐字节比对） |
 | D61 | 导出 shapefile 的包围盒只回填 `.shp` 头部，`.shx` 头部仍全 0；GDAL/QGIS 读图层范围时会看 `.shx` 头（`addFeatures` 只追加索引、不回填头部），于是图层范围被读成 (0,0)-(0,0)，“缩放到图层”落到空区域。注意这是从 EGIS 时代延续的既有缺陷，非 B3 引入 | `MapBoard.Core/IO/Formats/Shapefile.cs`（`UpdateExtentAsync`） | **已修（B3，阶段四验证发现）**：同时回填 `.shp` 与 `.shx` 第 36 字节起的 32 字节（规范要求两文件头除文件长度字段外一致）；单测断言两文件包围盒逐字节相同；导出产物经 `ogrinfo` 复验范围正确 |
@@ -109,7 +109,16 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 
 > **B9 新登记（2026-12-02）**：**D75** `ExtensionUtility.HttpGetAsync` 每次请求 `new HttpClient()` 且从不释放（与 B7 修掉的瓦片层是同一个毛病，B7 漏了这一处）——**已修（B9）**：改进程级共享客户端，超时交给每次请求的 `CancellationTokenSource`，User-Agent 改用每请求的 `HttpRequestMessage.Headers`（不再往共享客户端的 `DefaultRequestHeaders` 里累积）；**D76** `Config` 用 `static readonly string path = FolderPaths.ConfigPath` 做字段初始化，导致「碰到 Config 这个类型」就会触发 `FolderPaths` 的静态构造函数（建目录、读环境变量），单测里连 `new Config()` 都不敢写——**已修（B9）**：路径改成属性，只有 `Instance`/`Save` 才求值。 **D77** 设置页的「暗色」主题写进去的是 `-1`，而消费方只认 `0/1/2`（`-1` 落到 `ElementTheme.Default`），所以选暗色在亮色系统上完全不生效；反过来把 `config.json` 按注释改成 `2` 又会让打开设置页时 getter 抛 `ArgumentOutOfRangeException`——**已修（B9，复核发现）**：统一写 `2`，读的时候兼容旧的 `-1`。
 
-> **B10 新登记（2026-12-02）**：**D78** 安卓状态栏透明在 Android 15 / targetSdk 35+ 失效：`FLAG_LAYOUT_NO_LIMITS` + `Window.SetStatusBarColor(Transparent)` 被系统忽略，页面内容被排在状态栏下方，露出窗口黑底。真机对照确认**不是 B10 引入**（2026-05-06 安装的旧版同样表现），**暂缓**（后续安卓细节批，暂名 B10.5，暂不排期）：改用 `WindowCompat.SetDecorFitsSystemWindows(window,false)` + insets 控制器，并核对侧栏 `SidePanelPadding` 是否与系统栏重复。**D79** 阶段四真机发现：`SettingPopup` 等 XAML Popup 在深色主题下仍有一圈浅色边框（默认 `PopupOptions.Shape` 描边/容器背景），菜单已修但 XAML 弹窗未统一——**暂缓**（安卓细节批，暂名 B10.5，暂不排期）。**D51** 已在本批正式登记并修复（见 P3 表）；D59 的 30 处 `DisplayAlert`、38 处 `async void`、119 处静态单例仍留 B11。
+> **B10.1 处置（2026-12-02）**：
+>
+> - **D78（状态栏透明）——部分达成**。已换成 `WindowCompat.SetDecorFitsSystemWindows(window,false)` + `ViewCompat.SetOnApplyWindowInsetsListener`（`Platforms/Android/SafeAreaService.cs`），状态栏因此透明、地图透过状态栏可见（真机截图确认，原来的纯黑带消失）。**但 MAUI 10 的页面内容仍被系统 inset 24dp/16dp**：即便加了 `ContentPage.SafeAreaEdges="None"`、在内容容器上消费掉 insets、并清掉整棵视图树的 `FitsSystemWindows`，`uiautomator` 实测页面仍是 `[0,60][2880,1760]`。当时只做到“窗口层 edge-to-edge”——页面仍被 MAUI 的 Layout 按系统栏补了内边距（页面从 y=60 开始），所以那一版布局侧没有再加 `SafeArea.Top/Bottom`；后来改用 `SafeAreaEdges="None"` 让页面从 y=0 开始，布局侧才按 `SafeArea` 补一次（见下方追加说明）。后续若要彻底，需要改 MAUI 页面结构或换 Shell，属独立课题。**2026-12-02 追加**：给页面与各 Layout 加 `SafeAreaEdges="None"` 后，页面已从 y=0 开始（平板实测 `[0,0][2880,1800]`，原来 `[0,60]`），但**状态栏那条黑底仍在**——把主题 `android:statusBarColor` 改成亮绿做对照，条纹依旧是黑的，说明 targetSdk 35+ 下系统直接绘制、颜色设置（主题与 `SetStatusBarColor`）全部被忽略。旧版看着透明是因为它那代 MAUI 没有这套处理。**状态栏剩余问题（底色、地图是否真铺到栏后、以及可否用自绘覆盖的 hack）整体转到 B10.2。**
+> - **D79（XAML 弹窗白框）——已修**：`SettingPopup`、`LayerQueryPopup`、`LayerStylePopup`、`AttributeListPopup`、`AttributeTablePopup`、`ProgressPopup` 全部删除，改成原生对话框（`Views/Hosting/NativeDialogHost.cs`）与原生进度框（`Services/NativeBusyIndicator.cs`），默认 `PopupOptions.Shape` 的白框根此随之消失。菜单改成 `Android.Widget.PopupMenu` / Material 列表对话框（`Services/Menus/NativeMenuService.cs`），共享层的 `IPopupMenuService`/`PopupMenuPlacement`/`PopupMenuRequest`/`PopupMenuItem` 与 17 条定位单测一并删除。
+> - **D80（新登记）**：原生菜单与对话框的深浅色跟随 Activity 主题。时前 `MyAppTheme` 只继承 `Maui.SplashTheme`，真机深色系统下实测已是深色（Material 对话框深灰、系统下拉菜单深色），但**浅色系统下的表现尚未验证**，需要在阶段四切主题确认；若发现白底配深色文字错配，需补 `values-night` 或在 `MainActivity` 里按 `RequestedTheme` 显式选主题。
+> - **D81（新登记，已修）**：轨迹面板“打开就空、重启能回来”的根此是三条叠加——①`ListViewRenderer.OnLayout` 的 NPE 被全局处理器吞掉后列表无法自愈；②`OnPanelOpened` 只在 `GpxFiles.Count == 0` 时加载，集合非空就再也不刷；③`LoadGpxFilesAsync` 枚举与单文件解析的空 catch 把失败静默掉。现已改成 `CollectionView`、每次打开都刷新、失败计数写状态行，并加“刷新”入口。
+> - **D82（新登记，已修）**：侧栏顶部留白被计两次（页面本身已在状态栏之下，又按“状态栏高度 + 4”补了一遍，真机多出约 24dp）。现由 insets 监听统一提供 `SafeArea`，布局侧只保留基础内边距。
+> - **D83（已知限制）**：属性表列宽按“对话框宽 − 选择列 64 − 间距”在字段间均分，字段很多时列会变窄，没有横向滚动（横向滚动需要外层的横向 `ScrollView`，会破坏纵向虚拟化，本批按“不嵌滚动”取舍）。
+
+> **B10 新登记（2026-12-02）**：**D78** 安卓状态栏透明在 Android 15 / targetSdk 35+ 失效：`FLAG_LAYOUT_NO_LIMITS` + `Window.SetStatusBarColor(Transparent)` 被系统忽略，页面内容被排在状态栏下方，露出窗口黑底。真机对照确认**不是 B10 引入**（2026-05-06 安装的旧版同样表现），**暂缓**（后续安卓细节批，暂名 B10.1，暂不排期）：改用 `WindowCompat.SetDecorFitsSystemWindows(window,false)` + insets 控制器，并核对侧栏 `SidePanelPadding` 是否与系统栏重复。**D79** 阶段四真机发现：`SettingPopup` 等 XAML Popup 在深色主题下仍有一圈浅色边框（默认 `PopupOptions.Shape` 描边/容器背景），菜单已修但 XAML 弹窗未统一——**暂缓**（安卓细节批，暂名 B10.1，暂不排期）。**D51** 已在本批正式登记并修复（见 P3 表）；D59 的 30 处 `DisplayAlert`、38 处 `async void`、119 处静态单例仍留 B11。
 
 ## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的视图后 37 个，其中 32 个迁移【B6 8 + B8 18 + B9 6】+ 5 个不迁移；安卓另有 18 个 XAML）
 
@@ -145,7 +154,7 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 ## E. 测试样本与数据隔离
 
 - 现成样本：`%LocalAppData%\MapBoard`（约 129 MB：`Data/layers.geodatabase` 120 MB、`Backup/20260213_162926.mbmpkg`、`config.json`）。**含真实数据与 API token，只做本地副本，不进仓库。**
-- 手测隔离：**完整程序目录副本**——把构建输出（exe + 依赖 + `res`）整体复制到仓库外目录，副本里放 `CONFIG_HERE`，从副本启动。原因：`App.xaml.cs:101` 启动时无条件 `Directory.SetCurrentDirectory(ProgramDirectoryPath)`，便携路径相对 **exe 目录**解析，`Start-Process -WorkingDirectory` 无效；副本缺 `CONFIG_HERE` 会走 `%LocalAppData%` 写真实数据。手测前先校验 `Directory.GetCurrentDirectory()` 等于副本目录，再用 `restore-testdata.ps1` 还原副本内 `config.json`/`Data`/`Backup`。**真实 `%LocalAppData%\MapBoard` 不做任何写入。**
+- 手测隔离：**完整程序目录副本**——把构建输出（exe + 依赖 + `res`）整体复制到仓库外目录，副本里放 `CONFIG_HERE`，从副本启动。原此：`App.xaml.cs:101` 启动时无条件 `Directory.SetCurrentDirectory(ProgramDirectoryPath)`，便携路径相对 **exe 目录**解析，`Start-Process -WorkingDirectory` 无效；副本缺 `CONFIG_HERE` 会走 `%LocalAppData%` 写真实数据。手测前先校验 `Directory.GetCurrentDirectory()` 等于副本目录，再用 `restore-testdata.ps1` 还原副本内 `config.json`/`Data`/`Backup`。**真实 `%LocalAppData%\MapBoard` 不做任何写入。**
 - 需要补造的样本：旧版 Shapefile 工程（旧格式迁移路径）、坏 `.mbmpkg`（缺 `layers.json`/截断 zip）、空几何图层、非 ASCII 字段名图层。
 - 比对字段清单（固定）：图层名与顺序、字段名与类型、几何类型、样式与符号、定义查询、坐标系。
 - 启动方式：直接启动**副本目录里的 exe**（不要用 `Start-Process -WorkingDirectory` 指别处——程序启动后会把 CWD 设成 exe 目录，路径以 exe 目录解析）。
@@ -185,7 +194,7 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 - 顺带删除 4 个无调用者成员与 `GetDefaultLength`；修 D42；`WriteDoubleBE` 改名 `WriteDoubleLE`；抽出 `BuildExportFields` 供单测。
 - **golden**：删 EGIS 前用旧实现采集 6 组骨架（点/线/面/多点；5 种字段类型；8 字段表；10 字符字段名；非 ASCII 字段名另有一条独立用例、不比对旧字节），以 base64 常量落在 `MapBoard.Tests/IO/ShapefileGoldenData.cs`；新 writer 与 golden **逐字节一致**，唯一有意偏离是多点 `.shp/.shx` 类型字节都写 8（D60）。
 - 单测 42 条：31 条纯托管字节/结构/边界 + 6 条字段整理 + 5 条 Esri round-trip（测试宿主实测可加载 ArcGIS 原生运行时）。
-- 删除面全部落地：31 个跟踪文件、sln 68 行、Core/UI 两个 `ProjectReference`、`MainWindow.xaml.cs` 死 using；`verify.ps1` 8 工程通过、0 跳过（警告基线一次性记录了 B2 以来的累计下降：UI 2、MAUI 148；与本批删 EGIS 无因果关系）。
+- 删除面全部落地：31 个跟踪文件、sln 68 行、Core/UI 两个 `ProjectReference`、`MainWindow.xaml.cs` 死 using；`verify.ps1` 8 工程通过、0 跳过（警告基线一次性记录了 B2 以来的累计下降：UI 2、MAUI 148；与本批删 EGIS 无此果关系）。
 - 详见 [B3 计划](2026-12-B3-plan.md)、[B3 手测清单](checklists/B3.md)。
 
 ## H. FzLib 核心迁移（B4）· **已完成（2026-12-01）**

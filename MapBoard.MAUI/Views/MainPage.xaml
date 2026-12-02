@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="utf-8" ?>
 <ContentPage
     x:Class="MapBoard.Views.MainPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -8,21 +8,19 @@
     xmlns:v="clr-namespace:MapBoard.Views"
     Title="地图画板"
     Loaded="ContentPage_Loaded">
-    <ContentPage.Resources>
-        <Thickness x:Key="SidePanelPadding">4</Thickness>
-    </ContentPage.Resources>
     <Grid
         x:Name="grdMain"
         IsClippedToBounds="True"
-        RowDefinitions="Auto,*,Auto">
+        RowDefinitions="Auto,*,Auto"
+        SafeAreaEdges="None">
         <Grid
             Grid.Row="1"
-            IsClippedToBounds="true">
+            IsClippedToBounds="true"
+            SafeAreaEdges="None">
 
             <v:MapPage x:Name="map" />
             <Grid
                 x:Name="cTrack"
-                Padding="{DynamicResource SidePanelPadding}"
                 BackgroundColor="{DynamicResource Primary}"
                 HorizontalOptions="Fill"
                 IsVisible="False"
@@ -32,7 +30,6 @@
 
             <Grid
                 x:Name="cSearch"
-                Padding="{DynamicResource SidePanelPadding}"
                 HorizontalOptions="Fill"
                 IsVisible="False"
                 VerticalOptions="Start">
@@ -43,7 +40,6 @@
 
             <Grid
                 x:Name="cEdit"
-                Padding="{DynamicResource SidePanelPadding}"
                 HorizontalOptions="Fill"
                 IsVisible="False"
                 VerticalOptions="Start">
@@ -54,7 +50,6 @@
 
             <Grid
                 x:Name="track"
-                Padding="{DynamicResource SidePanelPadding}"
                 BackgroundColor="{AppThemeBinding Light={DynamicResource Gray200},
                                                   Dark={DynamicResource Gray900}}"
                 HorizontalOptions="Start"
@@ -71,7 +66,6 @@
 
             <Grid
                 x:Name="ftp"
-                Padding="{DynamicResource SidePanelPadding}"
                 BackgroundColor="{AppThemeBinding Light={DynamicResource Gray200},
                                                   Dark={DynamicResource Gray900}}"
                 HorizontalOptions="Start"
@@ -88,7 +82,6 @@
 
             <Grid
                 x:Name="layer"
-                Padding="{DynamicResource SidePanelPadding}"
                 BackgroundColor="{AppThemeBinding Light={DynamicResource Gray200},
                                                   Dark={DynamicResource Gray900}}"
                 HorizontalOptions="Start"
@@ -116,7 +109,6 @@
 
             <Grid
                 x:Name="baseLayer"
-                Padding="{DynamicResource SidePanelPadding}"
                 BackgroundColor="{AppThemeBinding Light={DynamicResource Gray200},
                                                   Dark={DynamicResource Gray900}}"
                 HorizontalOptions="Start"
@@ -133,7 +125,6 @@
 
             <Grid
                 x:Name="import"
-                Padding="{DynamicResource SidePanelPadding}"
                 BackgroundColor="{AppThemeBinding Light={DynamicResource Gray200},
                                                   Dark={DynamicResource Gray900}}"
                 HorizontalOptions="Start"
@@ -168,7 +159,10 @@
             Stroke="Transparent"
             StrokeThickness="0">
             <Border.Shadow>
-                <Shadow Opacity="0.8" />
+                <Shadow
+                    Offset="0,2"
+                    Opacity="0.35"
+                    Radius="6" />
             </Border.Shadow>
             <Grid
                 x:Name="grdBottom"

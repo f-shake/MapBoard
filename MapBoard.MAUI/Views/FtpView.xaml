@@ -6,7 +6,7 @@
     xmlns:base="clr-namespace:MapBoard">
     <Grid
         Margin="16"
-        RowDefinitions="Auto,*,Auto,8,Auto,8,Auto">
+        RowDefinitions="Auto,Auto,*,Auto,8,Auto">
         <Grid
             x:Name="grdFtpInfo"
             ColumnDefinitions="Auto,8,*"
@@ -38,50 +38,63 @@
 
         <VerticalStackLayout
             x:Name="stkFtpDirs"
-            Grid.Row="2">
-            <RadioButton
-                x:Name="rbtnPackageDir"
-                Content="地图包目录"
-                GroupName="FtpDir"
-                IsChecked="True" />
-            <RadioButton
-                x:Name="rbtnDataDir"
-                Content="地图数据目录"
-                GroupName="FtpDir" />
-            <RadioButton
-                x:Name="rbtnTrackDir"
-                Content="轨迹目录"
-                GroupName="FtpDir" />
-            <RadioButton
-                x:Name="rbtnLogDir"
-                Content="日志目录"
-                GroupName="FtpDir" />
-            <RadioButton
-                x:Name="rbtnRootDir"
-                Content="程序数据目录"
-                GroupName="FtpDir" />
-            <RadioButton
-                x:Name="rbtnCacheDir"
-                Content="程序缓存目录"
-                GroupName="FtpDir" />
+            Grid.Row="1"
+            Margin="0,8,0,0">
+            <Grid MinimumHeightRequest="44">
+                <RadioButton
+                    x:Name="rbtnPackageDir"
+                    Content="地图包目录"
+                    GroupName="FtpDir"
+                    IsChecked="True" />
+            </Grid>
+            <Grid MinimumHeightRequest="44">
+                <RadioButton
+                    x:Name="rbtnDataDir"
+                    Content="地图数据目录"
+                    GroupName="FtpDir" />
+            </Grid>
+            <Grid MinimumHeightRequest="44">
+                <RadioButton
+                    x:Name="rbtnTrackDir"
+                    Content="轨迹目录"
+                    GroupName="FtpDir" />
+            </Grid>
+            <Grid MinimumHeightRequest="44">
+                <RadioButton
+                    x:Name="rbtnLogDir"
+                    Content="日志目录"
+                    GroupName="FtpDir" />
+            </Grid>
+            <Grid MinimumHeightRequest="44">
+                <RadioButton
+                    x:Name="rbtnRootDir"
+                    Content="程序数据目录"
+                    GroupName="FtpDir" />
+            </Grid>
+            <Grid MinimumHeightRequest="44">
+                <RadioButton
+                    x:Name="rbtnCacheDir"
+                    Content="程序缓存目录"
+                    GroupName="FtpDir" />
+            </Grid>
         </VerticalStackLayout>
 
         <Button
             x:Name="btnFtp"
-            Grid.Row="4"
+            Grid.Row="3"
             Margin="8,0"
             Clicked="StartStopFtpButton_Clicked"
             Text="打开FTP" />
         <Button
             x:Name="btnOpenDir"
-            Grid.Row="4"
+            Grid.Row="3"
             Margin="8,0"
             Clicked="OpenDirButton_Clicked"
             IsVisible="False"
             Text="打开目录" />
         <Label
             x:Name="lblSaveGpx"
-            Grid.Row="6"
+            Grid.Row="5"
             Margin="8,0"
             HorizontalOptions="Center"
             Style="{StaticResource LinkedLabelStyle}"

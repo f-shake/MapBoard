@@ -8,33 +8,39 @@
     xmlns:vm="clr-namespace:MapBoard.ViewModels"
     x:DataType="{x:Type vm:ImportViewVideModel}">
     <Grid RowDefinitions="*,8,Auto">
-        <ListView
-            ItemTapped="ListView_ItemTapped"
+        <CollectionView
             ItemsSource="{Binding Files}"
-            RowHeight="56"
-            SelectionMode="None">
-            <ListView.ItemTemplate>
-                <DataTemplate>
-                    <ViewCell x:DataType="m:SimpleFile">
-                        <Grid
-                            Margin="8,0"
-                            RowDefinitions="Auto,4,Auto">
-                            <Label
-                                FontAttributes="Bold"
-                                Text="{Binding Name}" />
-                            <Label
-                                Grid.Row="2"
-                                Text="{Binding Time, StringFormat={StaticResource DateTimeFormat}}" />
-                        </Grid>
-                    </ViewCell>
+            SelectionChanged="FileCollection_SelectionChanged"
+            SelectionMode="Single">
+            <CollectionView.EmptyView>
+                <Label
+                    Margin="8,24"
+                    HorizontalOptions="Center"
+                    HorizontalTextAlignment="Center"
+                    Text="暂无地图包，可点击下方按钮加载外部地图包"
+                    VerticalOptions="Center"
+                    VerticalTextAlignment="Center" />
+            </CollectionView.EmptyView>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="m:SimpleFile">
+                    <Grid
+                        Margin="8,0"
+                        RowDefinitions="Auto,4,Auto">
+                        <Label
+                            FontAttributes="Bold"
+                            Text="{Binding Name}" />
+                        <Label
+                            Grid.Row="2"
+                            Text="{Binding Time, StringFormat={StaticResource DateTimeFormat}}" />
+                    </Grid>
                 </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
         <Button
             Grid.Row="2"
             Margin="8"
             Clicked="ImportButton_Clicked"
-            MaximumWidthRequest="200"
+            HorizontalOptions="Fill"
             Text="加载外部地图包" />
     </Grid>
 </ContentView>

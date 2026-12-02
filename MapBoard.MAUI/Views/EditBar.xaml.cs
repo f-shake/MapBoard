@@ -1,12 +1,11 @@
-using CommunityToolkit.Maui.Extensions;
-using CommunityToolkit.Maui.Views;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Editing;
 using MapBoard.Mapping;
 using MapBoard.Models;
-using MapBoard.Presentation.Models;
+using MapBoard.Services.Menus;
 using MapBoard.Util;
 using MapBoard.ViewModels;
+using MapBoard.Views.Dialogs;
 
 namespace MapBoard.Views;
 
@@ -21,7 +20,7 @@ public partial class EditBar : ContentView, ISidePanel
 
     public SwipeDirection Direction => SwipeDirection.Up;
 
-    public int Length => 240;
+    public int Length => 0;
 
     public bool Standalone => true;
 
@@ -34,10 +33,13 @@ public partial class EditBar : ContentView, ISidePanel
         UpdateButtonsVisible();
     }
 
-    private void AttributeTableButton_Click(object sender, EventArgs e)
+    private async void AttributeTableButton_Click(object sender, EventArgs e)
     {
-        AttributeListPopup popup = new AttributeListPopup(MainMapView.Current.Editor.EditingFeature, MainMapView.Current.Editor.Status == EditorStatus.Creating ? AttributeListPopup.AttributeTableType.Create : AttributeListPopup.AttributeTableType.Edit);
-        _ = MainPage.Current.ShowPopupAsync(popup);
+        var editor = MainMapView.Current.Editor;
+        var type = editor.Status == EditorStatus.Creating
+            ? AttributeListView.AttributeTableType.Create
+            : AttributeListView.AttributeTableType.Edit;
+        await AttributeListView.ShowAsync(editor.EditingFeature, type);
     }
 
     private void CancelEdit_Click(object sender, EventArgs e)
@@ -201,7 +203,7 @@ public partial class EditBar : ContentView, ISidePanel
                 IsEnabled = (editor.Geometry as Multipart).Parts.Count > 1
             }
         };
-        var result = await (sender as View).PopupMenuAsync(items);
+        var result = await MenuService.Instance.ShowMenuAsync(sender as View, items);
         if (result == 0)
         {
             requestNewPart = true;
@@ -292,9 +294,8 @@ public partial class EditBar : ContentView, ISidePanel
         }
     }
 
-    private void ViewTableButton_Click(object sender, EventArgs e)
+    private async void ViewTableButton_Click(object sender, EventArgs e)
     {
-        AttributeListPopup popup = new AttributeListPopup(MainMapView.Current.SelectedFeature, AttributeListPopup.AttributeTableType.View);
-        _ = MainPage.Current.ShowPopupAsync(popup);
+        await AttributeListView.ShowAsync(MainMapView.Current.SelectedFeature, AttributeListView.AttributeTableType.View);
     }
 }

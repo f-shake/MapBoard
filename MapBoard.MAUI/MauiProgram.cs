@@ -28,21 +28,6 @@ namespace MapBoard
                 .UseMauiApp<App>()
                 .UseUraniumUI()
                 .UseUraniumUIMaterial()
-                .ConfigureLifecycleEvents(events =>
-                {
-#if ANDROID
-                    events.AddAndroid(android => android.OnCreate((activity, bundle) => MakeStatusBarTranslucent(activity)));
-
-                    static void MakeStatusBarTranslucent(Android.App.Activity activity)
-                    {
-                        activity.Window.SetFlags(Android.Views.WindowManagerFlags.LayoutNoLimits, Android.Views.WindowManagerFlags.LayoutNoLimits);
-
-                        activity.Window.ClearFlags(Android.Views.WindowManagerFlags.TranslucentStatus);
-
-                        activity.Window.SetStatusBarColor(Android.Graphics.Color.Transparent);
-                    }
-#endif
-                })
                 .ConfigureFonts(fonts =>
                 {
                     fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
@@ -58,7 +43,7 @@ namespace MapBoard
                 .UseArcGISRuntime()
                 .UseArcGISToolkit();
 
-            builder.Services.AddSingleton<IPopupMenuService, MauiPopupMenuService>();
+            // 菜单已经在 B10.1 换成 Android 原生控件，不再需要 DI 里的 IPopupMenuService
 #if DEBUG
             builder.Logging.AddDebug();
 #endif

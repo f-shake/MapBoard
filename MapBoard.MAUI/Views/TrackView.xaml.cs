@@ -4,25 +4,25 @@ using Android.App;
 using MapBoard.Platforms.Android;
 using Application = Android.App.Application;
 #endif
-using MapBoard.Services;
-using MapBoard.ViewModels;
-using System.Globalization;
-using System.Linq;
-using Microsoft.Maui.Controls.PlatformConfiguration;
-using MapBoard.IO;
-using MapBoard.Mapping;
-using MapBoard.IO.Formats.Gps;
+using CommunityToolkit.Maui.Alerts;
 using Esri.ArcGISRuntime.Geometry;
+using MapBoard.IO;
+using MapBoard.IO.Formats.Gps;
+using MapBoard.Mapping;
 using MapBoard.Models;
-using MapBoard.Presentation.Models;
+using MapBoard.Services;
+using MapBoard.Services.Menus;
 using MapBoard.Util;
-using System.Reflection.Metadata;
+using MapBoard.ViewModels;
+using System.Diagnostics;
+using System.Linq;
 
 namespace MapBoard.Views;
 
 public partial class TrackView : ContentView, ISidePanel
 {
     private static readonly string DeletedGpxDir = Path.Combine(FolderPaths.TrackPath, "deleted");
+
     public TrackView()
     {
         InitializeComponent();
@@ -44,76 +44,125 @@ public partial class TrackView : ContentView, ISidePanel
 
     public bool Standalone => false;
 
+    private TrackViewViewModel ViewModel => (TrackViewViewModel)BindingContext;
+
     public async void OnPanelOpened()
     {
-        if ((BindingContext as TrackViewViewModel).GpxFiles.Count == 0)
-        {
-            await (BindingContext as TrackViewViewModel).LoadGpxFilesAsync();
-        }
-        UpdateButtonsVisible();
+        //每次打开都强制按当前记录状态重算一次，避免卡在“记录中”把列表整块藏起来
+        UpdateRunningState();
+        await RefreshGpxFilesAsync(false);
     }
-
 
     private void ContentPage_Loaded(object sender, EventArgs e)
     {
-        UpdateButtonsVisible();
+        UpdateRunningState();
     }
 
-    private void ContentPage_Unloaded(object sender, EventArgs e)
+    private async void RefreshGpxFiles_Tapped(object sender, TappedEventArgs e)
     {
+        await RefreshGpxFilesAsync(true);
     }
 
-    private async void GpxList_ItemTapped(object sender, ItemTappedEventArgs e)
+    private async Task RefreshGpxFilesAsync(bool showFailureToast)
     {
-        PopupMenuItem[] items = ["加载", "分享", "删除", "删除本条及更早的轨迹"];
-        var result = await (sender as View).PopupMenuAsync(items, "轨迹");
-        if (result >= 0)
+        await ViewModel.LoadGpxFilesAsync();
+        UpdateRunningState();
+        if (showFailureToast && !string.IsNullOrEmpty(ViewModel.Status))
         {
-            var file = e.Item as GpxAndFileInfo;
-            switch (result)
+            await Toast.Make(ViewModel.Status).Show();
+        }
+    }
+
+    private async void GpxRow_Tapped(object sender, TappedEventArgs e)
+    {
+        var file = e.Parameter as GpxAndFileInfo
+            ?? (sender as BindableObject)?.BindingContext as GpxAndFileInfo;
+        if (file == null)
+        {
+            return;
+        }
+
+        PopupMenuItem[] items = ["加载", "分享", "删除", "删除本条及更早的轨迹"];
+        var result = await MenuService.Instance.ShowMenuAsync(clvGpxList, items, "轨迹");
+        if (result < 0)
+        {
+            return;
+        }
+
+        switch (result)
+        {
+            case 0:
+                await LoadGpxAsync(file.File.FullName);
+                break;
+            case 1:
+                await Share.Default.RequestAsync(new ShareFileRequest("分享轨迹", new ShareFile(file.File.FullName)));
+                break;
+            case 2:
+                if (await MainPage.Current.DisplayAlert("删除轨迹", $"是否要删除{file.File.Name}？", "是", "否"))
+                {
+                    await DeleteGpxFilesAsync([file]);
+                }
+                break;
+            case 3:
+                var gpxs = ViewModel.GpxFiles.Where(p => p.File.Time <= file.File.Time).ToList();
+                if (await MainPage.Current.DisplayAlert("删除轨迹", $"是否要删除{gpxs.Count}个轨迹？", "是", "否"))
+                {
+                    await DeleteGpxFilesAsync(gpxs);
+                }
+                break;
+        }
+    }
+
+    private async Task DeleteGpxFilesAsync(IReadOnlyList<GpxAndFileInfo> files)
+    {
+        var missingCount = 0;
+        var failedCount = 0;
+        try
+        {
+            if (!Directory.Exists(DeletedGpxDir))
             {
-                case 0:
-                    await LoadGpxAsync(file.File.FullName);
-                    return;
-                case 1:
-                    await Share.Default.RequestAsync(new ShareFileRequest("分享轨迹", new ShareFile(file.File.FullName)));
-                    break;
-                case 2:
-                    if (await MainPage.Current.DisplayAlert("删除轨迹", $"是否要删除{file.File.Name}？", "是", "否"))
-                    {
-                        if (!Directory.Exists(DeletedGpxDir))
-                        {
-                            Directory.CreateDirectory(DeletedGpxDir);
-                        }
-                        File.Move(file.File.FullName, Path.Combine(DeletedGpxDir, Path.GetFileName(file.File.FullName)), true);
-                    }
-                    break;
-                case 3:
-                    var gpxs = (BindingContext as TrackViewViewModel).GpxFiles.Where(p => p.File.Time <= file.File.Time).ToList(); ;
-                    if (await MainPage.Current.DisplayAlert("删除轨迹", $"是否要删除{gpxs.Count}个轨迹？", "是", "否"))
-                    {
-                        if (!Directory.Exists(DeletedGpxDir))
-                        {
-                            Directory.CreateDirectory(DeletedGpxDir);
-                        }
-                        foreach (var gpx in gpxs)
-                        {
-                            File.Move(gpx.File.FullName, Path.Combine(DeletedGpxDir, Path.GetFileName(gpx.File.FullName)), true);
-                        }
-                    }
-                    break;
+                Directory.CreateDirectory(DeletedGpxDir);
             }
 
-            var handle = ProgressPopup.Show("正在加载");
-            try
+            foreach (var gpx in files)
             {
-                await (BindingContext as TrackViewViewModel).LoadGpxFilesAsync();
-            }
-            finally
-            {
-                handle.Close();
-            }
+                var source = gpx.File.FullName;
+                if (!File.Exists(source))
+                {
+                    missingCount++;
+                    continue;
+                }
 
+                try
+                {
+                    var target = Path.Combine(DeletedGpxDir, Path.GetFileName(source));
+                    File.Move(source, target, true);
+                }
+                catch (Exception ex)
+                {
+                    failedCount++;
+                    Debug.WriteLine($"删除轨迹文件失败：{source}；{ex}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            failedCount++;
+            Debug.WriteLine($"准备轨迹删除目录失败：{DeletedGpxDir}；{ex}");
+        }
+        finally
+        {
+            //无论成功与否都刷新列表，避免把已经移走的条目留在界面上
+            await RefreshGpxFilesAsync(false);
+        }
+
+        if (missingCount > 0 && failedCount == 0)
+        {
+            await Toast.Make("文件已不存在，列表已刷新").Show();
+        }
+        else if (failedCount > 0)
+        {
+            await Toast.Make($"{failedCount} 个轨迹文件删除失败，列表已刷新").Show();
         }
     }
 
@@ -174,7 +223,7 @@ public partial class TrackView : ContentView, ISidePanel
 
     private async void ResumeButton_Clicked(object sender, EventArgs e)
     {
-        var gpxs = (BindingContext as TrackViewViewModel).GpxFiles;
+        var gpxs = ViewModel.GpxFiles;
         if (!gpxs.Any())
         {
             await MainPage.Current.DisplayAlert("无法继续", "不存在现有的轨迹", "确定");
@@ -190,7 +239,7 @@ public partial class TrackView : ContentView, ISidePanel
         if (resume != null)
         {
             TrackService.ResumeGpx = resume;
-            TrackService.BeforeLoop = () => popup.TryClose();
+            TrackService.BeforeLoop = () => popup?.Close();
         }
 #if ANDROID
         (Platform.CurrentActivity as MainActivity).StartTrackService();
@@ -205,7 +254,7 @@ public partial class TrackView : ContentView, ISidePanel
         try
         {
             StartTrack();
-            //UpdateButtonsVisible(true);
+            UpdateRunningState();
         }
         catch (Exception ex)
         {
@@ -216,7 +265,7 @@ public partial class TrackView : ContentView, ISidePanel
     private void StopButton_Clicked(object sender, EventArgs e)
     {
         StopTrack();
-        //UpdateButtonsVisible(false);
+        UpdateRunningState();
     }
 
     private void StopTrack()
@@ -264,7 +313,8 @@ public partial class TrackView : ContentView, ISidePanel
 
     private void ClearLoadedTracks_Tapped(object sender, TappedEventArgs e)
     {
-        MainMapView.Current.TrackOverlay.Clear();
+        //地图还没加载完时轨迹图层尚未创建，这里判空，避免点“移除轨迹”时直接空引用
+        MainMapView.Current?.TrackOverlay?.Clear();
         MainPage.Current.ClosePanel<TrackView>();
     }
 
@@ -281,27 +331,25 @@ public partial class TrackView : ContentView, ISidePanel
 
     private async void TrackService_GpxSaved(object sender, TrackService.GpxSavedEventArgs e)
     {
-        var gpxs = (BindingContext as TrackViewViewModel)?.GpxFiles;
-        if (gpxs != null)
+        var gpxs = ViewModel.GpxFiles;
+        if (gpxs.Count > 0 && gpxs[0].File.FullName == e.FilePath)
         {
-            if (gpxs.Count > 0 && gpxs[0].File.FullName == e.FilePath)
-            {
-                gpxs[0] = new GpxAndFileInfo(e.FilePath);
-            }
-            else
-            {
-                gpxs.Insert(0, new GpxAndFileInfo(e.FilePath));
-            }
-
-            try
-            {
-                await gpxs[0].LoadGpxAsync();
-            }
-            catch (Exception ex)
-            {
-                // 异常处理逻辑
-            }
+            gpxs[0] = new GpxAndFileInfo(e.FilePath);
         }
+        else
+        {
+            gpxs.Insert(0, new GpxAndFileInfo(e.FilePath));
+        }
+
+        try
+        {
+            await gpxs[0].LoadGpxAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"读取新保存的轨迹文件失败：{e.FilePath}；{ex}");
+        }
+
         if (TrackService.Current == null)
         {
             await LoadOverlayGpxAsync(e.FilePath);
@@ -310,25 +358,26 @@ public partial class TrackView : ContentView, ISidePanel
 
     private void TrackService_StaticPropertyChanged(object sender, EventArgs e)
     {
-        MainThread.InvokeOnMainThreadAsync(() =>
-        {
-            UpdateButtonsVisible();
-        });
+        MainThread.InvokeOnMainThreadAsync(UpdateRunningState);
         if (TrackService.Current == null)
         {
             TrackService.BeforeLoop = null;
         }
     }
 
-    private void UpdateButtonsVisible()
+    private void UpdateRunningState()
     {
         bool running = TrackService.Current != null;
         btnStart.IsVisible = !running;
         btnStop.IsVisible = running;
         btnResume.IsVisible = !running;
-        btnResume.IsEnabled = (BindingContext as TrackViewViewModel).GpxFiles.Count > 0;
+        btnResume.IsEnabled = ViewModel.GpxFiles.Count > 0;
+
         grdDetail.IsVisible = running;
-        lvwGpxList.IsVisible = !running;
+        clvGpxList.IsVisible = !running;
+        lblRecordingHint.IsVisible = running;
+
+        lblRefresh.IsVisible = !running;
         lblLoadGpx.IsVisible = !running;
         lblClearGpx.IsVisible = !running;
     }

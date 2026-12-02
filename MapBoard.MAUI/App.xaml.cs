@@ -1,11 +1,13 @@
-﻿using CommunityToolkit.Maui.Alerts;
+using CommunityToolkit.Maui.Alerts;
 using Esri.ArcGISRuntime;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using MapBoard.Diagnostics;
 using MapBoard.IO;
 using MapBoard.Mapping;
+using MapBoard.Presentation.Diagnostics;
 using MapBoard.Views;
+using System.Linq;
 
 namespace MapBoard
 {
@@ -24,7 +26,8 @@ namespace MapBoard
         }
 
         /// <summary>
-        /// 应用级服务容器。B10 只注册了 <c>IPopupMenuService</c>，B11 迁 ViewModel 时再扩展。
+        /// 应用级服务容器。B10.1 起菜单与对话框都改成原生控件（不再经容器解析），
+        /// 这里留给 B11 迁 ViewModel 时扩展。
         /// </summary>
         public static IServiceProvider Services => IPlatformApplication.Current?.Services;
 
@@ -39,14 +42,25 @@ namespace MapBoard
         {
             MobileConfig.Instance.Save();
             var map = MainMapView.Current;
-            if (map.IsLoaded
-                && map.Layers != null
-             && map.GetCurrentViewpoint(ViewpointType.BoundingGeometry)?.TargetGeometry is Envelope envelope)
+            if (map.IsLoaded && map.Layers != null)
             {
-                var json = envelope.ToJson();
-                if (map.Layers.MapViewExtentJson != json)
+                // 地图“已加载”不等于已经有有效视点：空白工程或视点尚未算出来时，
+                // GetCurrentViewpoint 会抛 ArcGISRuntimeException “Bounding geometry is empty”，
+                // 线上因此崩过一次（在 OnPause 里，用户看到的是直接闪退）。
+                try
                 {
-                    map.Layers.MapViewExtentJson = json;
+                    if (map.GetCurrentViewpoint(ViewpointType.BoundingGeometry)?.TargetGeometry is Envelope envelope)
+                    {
+                        var json = envelope.ToJson();
+                        if (map.Layers.MapViewExtentJson != json)
+                        {
+                            map.Layers.MapViewExtentJson = json;
+                        }
+                    }
+                }
+                catch (ArcGISRuntimeException ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"保存视点失败，已跳过：{ex.Message}");
                 }
             }
             try
@@ -74,6 +88,8 @@ namespace MapBoard
             Resources["DateTimeFormat"] = "{0:" + Parameters.TimeFormat + "}";
             Resources["DateFormat"] = "{0:" + Parameters.DateFormat + "}";
         }
+        private readonly CrashLogThrottle crashThrottle = new(TimeSpan.FromSeconds(60));
+
         private void MauiExceptions_UnhandledException(object sender, UnhandledExceptionEventArgs e)
         {
             string strEx = e.ExceptionObject.ToString();
@@ -84,9 +100,40 @@ namespace MapBoard
                 //FTP服务存在问题，打开后关闭应用，再次打开就会报错
                 return;
             }
+
+            // 线上那份日志里，一次“继续记录轨迹”的崩溃在几十分钟内写出了 338 个文件，
+            // 真正有信息量的首条反而被淹没。同一签名 60 秒内只留一份。
+            var signature = BuildCrashSignature(e.ExceptionObject as Exception);
+            //写之前先取一下上一轮被压掉的次数，落盘时一并记上，否则崩溃风暴过后只剩首条、看不出后来又崩了几次
+            var suppressedBefore = crashThrottle.SuppressedCount(signature);
+            if (!crashThrottle.ShouldWrite(signature))
+            {
+                return;
+            }
+
+            var message = (e.ExceptionObject as Exception).ToString();
+            if (suppressedBefore > 0)
+            {
+                message += $"{Environment.NewLine}{Environment.NewLine}（上一条同类崩溃在被抑制期间又出现了 {suppressedBefore} 次）";
+            }
+
             File.WriteAllText(Path.Combine(FolderPaths.LogsPath, $"Crash_{DateTime.Now:yyyyMMdd_HHmmss}.log"),
-                (e.ExceptionObject as Exception).ToString());
+                message);
             //Toast.Make((e.ExceptionObject as Exception).ToString());
+        }
+
+        private static string BuildCrashSignature(Exception ex)
+        {
+            if (ex == null)
+            {
+                return "unknown";
+            }
+
+            var frame = ex.StackTrace?
+                .Split('\n')
+                .Select(p => p.Trim())
+                .FirstOrDefault(p => p.Contains("at MapBoard."));
+            return frame == null ? ex.GetType().FullName : $"{ex.GetType().FullName} @ {frame}";
         }
     }
 }

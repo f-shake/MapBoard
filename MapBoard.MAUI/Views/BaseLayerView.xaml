@@ -4,69 +4,55 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:m="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
-    xmlns:mmm="clr-namespace:MapBoard.Mapping.Model;assembly=MapBoard.Core"
     xmlns:vm="clr-namespace:MapBoard.ViewModels"
-    x:DataType="{x:Type vm:BaseLayerViewViewModel}"
-    Loaded="ContentView_Loaded">
+    x:DataType="{x:Type vm:BaseLayerViewViewModel}">
 
     <Grid
         Margin="8"
         RowDefinitions="*,8,Auto,8,Auto">
-        <ListView
-            ItemTapped="ListView_ItemTapped"
+        <CollectionView
+            ItemSizingStrategy="MeasureAllItems"
             ItemsSource="{Binding BaseLayers}"
-            RowHeight="96"
-            SelectionMode="None">
-            <ListView.ItemTemplate>
+            SelectionChanged="BaseLayerCollection_SelectionChanged"
+            SelectionMode="Single">
+            <CollectionView.EmptyView>
+                <Label
+                    Margin="8,24"
+                    HorizontalOptions="Center"
+                    HorizontalTextAlignment="Center"
+                    Text="暂无自定义底图"
+                    VerticalOptions="Center"
+                    VerticalTextAlignment="Center" />
+            </CollectionView.EmptyView>
+            <CollectionView.ItemTemplate>
                 <DataTemplate x:DataType="{x:Type m:BaseLayerInfo}">
-                    <ViewCell>
-
-                        <!--<SwipeView>
-                            <SwipeView.LeftItems>
-                                <SwipeItems Mode="Reveal">
-                                    <SwipeItem
-                                        BackgroundColor="Red"
-                                        Clicked="DeleteSwipeItem_Clicked"
-                                        Text="删除" />
-                                    <SwipeItem
-                                        BackgroundColor="Green"
-                                        Clicked="ModifySwipeItem_Clicked"
-                                        Text="修改" />
-                                </SwipeItems>
-                            </SwipeView.LeftItems>
-                            <FlyoutBase.ContextFlyout>
-                                <MenuFlyout>
-                                    <MenuItem Text="dsa" />
-                                </MenuFlyout>
-                            </FlyoutBase.ContextFlyout>-->
-                        <Grid
-                            Padding="8"
-                            ColumnDefinitions="*,8,Auto"
-                            RowDefinitions="Auto,8,Auto">
-                            <Label
-                                FontAttributes="Bold"
-                                Text="{Binding Name}" />
-                            <Label
-                                Grid.Row="2"
-                                LineBreakMode="CharacterWrap"
-                                MaxLines="2"
-                                Text="{Binding Path}" />
-                            <Switch
-                                Grid.RowSpan="3"
-                                Grid.Column="2"
-                                IsToggled="{Binding Visible}"
-                                Toggled="LayerVisibleSwitch_Toggled" />
-                        </Grid>
-                        <!--</SwipeView>-->
-                    </ViewCell>
+                    <Grid
+                        Padding="8"
+                        ColumnDefinitions="*,8,Auto"
+                        RowDefinitions="Auto,8,Auto">
+                        <Label
+                            FontAttributes="Bold"
+                            Text="{Binding Name}" />
+                        <Label
+                            Grid.Row="2"
+                            LineBreakMode="CharacterWrap"
+                            MaxLines="2"
+                            Text="{Binding Path}" />
+                        <Switch
+                            Grid.RowSpan="3"
+                            Grid.Column="2"
+                            IsToggled="{Binding Visible}"
+                            Toggled="LayerVisibleSwitch_Toggled" />
+                    </Grid>
                 </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
 
         <Button
             Grid.Row="2"
+            Margin="8,0"
             Clicked="AddNewBaseLayerButton_Clicked"
-            MaximumWidthRequest="200"
+            HorizontalOptions="Fill"
             Text="新增" />
         <Label
             x:Name="lblSaveGpx"

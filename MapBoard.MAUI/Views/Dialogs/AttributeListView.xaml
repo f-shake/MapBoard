@@ -1,0 +1,115 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="MapBoard.Views.Dialogs.AttributeListView"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:local="clr-namespace:MapBoard.Views.Dialogs"
+    xmlns:m="clr-namespace:MapBoard;assembly=MapBoard.Core"
+    xmlns:mm="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
+    xmlns:vm="clr-namespace:MapBoard.ViewModels"
+    x:DataType="vm:AttributeListViewModel">
+    <ContentView.Resources>
+        <local:DateOnlyToDateTimeConverter x:Key="DateOnlyConverter" />
+    </ContentView.Resources>
+
+    <Grid Padding="8" RowDefinitions="Auto">
+        <CollectionView
+            x:Name="AttributeCollectionView"
+            ItemsSource="{Binding Attributes.Attributes}"
+            SelectionMode="None"
+            VerticalScrollBarVisibility="Never">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="{x:Type mm:FeatureAttribute}">
+                    <Grid
+                        Padding="0,2"
+                        ColumnDefinitions="0.4*,*"
+                        ColumnSpacing="12">
+                        <Label
+                            Grid.Column="0"
+                            LineBreakMode="TailTruncation"
+                            MaxLines="1"
+                            Text="{Binding DisplayName}"
+                            VerticalOptions="Center" />
+                        <Grid Grid.Column="1">
+                            <!--  按字段类型只显示一个编辑器；用可见性切换，不再替换 ContentView.Content（D 清单 C7）  -->
+                            <Entry
+                                IsVisible="False"
+                                Keyboard="Numeric"
+                                Text="{Binding IntValue}">
+                                <Entry.Triggers>
+                                    <DataTrigger
+                                        Binding="{Binding Type}"
+                                        TargetType="Entry">
+                                        <DataTrigger.Value>
+                                            <mm:FieldInfoType>Integer</mm:FieldInfoType>
+                                        </DataTrigger.Value>
+                                        <Setter Property="IsVisible" Value="True" />
+                                    </DataTrigger>
+                                </Entry.Triggers>
+                            </Entry>
+                            <Entry
+                                IsVisible="False"
+                                Keyboard="Numeric"
+                                Text="{Binding FloatValue}">
+                                <Entry.Triggers>
+                                    <DataTrigger
+                                        Binding="{Binding Type}"
+                                        TargetType="Entry">
+                                        <DataTrigger.Value>
+                                            <mm:FieldInfoType>Float</mm:FieldInfoType>
+                                        </DataTrigger.Value>
+                                        <Setter Property="IsVisible" Value="True" />
+                                    </DataTrigger>
+                                </Entry.Triggers>
+                            </Entry>
+                            <Entry
+                                IsVisible="False"
+                                Text="{Binding TextValue}">
+                                <Entry.Triggers>
+                                    <DataTrigger
+                                        Binding="{Binding Type}"
+                                        TargetType="Entry">
+                                        <DataTrigger.Value>
+                                            <mm:FieldInfoType>Text</mm:FieldInfoType>
+                                        </DataTrigger.Value>
+                                        <Setter Property="IsVisible" Value="True" />
+                                    </DataTrigger>
+                                </Entry.Triggers>
+                            </Entry>
+                            <Entry
+                                IsVisible="False"
+                                Text="{Binding DateTimeValue}">
+                                <Entry.Triggers>
+                                    <DataTrigger
+                                        Binding="{Binding Type}"
+                                        TargetType="Entry">
+                                        <DataTrigger.Value>
+                                            <mm:FieldInfoType>DateTime</mm:FieldInfoType>
+                                        </DataTrigger.Value>
+                                        <Setter Property="IsVisible" Value="True" />
+                                    </DataTrigger>
+                                </Entry.Triggers>
+                            </Entry>
+                            <DatePicker
+                                IsVisible="False"
+                                Focused="DatePicker_Focused"
+                                Loaded="DatePicker_Loaded"
+                                Format="{x:Static m:Parameters.DateFormat}">
+                                <DatePicker.Triggers>
+                                    <DataTrigger
+                                        Binding="{Binding Type}"
+                                        TargetType="DatePicker">
+                                        <DataTrigger.Value>
+                                            <mm:FieldInfoType>Date</mm:FieldInfoType>
+                                        </DataTrigger.Value>
+                                        <Setter Property="IsVisible" Value="True" />
+                                    </DataTrigger>
+                                </DatePicker.Triggers>
+                            </DatePicker>
+                        </Grid>
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+    </Grid>
+</ContentView>

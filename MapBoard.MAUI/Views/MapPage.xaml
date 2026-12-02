@@ -8,14 +8,18 @@
     xmlns:et="clr-namespace:Esri.ArcGISRuntime.Toolkit.Maui;assembly=Esri.ArcGISRuntime.Toolkit.Maui"
     xmlns:map="clr-namespace:MapBoard.Mapping"
     xmlns:v="clr-namespace:MapBoard.Views"
-    Loaded="ContentPage_Loaded">
-    <Grid x:Name="grdMain">
+    Loaded="ContentPage_Loaded"
+    Unloaded="ContentPage_Unloaded">
+    <Grid
+        x:Name="grdMain"
+        SafeAreaEdges="None">
         <!--  地图  -->
         <Grid IsClippedToBounds="True">
             <map:MainMapView x:Name="map" />
         </Grid>
+        <!--  罗盘与比例尺的留白要避开系统栏，由 code-behind 按 SafeArea 计算  -->
         <et:Compass
-            Margin="{DynamicResource SidePanelPadding}"
+            x:Name="compass"
             GeoView="{Binding Source={x:Reference map}, Path=.}"
             HorizontalOptions="End"
             VerticalOptions="Start">
@@ -29,7 +33,7 @@
         </et:Compass>
 
         <et:ScaleLine
-            Margin="24,8"
+            x:Name="scaleLine"
             HorizontalOptions="Start"
             MapView="{Binding Source={x:Reference map}, Path=.}"
             TargetWidth="48"
@@ -65,7 +69,7 @@
                 <!--  https://github.com/dotnet/maui/issues/20822  -->
                 <!--  https://github.com/dotnet/maui/issues/11874  -->
                 <Style TargetType="{x:Type Border}">
-                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={DynamicResource Gray200}, Dark={DynamicResource Gray400}}" />
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={DynamicResource Gray200}, Dark={DynamicResource Gray600}}" />
                     <Setter Property="WidthRequest" Value="42" />
                     <Setter Property="HeightRequest" Value="42" />
                     <Setter Property="StrokeThickness" Value="0" />
@@ -76,7 +80,11 @@
                     </Setter>
                     <Setter Property="Shadow">
                         <Setter.Value>
-                            <Shadow Opacity="0.8" />
+                            <Shadow
+                                Brush="#80000000"
+                                Offset="0,2"
+                                Opacity="0.3"
+                                Radius="6" />
                         </Setter.Value>
                     </Setter>
                 </Style>

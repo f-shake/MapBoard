@@ -216,17 +216,20 @@
         BasedOn="{StaticResource DefaultLabelStyle}"
         TargetType="Label" />
 
+    <!--
+        下划线链接的可点区原来只有字高（约 14dp），平板上很难点中。加内边距与最小高度后，
+        五处链接（设置底图、文件管理、加载GPX、移除轨迹、清除缓存）一起受益。
+    -->
     <Style
         x:Key="LinkedLabelStyle"
         BasedOn="{StaticResource DefaultLabelStyle}"
         TargetType="Label">
         <Setter Property="TextDecorations" Value="Underline" />
+        <Setter Property="Padding" Value="8,10" />
+        <Setter Property="MinimumHeightRequest" Value="44" />
+        <Setter Property="VerticalTextAlignment" Value="Center" />
     </Style>
 
-    <Style TargetType="ListView">
-        <Setter Property="SeparatorColor" Value="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray500}}" />
-        <Setter Property="RefreshControlColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray200}}" />
-    </Style>
 
     <Style TargetType="Picker">
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}" />
@@ -337,12 +340,19 @@
         </Setter>
     </Style>
 
+    <!--
+        阴影的颜色原来深色浅色都写成了 White，于是底部工具栏、缩放/定位按钮和卡片全带一圈白色光晕。
+        改成近黑、小半径、向下偏移，是常规的投影观感。
+    -->
     <Style TargetType="Shadow">
-        <Setter Property="Radius" Value="15" />
-        <Setter Property="Opacity" Value="0.5" />
-        <Setter Property="Brush" Value="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource White}}" />
-        <Setter Property="Offset" Value="10,10" />
+        <Setter Property="Radius" Value="8" />
+        <Setter Property="Opacity" Value="0.35" />
+        <Setter Property="Brush" Value="{StaticResource Black}" />
+        <Setter Property="Offset" Value="0,2" />
     </Style>
+
+
+
 
     <Style TargetType="Slider">
         <Setter Property="MinimumTrackColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource White}}" />
@@ -383,8 +393,8 @@
                     </VisualState>
                     <VisualState x:Name="On">
                         <VisualState.Setters>
-                            <Setter Property="OnColor" Value="{AppThemeBinding Light={StaticResource Secondary}, Dark={StaticResource Gray200}}" />
-                            <Setter Property="ThumbColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource White}}" />
+                            <Setter Property="OnColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource Primary}}" />
+                            <Setter Property="ThumbColor" Value="{StaticResource White}" />
                         </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="Off">
@@ -504,17 +514,5 @@
         </Setter>
     </Style>
 
-    <ControlTemplate x:Key="StandardPopupTemplate">
-        <Border
-            Padding="16"
-            Background="Transparent"
-            StrokeThickness="0">
-            <Border
-                Padding="16"
-                Style="{StaticResource PopupBorderStyle}">
-                <ContentPresenter />
-            </Border>
-        </Border>
-    </ControlTemplate>
 
 </ResourceDictionary>
