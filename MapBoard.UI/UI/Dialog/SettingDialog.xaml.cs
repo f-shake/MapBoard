@@ -458,13 +458,18 @@ namespace MapBoard.UI.Dialog
         /// <param name="e"></param>
         private void WatermarkCheckBox_Click(object sender, RoutedEventArgs e)
         {
-            foreach (var map in MainMapView.Instances)
+            // B7：改用可注入的注册表（原来遍历两个只增不减的 static 实例列表）
+            var registry = MapBoard.UI.Services.AppServices.GetService<MapBoard.Mapping.IMapViewRegistry>();
+            if (registry == null)
             {
-                map.SetHideWatermark();
+                return;
             }
-            foreach (var map in GpxMapView.Instances)
+            foreach (var map in registry.Views)
             {
-                map.SetHideWatermark();
+                if (map is MapView m)
+                {
+                    m.SetHideWatermark();
+                }
             }
         }
 

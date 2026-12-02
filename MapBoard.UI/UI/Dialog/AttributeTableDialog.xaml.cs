@@ -1,4 +1,4 @@
-﻿using MapBoard.Model;
+using MapBoard.Model;
 using MapBoard.Mapping;
 using System;
 using System.Collections.Generic;
@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Documents;
 using MapBoard.Util;
+using MapBoard.Wpf.Threading;
 using MapBoard.Wpf.CommonDialog;
 using FzLib.Programming;
 using Esri.ArcGISRuntime.Data;
@@ -83,14 +84,12 @@ namespace MapBoard.UI.Dialog
             }
             isLoaded = true;
             var features = await Layer.GetAllFeaturesAsync();
-            //获取要素的属性列表
-            await Task.Run(() =>
-            {
-                Attributes = new ObservableCollection<FeatureAttributeCollection>(
-                    features.Select(p =>
-                        FeatureAttributeCollection.FromFeature(Layer, p)));
-                feature2Attributes = Attributes.ToDictionary(p => p.Feature.GetID());
-            });
+            //获取要素的属性列表。属性包装要读 ArcGIS 要素，只能在 UI 线程建；
+            // 整个图层可能上万条，分批让出避免打开属性表时窗口冻住（B7）
+            ObservableCollection<FeatureAttributeCollection> attributes = new ObservableCollection<FeatureAttributeCollection>();
+            await UiThreadBatcher.ForEachAsync(features, p => attributes.Add(FeatureAttributeCollection.FromFeature(Layer, p)));
+            Attributes = attributes;
+            feature2Attributes = Attributes.ToDictionary(p => p.Feature.GetID());
             //对已经选择的要素应用到属性表中（理论上，不该存在的吧）
 #if DEBUG
             foreach (var attr in Attributes)
@@ -176,6 +175,17 @@ namespace MapBoard.UI.Dialog
                     VisualTree = factory
                 }
             });
+        }
+
+        /// <summary>
+        /// 关闭时退订：图层与主窗口都比本窗口活得久，不退订就会一直被事件链钉住（B7）
+        /// </summary>
+        protected override void OnClosed(EventArgs e)
+        {
+            base.OnClosed(e);
+            MapView.BoardTaskChanged -= MapView_BoardTaskChanged;
+            Layer.FeaturesChanged -= Layer_FeaturesChanged;
+            MapView.Selection.CollectionChanged -= Selection_CollectionChanged;
         }
 
         /// <summary>

@@ -26,6 +26,12 @@ namespace MapBoard.Model
         private string mapViewExtentJson;
         private int selectedIndex;
 
+        /// <summary>
+        /// 已经挂上 <see cref="Layer_PropertyChanged"/> 的图层。
+        /// 集合被 Clear（只报 Reset、不带 OldItems）时靠它把旧图层的订阅摘掉。
+        /// </summary>
+        private readonly List<LayerInfo> subscribedLayers = new List<LayerInfo>();
+
         public LayerCollection()
         {
         }
@@ -265,10 +271,26 @@ namespace MapBoard.Model
             if (LayerList != null)
             {
                 LayerList.CollectionChanged -= LayerList_CollectionChanged;
+                // 旧列表里的图层还挂着自己的属性变更处理器，不摘掉就会一直触达本集合（B7 修的 D34）
+                foreach (LayerInfo oldLayer in LayerList.OfType<LayerInfo>())
+                {
+                    oldLayer.PropertyChanged -= Layer_PropertyChanged;
+                    subscribedLayers.Remove(oldLayer);
+                }
             }
             LayerList = layers;
 
             LayerList.CollectionChanged += LayerList_CollectionChanged;
+            // 传入非空列表时也要把订阅补上，否则这批图层的属性变更不会冒泡（目前唯一的调用点都传空表，
+            // 但那是调用点的巧合，不该靠它维持正确性）
+            foreach (LayerInfo layer in layers.OfType<LayerInfo>())
+            {
+                if (!subscribedLayers.Contains(layer))
+                {
+                    layer.PropertyChanged += Layer_PropertyChanged;
+                    subscribedLayers.Add(layer);
+                }
+            }
         }
 
         /// <summary>
@@ -300,14 +322,31 @@ namespace MapBoard.Model
                     oldLayers = e.OldItems.Cast<LayerInfo>();
                     newLayers = e.NewItems.Cast<LayerInfo>();
                     break;
+
+                case NotifyCollectionChangedAction.Reset:
+                    // Clear() 只报 Reset、不带 OldItems，靠订阅清单把旧图层摘干净，
+                    // 否则清空之后这些图层仍然把属性变更转发给本集合（B7 修的 D34）
+                    oldLayers = subscribedLayers.ToArray();
+                    break;
             }
             if (newLayers != null)
             {
-                newLayers.ForEach(p => p.PropertyChanged += Layer_PropertyChanged);
+                foreach (LayerInfo layer in newLayers)
+                {
+                    if (!subscribedLayers.Contains(layer))
+                    {
+                        layer.PropertyChanged += Layer_PropertyChanged;
+                        subscribedLayers.Add(layer);
+                    }
+                }
             }
             if (oldLayers != null)
             {
-                oldLayers.ForEach(p => p.PropertyChanged -= Layer_PropertyChanged);
+                foreach (LayerInfo layer in oldLayers)
+                {
+                    layer.PropertyChanged -= Layer_PropertyChanged;
+                    subscribedLayers.Remove(layer);
+                }
             }
             CollectionChanged?.Invoke(sender, e);
         }

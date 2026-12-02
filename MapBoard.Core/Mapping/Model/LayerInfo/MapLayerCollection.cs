@@ -153,8 +153,10 @@ namespace MapBoard.Mapping.Model
             {
                 EsriLayers.Remove(layer);
             }
-            foreach (MapLayerInfo layer in LayerList)
+            // 先退订再释放：集合自己也在订阅图层属性，不退订的话被清掉的图层仍被集合钉住（B7 修的 D34）
+            foreach (MapLayerInfo layer in LayerList.ToArray())
             {
+                layer.PropertyChanged -= OnLayerPropertyChanged;
                 layer.Dispose();
             }
             LayerList.Clear();
@@ -293,6 +295,13 @@ namespace MapBoard.Mapping.Model
             {
                 await MobileGeodatabase.InitializeAsync();
                 EsriLayers = esriLayers;
+                // 重新加载时旧图层要被摘掉并释放：SetLayers([]) 直接把表换掉，
+                // 不先退订就成了一串没人释放、也没人退订的旧对象（B7 修的 D34）
+                foreach (MapLayerInfo oldLayer in LayerList.ToArray())
+                {
+                    oldLayer.PropertyChanged -= OnLayerPropertyChanged;
+                    oldLayer.Dispose();
+                }
                 //初始化一个新的图层列表
                 SetLayers([]);
                 //图层配置文件

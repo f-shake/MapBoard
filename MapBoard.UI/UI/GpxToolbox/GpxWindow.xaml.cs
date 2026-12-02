@@ -133,6 +133,8 @@ namespace MapBoard.UI.GpxToolbox
         {
             await File.WriteAllLinesAsync(FolderPaths.TrackHistoryPath, Tracks.Select(p => p.FilePath).ToArray());
             Tracks.Clear();
+            // GPX 窗口可以反复开关，必须主动拆解，否则每次都会留下一个被事件链钉住的地图视图（B7）
+            arcMap.Teardown();
         }
 
         #region GPX和轨迹属性

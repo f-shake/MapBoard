@@ -112,6 +112,45 @@ internal sealed class AppSession : IDisposable
         return GetTopLevelWindows().Select(w => w.Title ?? string.Empty).ToArray();
     }
 
+    /// <summary>
+    /// 取标题包含指定文本的顶层窗口；找不到返回 null。
+    /// </summary>
+    public Window FindTopLevelWindow(string titlePart)
+    {
+        return GetTopLevelWindows().FirstOrDefault(w => (w.Title ?? string.Empty).Contains(titlePart, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 关闭一个顶层窗口（供“反复开关窗口”的用例使用）。
+    /// </summary>
+    public void CloseWindow(Window window)
+    {
+        RequestClose(window);
+    }
+
+    /// <summary>
+    /// 在所有顶层窗口（含弹出层）里按名称找一个元素；找不到返回 null。
+    /// 菜单浮出层（MenuFlyout）会渲染在独立的弹出窗口里，只在主窗口子树里找会漏。
+    /// </summary>
+    public AutomationElement FindElementByNameInAllWindows(string name)
+    {
+        foreach (Window window in GetTopLevelWindows())
+        {
+            try
+            {
+                AutomationElement element = window.FindFirstDescendant(cf => cf.ByName(name));
+                if (element != null)
+                {
+                    return element;
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+        return null;
+    }
+
     /// <summary>主窗口当前 UIA 树里的全部可见文本（含正在显示的提示框文案）。</summary>
     public string GetMainWindowText()
     {

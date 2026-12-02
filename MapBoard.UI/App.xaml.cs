@@ -188,6 +188,7 @@ namespace MapBoard
             services.AddSingleton<MapBoard.Presentation.Services.ILoadingService, MapBoard.UI.Services.LoadingService>();
             services.AddSingleton<MapBoard.Presentation.Services.IFileDialogService, MapBoard.UI.Services.FileDialogService>();
             services.AddSingleton<MapBoard.Presentation.Services.ILoggerAdapter, MapBoard.UI.Services.AppLoggingAdapter>();
+            services.AddSingleton<MapBoard.Mapping.IMapViewRegistry, MapBoard.Mapping.MapViewRegistry>();
             Microsoft.Extensions.DependencyInjection.ServiceProvider provider = services.BuildServiceProvider();
             MapBoard.UI.Services.AppServices.Initialize(provider);
         }

@@ -131,10 +131,16 @@ namespace MapBoard.UI
         /// <param name="layerAction"></param>
         private void ChangeLayerProperty(BaseLayerInfo baseLayer, Action<Layer, BaseLayerInfo> layerAction)
         {
-            List<GeoView> views = [.. MainMapView.Instances, .. GpxMapView.Instances];
-            foreach (var map in views)
+            // B7：改用可注入的注册表。原来的两个 static 实例列表只增不减，
+            // 关掉的窗口会连同 ArcGIS 原生资源一直被钉住。
+            var registry = MapBoard.UI.Services.AppServices.GetService<IMapViewRegistry>();
+            if (registry == null)
             {
-                if (map is MapView m)
+                return;
+            }
+            foreach (var view in registry.Views)
+            {
+                if (view is MapView m)
                 {
                     var basemap = m.Map.Basemap;
                     var arcBaseLayer = basemap.BaseLayers.FirstOrDefault(p => p.Id == baseLayer.TempID.ToString());

@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using MapBoard.IO;
@@ -7,6 +7,7 @@ using MapBoard.Util;
 using Mapster;
 using Newtonsoft.Json;
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -20,6 +21,11 @@ namespace MapBoard.Mapping.Model
     /// </summary>
     public class MgdbMapLayerInfo : MapLayerInfo
     {
+        /// <summary>
+        /// 当前正在同步显示名的要素类（Load/Reload 会换表，退订时要知道挂在哪张表上）
+        /// </summary>
+        private FeatureTable displayNameTable;
+
         public MgdbMapLayerInfo() : base()
         {
         }
@@ -63,6 +69,8 @@ namespace MapBoard.Mapping.Model
 
         public override void Dispose()
         {
+            PropertyChanged -= Table_DisplayNameSync;
+            displayNameTable = null;
             table = null;
             base.Dispose();
         }
@@ -109,14 +117,20 @@ namespace MapBoard.Mapping.Model
             }
             var table = MobileGeodatabase.Current.GetGeodatabaseFeatureTable(SourceName);
             table.DisplayName = Name;
-            PropertyChanged += (s, e) =>
-            {
-                if (e.PropertyName == nameof(Name))
-                {
-                    table.DisplayName = Name;
-                }
-            };
+            // 每次 Load/Reload 都会走到这里。原来挂的是匿名 lambda（永远退订不掉），
+            // 重载几次就多几个订阅，属性变更时重复赋值（B7 修的 D34）
+            PropertyChanged -= Table_DisplayNameSync;
+            displayNameTable = table;
+            PropertyChanged += Table_DisplayNameSync;
             return table;
+        }
+
+        private void Table_DisplayNameSync(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(Name) && displayNameTable != null)
+            {
+                displayNameTable.DisplayName = Name;
+            }
         }
     }
 }

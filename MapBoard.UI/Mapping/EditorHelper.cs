@@ -24,7 +24,7 @@ namespace MapBoard.Mapping
     /// <summary>
     /// 图形编辑器帮助类
     /// </summary>
-    public class EditorHelper : INotifyPropertyChanged
+    public class EditorHelper : INotifyPropertyChanged, IDisposable
     {
         /// <summary>
         /// 正在编辑的要素
@@ -41,26 +41,7 @@ namespace MapBoard.Mapping
         public EditorHelper(MainMapView mapView)
         {
             MapView = mapView;
-            GeometryEditor.PropertyChanged += (s, e) =>
-            {
-                if (e.PropertyName == nameof(GeometryEditor.Geometry))
-                {
-                    GeometryChanged?.Invoke(s, new GeometryUpdatedEventArgs(GeometryEditor.Geometry));
-                    if (oneTapPoint && GeometryEditor.Geometry is MapPoint p && !double.IsNaN(p.X))
-                    {
-                        oneTapPoint = false;
-                        StopAndSave();
-                    }
-                    if (stopWhenGeometryChanged)
-                    {
-                        StopAndSave();
-                    }
-                }
-                else if (e.PropertyName == nameof(GeometryEditor.SelectedElement))
-                {
-                    SelectedElementChanged?.Invoke(s, new EventArgs());
-                }
-            };
+            GeometryEditor.PropertyChanged += GeometryEditor_PropertyChanged;
             MapView.PreviewMouseRightButtonDown += MapView_PreviewMouseRightButtonDown;
         }
 
@@ -112,7 +93,7 @@ namespace MapBoard.Mapping
         /// </summary>
         /// <param name="mode"></param>
         /// <returns></returns>
-        public async Task DrawAsync(GeometryType type, GeometryEditorTool tool)
+        public async Task<bool> DrawAsync(GeometryType type, GeometryEditorTool tool)
         {
             if (Layers.Selected is not IMapLayerInfo)
             {
@@ -146,7 +127,9 @@ namespace MapBoard.Mapping
                 feature.Geometry = geometry;
                 Attributes.SaveToFeature(feature);
                 await layer.AddFeatureAsync(feature, FeaturesChangedSource.Draw);
+                return true;
             }
+            return false;
         }
 
         /// <summary>
@@ -313,6 +296,40 @@ namespace MapBoard.Mapping
             }
             geometry = GeometryEditor.Geometry?.EnsureValid();
             Stop();
+        }
+
+        /// <summary>
+        /// 释放时退订挂在地图视图与编辑器上的事件。
+        /// 主窗口关闭或重开时若不退订，旧的编辑器会被窗口的事件链一直钉住。
+        /// </summary>
+        public void Dispose()
+        {
+            GeometryEditor.PropertyChanged -= GeometryEditor_PropertyChanged;
+            MapView.PreviewMouseRightButtonDown -= MapView_PreviewMouseRightButtonDown;
+            EditorStatusChanged = null;
+            GeometryChanged = null;
+            SelectedElementChanged = null;
+        }
+
+        private void GeometryEditor_PropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(GeometryEditor.Geometry))
+            {
+                GeometryChanged?.Invoke(sender, new GeometryUpdatedEventArgs(GeometryEditor.Geometry));
+                if (oneTapPoint && GeometryEditor.Geometry is MapPoint p && !double.IsNaN(p.X))
+                {
+                    oneTapPoint = false;
+                    StopAndSave();
+                }
+                if (stopWhenGeometryChanged)
+                {
+                    StopAndSave();
+                }
+            }
+            else if (e.PropertyName == nameof(GeometryEditor.SelectedElement))
+            {
+                SelectedElementChanged?.Invoke(sender, new EventArgs());
+            }
         }
 
         private void InitializeSnapping()

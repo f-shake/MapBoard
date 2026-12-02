@@ -1,6 +1,5 @@
-﻿using MapBoard.IO;
+using MapBoard.IO;
 using Microsoft.EntityFrameworkCore;
-using System;
 using System.IO;
 using System.Threading.Tasks;
 
@@ -8,16 +7,18 @@ namespace MapBoard.Mapping
 {
     public class TileCacheDbContext : DbContext
     {
-        private static object lockObj = new object();
-        private string dbPath;
+        private readonly string dbPath;
+
         public TileCacheDbContext()
         {
             dbPath = Path.Combine(FolderPaths.CachePath, "tiles.db");
         }
+
         public TileCacheDbContext(string dbPath)
         {
             this.dbPath = dbPath;
         }
+
         public DbSet<TileCacheEntity> Tiles { get; set; }
 
         public static async Task InitializeAsync()
@@ -36,7 +37,7 @@ namespace MapBoard.Mapping
             base.OnModelCreating(modelBuilder);
         }
 
-        public async static Task ClearCacheAsync()
+        public static async Task ClearCacheAsync()
         {
             using TileCacheDbContext db = new TileCacheDbContext();
             await db.Tiles.ExecuteDeleteAsync();

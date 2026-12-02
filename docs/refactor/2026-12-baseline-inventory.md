@@ -12,6 +12,8 @@
 > **B3 进展（2026-12-01）**：D42 提前到本批修复（`UpdateExtentAsync` 补 await），新增并修复 **D60**（多点 `.shp/.shx` 类型字节不一致）；EGIS 内化完成（§G），`EGIS.ShapeFileLib`/`EGIS.Projections` 两工程与 `geomutil_lib*.dll` 已删除。
 > **UI 自动化批次（2026-12-01，B0 之后）**：建立 `MapBoard.UiTests`（FlaUI/UIA3）与 `scripts/verify-ui.ps1`；随之发现并修复 **D53**（启动期提示框永久挂起，并把后续提示一起堵死）。自动化覆盖扩展到：D02/D23 的**用户可见提示**、启动/关闭、单实例。原“手测未覆盖”清单只剩 4 项（D01 导入零变更、D04 非空目录导出、D05/D52 两档样式、D06 5000+ 要素简化），见 B0 清单 §记录表。
 
+> **B7 进展（2026-12-02）**：关闭 **6 条**——D08/D14/D27/D28/D34/D35；新登记 **D65**（GPX 视图多选修饰键算而未用，本轮不修）。地图视图的两个 static 实例列表与 `static BoardTask` 全部删除，改为可注入的 `IMapViewRegistry`（弱引用，`Loaded`/`Unloaded` 登记注销）；`MapBoard.UI/EditorHelper`、`SelectionHelper`、`OverlayHelper` 降为程序集内可见，对外统一走 `MapBoard.Presentation` 的 `IMapInteractionService`（桌面实现 `MapInteractionService`）。泄漏链 L1/L2/L3/L6/L8 的处理见 `checklists/B7.md` §C。
+
 > **B6 进展（2026-12-02）**：关闭 **12 条**——D09/D11/D12/D17/D18/D20/D38/D40/D41/D45/D48/D54；D17 只做到“配置不再被保存抹掉”，可见占位另登记 **D63（B9）**。同批把 `MapBoard.Model`/`MapBoard.Core` 的 PropertyChanged.Fody 全部摘除（11 类 84 属性 + 10 类 32 属性），改 CommunityToolkit.Mvvm 的 `ObservableObject`/`SetProperty`。新增 `MapBoard.Presentation`（8 个样板对话框的 ViewModel + 5 个服务接口），`MapBoard.UI` 接入 DI 并落 5 个服务实现。
 
 ### P0 数据丢失 / 崩溃（8）
@@ -25,7 +27,7 @@
 | D05 | GeoJSON 导出对空几何直接 `.IsEmpty` 抛 NRE | `MapBoard.Core/IO/Formats/GeoJson.cs:103-104` | 已修（B0） |
 | D06 | 简化用 `Parallel.ForEach` 并发写普通 `List` | `MapBoard.Core/Util/FeatureUtility.cs:383-391` | 已修（B0） |
 | D07 | 瓦片下载线程直接改 ArcGIS Graphic/Overlay | `MapBoard.UI/Mapping/TileDownloaderMapView.cs:200-203` | **已随功能删除（B2）** |
-| D08 | `ConfigureAwait(false)` 后在后台线程操作 GeometryEditor | `MapBoard.UI/Mapping/SelectionHelper.cs:367` | 本轮修（B7 顺带） |
+| D08 | `ConfigureAwait(false)` 后在后台线程操作 GeometryEditor | `MapBoard.UI/Mapping/SelectionHelper.cs:367` | **已修（B7）**：去掉该 `ConfigureAwait(false)`；查询结果枚举也回到 UI 线程并分批让出，选择事件在 UI 线程触发 |
 
 ### P1 功能错误 / 静默失败（16）
 
@@ -36,7 +38,7 @@
 | D11 | 旧样式迁移空 `catch{}` 吞异常 | `MapBoard.Model/VersionTransition.cs:57-59` | **已修（B6）**：先算后写（异常时图层保持原样）+ `ModelLogging` 留痕 |
 | D12 | 照片 EXIF 不读 Lat/Lon Ref，南/西半球坐标变正 | `MapBoard.Core/IO/Formats/Photo.cs:146-159` | **已修（B6）**：读 tag 1/3 的 S/W 定符号，度分秒统一按分子除分母 |
 | D13 | 导入 GPX 返回值被丢弃，`features` 恒 null | `MapBoard.UI/Util/IOUtility.cs:391-399` | 本轮修（B8） |
-| D14 | `ClearSelection` 空选择提前 return，`isClearing` 不复位 | `MapBoard.UI/Mapping/SelectionHelper.cs:207-214` | 本轮修（B7） |
+| D14 | `ClearSelection` 空选择提前 return，`isClearing` 不复位 | `MapBoard.UI/Mapping/SelectionHelper.cs:207-214` | **已修（B7）**：改用 `try/finally` 复位，空选择与异常路径都复位 |
 | D15 | 瓦片缓存层静态单例 DbContext 服务并发请求 | `MapBoard.Core/Mapping/CacheableWebTiledLayer.cs:33,41,97-99` | **已修（B2，随 CacheableWebTiledLayer 删除）** |
 | D16 | 删除图层吞异常仍从列表移除 | `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:323-336` | **已修（B2，不再吞异常，改为回滚并提示）** |
 | D17 | 图层加载失败只进 `LoadErrors`，图层消失不可操作 |  `MapBoard.Core/Mapping/Model/LayerInfo/MapLayerCollection.cs:221-229` （实际改动在 `MapLayerCollection.cs` 的 `GetLayersForSave`/`Clear`/加载循环） | **部分修（B6）**：加载失败的图层配置按原索引写回，不再“打开一次就永久丢”，也不会打乱压盖顺序；**“界面上看不见、也删不掉”这一半随 D63 在 B9 收口** |
@@ -54,15 +56,15 @@
 |---|---|---|---|
 | D25 | 侧栏 50ms PeriodicTimer + while 永不停 | UI 生命周期 | 随 MVVM（B9） |
 | D26 | GPX 图表 Timer 从不 Dispose | UI 生命周期 | **已随图表整删（B2）** |
-| D27 | 瓦片缓存任务/PeriodicTimer 永不取消 | Core | 随门面化（B7） |
-| D28 | 每张瓦片 new HttpClient + 同步读流 | Core | 随门面化（B7） |
+| D27 | 瓦片缓存任务/PeriodicTimer 永不取消 | Core | **已修（B7）**：`XYZTiledLayer` 实现 `IDisposable`，刷盘循环持令牌可停；换底图、加载失败、关窗三条路径都显式释放 |
+| D28 | 每张瓦片 new HttpClient + 同步读流（**描述已过时**） | Core | **已修（B7）**：实测 HttpClient 早已是每图层一个、读流是异步；真实浪费是**每张瓦片新建 `TileCacheDbContext`**。改为上下文池（`TileCacheDbContextPool`）+ 进程级共享 `SocketsHttpHandler`（每图层仍各自持客户端）+ Magick 解码移线程池 + `cacheDic` 封顶 2000 |
 | D29 | 截图 AllocHGlobal 不释放 | UI 导出 | 随修（B9） |
 | D30 | 拼接 Bitmap/Graphics 不 Dispose | 下载器 | **已随功能删除（B2）** |
 | D31 | 下载断点逻辑错误（暂停后重来） | 下载器 | **已随功能删除（B2）** |
 | D32 | 导入瓦片缓存与静态 DbContext 同时写 | Core | **已修（B2，随 CacheableWebTiledLayer 删除）** |
 | D33 | 图层属性变化同步整写 layers.json | Core | **已修（B2，只对会写盘的属性保存）** |
-| D34 | Load/Reload 重复订阅事件 | Core | 本轮修（B7） |
-| D35 | 四个地图视图 static Instances 只增不减 | UI | 本轮修（B7） |
+| D34 | Load/Reload 重复订阅事件 | Core | **已修（B7）**：真正的位置在 `MapLayerInfo.ApplyProperties`（先退订再订阅）与 `MgdbMapLayerInfo.GetTable`（匿名 lambda 改命名处理器）；`MapLayerCollection.Clear`/`LoadAsync` 与 `Model/LayerCollection` 的 Reset 也补了退订 |
+| D35 | 四个地图视图 static Instances 只增不减（**数量过时，实为 2 个**） | UI | **已修（B7）**：两个 static 列表连同 `static BoardTask` 一起删除，改为可注入的 `IMapViewRegistry`（弱引用），视图 `Loaded`/`Unloaded` 登记与注销 |
 | D36 | 右键图层菜单全量查询要素 | UI | 本轮修（B9） |
 | D37 | OpenLayers 零宽范围算 Infinity | Core | 已修（B0） |
 | D38 | 导入导出临时目录从不清理 | Core | **已修（B6）**：包导出/导入、FTP 临时包、OpenLayers 临时 kmz 都在 `finally` 里删（只删本次创建的，不动 `%TEMP%` 历史残留） |
@@ -100,6 +102,7 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 | D62 | `CommonDialog.ShowAsync` 的串行队列在异常时不释放：前一个对话框的 `base.ShowAsync()` 抛异常（典型场景是宿主窗口已关闭）后，`ShowTask` 与静态 `CurrentDialog` 都不会被清空，之后**所有**提示都会永久卡在 `await CurrentDialog.ShowTask` 上——与 D53 是同一类病灶的第二个坑 | `MapBoard.Wpf/CommonDialog/CommonDialog.cs`（B5 前在 `libs/ModernWpf.FzExtension.dll`） | **已修（B5）**：`ShowAsync` 用 `try/finally` 清 `ShowTask` 与 `CurrentDialog` |
 | D63 | 加载失败的图层在界面上完全消失：用户既看不到它、也无法手动删除，只能等下次启动再失败一遍（B6 修 D17 时只做到“配置不丢”，可见占位需要界面改动） | `MapBoard.UI/UI/LayerListPanel*`（B9 迁移该面板时落地） | **本轮修（B9）**：作为可见占位出现在图层列表，灰显并禁止选中/编辑/查询，但允许手动删除 |
 | D64 | `FeatureAttribute.Value` 的 setter 对 Integer/Float/Date/DateTime 直接强转，属性值为 null 时抛 NRE——于是 `FeatureAttributeCollection.Empty()` 对任何非文本字段都崩（属性表“新增一行”就走这条路） | `MapBoard.Model/FeatureAttribute.cs`（`Value` 的 setter） | **已修（B6，复核第 1 轮顺带发现）**：空值按 null 写入各 typed 字段 |
+| D65 | GPX 视图的多选修饰键算而不用：`GpxMapView` 里按 Ctrl/Shift 算出 `multiple` 后从未使用，GPX 点实际不支持多选，与界面提示不符 | `MapBoard.UI/Mapping/GpxMapView.cs`（点识别分支） | **本轮不修（B7 登记）**：属交互语义变更，留 B8/B9 一起定；B7 的 12 条快捷键清单只覆盖主地图 |
 
 ## B. MVVM 覆盖白名单（桌面 46 个 XAML − 4 个资源字典 = 42 个视图；扣除 B2 删除的视图后 37 个，其中 34 个迁移【B6 8 + B8 19 + B9 7】+ 3 个不迁移；安卓另有 18 个 XAML）
 

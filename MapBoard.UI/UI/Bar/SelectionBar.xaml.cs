@@ -4,6 +4,7 @@ using MapBoard.Wpf.Dialog;
 using MapBoard.UI.Dialog;
 using MapBoard.Mapping;
 using MapBoard.Util;
+using MapBoard.Wpf.Threading;
 using iNKORE.UI.WPF.Modern.Controls;
 using MapBoard.Wpf.CommonDialog;
 using System;
@@ -243,50 +244,57 @@ namespace MapBoard.UI.Bar
         {
             StringBuilder sb = new StringBuilder($"已选择{MapView.Selection.SelectedFeatures.Count}个图形");
             Message = sb.ToString();
-            await Task.Run(() =>
+            try
             {
-                try
+                // 几何统计只能在 UI 线程做（ArcGIS 对象有线程亲和性），选中要素可能有上万个，
+                // 所以走分批让出，避免统计期间窗口冻住（B7）
+                switch (layer.GeometryType)
                 {
-                    switch (layer.GeometryType)
-                    {
-                        case GeometryType.Point when count == 1:
-                            var point = MapView.Selection.SelectedFeatures.First().Geometry as MapPoint;
-                            sb.Append($"，经度={point.X:0.0000000}，纬度={point.Y:0.0000000}");
-                            break;
+                    case GeometryType.Point when count == 1:
+                        var point = MapView.Selection.SelectedFeatures.First().Geometry as MapPoint;
+                        sb.Append($"，经度={point.X:0.0000000}，纬度={point.Y:0.0000000}");
+                        break;
 
-                        case GeometryType.Envelope:
-                            return;
+                    case GeometryType.Envelope:
+                        return;
 
-                        case GeometryType.Polyline:
-                            double length = MapView.Selection.SelectedFeatures.Sum(p => p.Geometry.GetLength());
-                            sb.Append("，长度：" + (length < 10000 ? $"{length:0.000}米" : $"{length / 1000:0.000}千米"));
+                    case GeometryType.Polyline:
+                        double length = 0;
+                        await UiThreadBatcher.ForEachAsync(MapView.Selection.SelectedFeatures, p => length += p.Geometry.GetLength());
+                        sb.Append("，长度：" + (length < 10000 ? $"{length:0.000}米" : $"{length / 1000:0.000}千米"));
 
-                            break;
+                        break;
 
-                        case GeometryType.Polygon:
-                            double length2 = MapView.Selection.SelectedFeatures.Sum(p => p.Geometry.GetLength());
-                            double area = MapView.Selection.SelectedFeatures.Sum(p => p.Geometry.GetArea());
-                            sb.Append("，周长：" + (length2 < 10000 ? $"{length2:0.000}米" : $"{length2 / 1000:0.000}千米"));
-                            sb.Append("，面积：" + (area < 1_000_000 ? $"{area:0.000}平方米" : $"{area / 1_000_000:0.000}平方千米"));
+                    case GeometryType.Polygon:
+                        double length2 = 0;
+                        double area = 0;
+                        await UiThreadBatcher.ForEachAsync(MapView.Selection.SelectedFeatures, p =>
+                        {
+                            length2 += p.Geometry.GetLength();
+                            area += p.Geometry.GetArea();
+                        });
+                        sb.Append("，周长：" + (length2 < 10000 ? $"{length2:0.000}米" : $"{length2 / 1000:0.000}千米"));
+                        sb.Append("，面积：" + (area < 1_000_000 ? $"{area:0.000}平方米" : $"{area / 1_000_000:0.000}平方千米"));
 
-                            break;
+                        break;
 
-                        case GeometryType.Multipoint:
-                            int pointCount = MapView.Selection.SelectedFeatures
-                            .Select(p => (p.Geometry as Multipoint).Points.Count).Sum();
-                            sb.Append($"，{pointCount}个点");
-                            break;
+                    case GeometryType.Multipoint:
+                        int pointCount = 0;
+                        await UiThreadBatcher.ForEachAsync(
+                            MapView.Selection.SelectedFeatures,
+                            p => pointCount += (p.Geometry as Multipoint).Points.Count);
+                        sb.Append($"，{pointCount}个点");
+                        break;
 
-                        default:
-                            return;
-                    }
+                    default:
+                        return;
                 }
-                catch (InvalidOperationException)
-                {
-                    //当MapView.Selection.SelectedFeatures集合发生改变时会抛出错误，此时不需要继续进行计算
-                    return;
-                }
-            });
+            }
+            catch (InvalidOperationException)
+            {
+                //当MapView.Selection.SelectedFeatures集合发生改变时会抛出错误，此时不需要继续进行计算
+                return;
+            }
             Message = sb.ToString();
 
             this.Notify(nameof(Attributes));

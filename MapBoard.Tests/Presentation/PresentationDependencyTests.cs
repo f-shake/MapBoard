@@ -1,3 +1,4 @@
+using MapBoard.Tests.TestInfrastructure;
 using System;
 using System.IO;
 using System.Linq;
@@ -16,16 +17,7 @@ namespace MapBoard.Tests.Presentation
     {
         private static string FindRepositoryRoot()
         {
-            DirectoryInfo directory = new DirectoryInfo(AppContext.BaseDirectory);
-            while (directory != null)
-            {
-                if (File.Exists(Path.Combine(directory.FullName, "地图画板.sln")))
-                {
-                    return directory.FullName;
-                }
-                directory = directory.Parent;
-            }
-            throw new InvalidOperationException("找不到仓库根目录（向上找不到 地图画板.sln）");
+            return RepositoryPaths.Root;
         }
 
         private static string ReadCsproj(string project)
@@ -56,6 +48,8 @@ namespace MapBoard.Tests.Presentation
             Assert.DoesNotContain("MapBoard.MAUI.csproj", csproj);
             Assert.Contains("MapBoard.Core.csproj", csproj);
             Assert.Contains("MapBoard.Model.csproj", csproj);
+            // B7：交互门面要暴露 POI 叠加，PoiInfo 是扩展契约里的类型（叶子工程）
+            Assert.Contains("MapBoard.Extension.csproj", csproj);
         }
 
         [Fact]
@@ -77,6 +71,10 @@ namespace MapBoard.Tests.Presentation
                 "GeometryEditor",
                 "new MapPoint(",
                 "MapView",
+                // B7：交互门面把平台控件挡在实现侧，共享层出现这些类型就说明边界破了
+                "GraphicsOverlay",
+                "GeoView",
+                "FeatureLayer",
             ];
 
             string[] violations = Directory

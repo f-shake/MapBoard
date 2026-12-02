@@ -1,4 +1,4 @@
-﻿using MapBoard.Mapping;
+using MapBoard.Mapping;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -38,6 +38,16 @@ namespace MapBoard.UI.Dialog
         public static FeatureHistoryDialog Get(Window owner, IMapLayerInfo layer, MainMapView mapView)
         {
             return GetInstance(layer, () => new FeatureHistoryDialog(owner, layer, mapView));
+        }
+
+        /// <summary>
+        /// 关闭时退订：图层与主窗口都比本窗口活得久，不退订就会一直被事件链钉住（B7）
+        /// </summary>
+        protected override void OnClosed(EventArgs e)
+        {
+            base.OnClosed(e);
+            Layer.Histories.CollectionChanged -= Histories_CollectionChanged;
+            MapView.BoardTaskChanged -= ArcMap_BoardTaskChanged;
         }
 
         /// <summary>

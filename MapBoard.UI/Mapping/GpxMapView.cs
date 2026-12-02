@@ -20,6 +20,7 @@ using System.Windows;
 using System.Windows.Input;
 using MapBoard.Model;
 using MapBoard.Mapping.Model;
+using MapBoard.UI.Services;
 using PropertyChanged;
 using System.Windows.Controls;
 using Point = System.Windows.Point;
@@ -53,14 +54,19 @@ namespace MapBoard.Mapping
         };
 
         /// <summary>
-        /// 所有的<see cref="GpxMapView"/>对象
-        /// </summary>
-        private static List<GpxMapView> instances = new List<GpxMapView>();
-
-        /// <summary>
         /// 鼠标右键按下位置
         /// </summary>
         private Point mouseRightDownPosition;
+
+        /// <summary>
+        /// 是否已经订阅过轨迹集合变化（Loaded 可能被触发多次）
+        /// </summary>
+        private bool tracksSubscribed;
+
+        /// <summary>
+        /// 是否已经拆解过
+        /// </summary>
+        private bool tornDown;
 
         /// <summary>
         /// 选中的图形
@@ -74,8 +80,8 @@ namespace MapBoard.Mapping
 
         public GpxMapView()
         {
-            instances.Add(this);
             Loaded += ArcMapViewLoaded;
+            Unloaded += GpxMapView_Unloaded;
             GeoViewTapped += MapViewTapped;
             this.SetHideWatermark();
             var currentPositionOverlay = new GraphicsOverlay()
@@ -129,11 +135,6 @@ namespace MapBoard.Mapping
             /// </summary>
             Circle,
         }
-
-        /// <summary>
-        /// 所有的<see cref="GpxMapView"/>对象
-        /// </summary>
-        public static IReadOnlyList<GpxMapView> Instances => instances.AsReadOnly();
 
         public MapLayerCollection Layers { get; }
         /// <summary>
@@ -430,11 +431,47 @@ namespace MapBoard.Mapping
         /// <param name="e"></param>
         private async void ArcMapViewLoaded(object sender, RoutedEventArgs e)
         {
-            if (Tracks != null)
+            if (Tracks != null && !tracksSubscribed)
             {
+                tracksSubscribed = true;
                 Tracks.CollectionChanged += TracksCollectionChanged;
             }
+            AppServices.GetService<IMapViewRegistry>()?.Register(this);
             await this.LoadBaseGeoViewAsync(Config.Instance.EnableBasemapCache);
+        }
+
+        /// <summary>
+        /// 拆解：退订事件、从注册表摘除。GPX 窗口可以反复开关，不退订就会被事件链钉住。
+        /// </summary>
+        internal void Teardown()
+        {
+            if (tornDown)
+            {
+                return;
+            }
+            tornDown = true;
+            tracksSubscribed = false;
+            Unloaded -= GpxMapView_Unloaded;
+            // 底图的瓦片图层必须一起释放，否则 10 秒刷盘循环会跨窗口存活
+            if (Map?.Basemap != null)
+            {
+                foreach (Layer layer in Map.Basemap.BaseLayers.ToList())
+                {
+                    (layer as IDisposable)?.Dispose();
+                }
+            }
+            if (Tracks != null)
+            {
+                Tracks.CollectionChanged -= TracksCollectionChanged;
+            }
+            GeoViewTapped -= MapViewTapped;
+            Loaded -= ArcMapViewLoaded;
+            AppServices.GetService<IMapViewRegistry>()?.Unregister(this);
+        }
+
+        private void GpxMapView_Unloaded(object sender, RoutedEventArgs e)
+        {
+            Teardown();
         }
 
         /// <summary>

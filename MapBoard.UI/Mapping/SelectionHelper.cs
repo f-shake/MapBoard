@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI.Controls;
@@ -12,6 +12,7 @@ using System.Windows;
 using System.Windows.Input;
 using MapBoard.UI;
 using MapBoard.Util;
+using MapBoard.Wpf.Threading;
 using System.ComponentModel;
 
 namespace MapBoard.Mapping
@@ -36,6 +37,20 @@ namespace MapBoard.Mapping
             CollectionChanged += SelectedFeatures_CollectionChanged;
             MapView = map;
             Editor.EditorStatusChanged += Editor_EditorStatusChanged;
+        }
+
+        /// <summary>
+        /// 释放时退订挂在地图视图与编辑器上的事件（否则窗口关掉后选择器仍被事件链钉住）
+        /// </summary>
+        public void Dispose()
+        {
+            MapView.GeoViewTapped -= MapviewTapped;
+            CollectionChanged -= SelectedFeatures_CollectionChanged;
+            if (MapView.Editor != null)
+            {
+                MapView.Editor.EditorStatusChanged -= Editor_EditorStatusChanged;
+            }
+            CollectionChanged = null;
         }
 
         public event EventHandler<SelectedFeaturesChangedEventArgs> CollectionChanged;
@@ -207,20 +222,28 @@ namespace MapBoard.Mapping
         private void ClearSelection(bool raiseEvent)
         {
             isClearing = true;
-            Editor.Cancel();
-            if (selectedFeatures.Count == 0)
+            SelectedFeaturesChangedEventArgs args = null;
+            try
             {
-                return;
+                Editor.Cancel();
+                if (selectedFeatures.Count == 0)
+                {
+                    return;
+                }
+                var layers = selectedFeatures.Select(p => p.Value.FeatureTable.Layer as FeatureLayer).Distinct().ToList();
+                Debug.Assert(layers.Count == 1);
+                layers[0].ClearSelection();
+                args = new SelectedFeaturesChangedEventArgs(Layers.Find(layers[0]), null, selectedFeatures.Values);
+                selectedFeatures.Clear();
             }
-            var layers = selectedFeatures.Select(p => p.Value.FeatureTable.Layer as FeatureLayer).Distinct().ToList();
-            Debug.Assert(layers.Count == 1);
-            layers[0].ClearSelection();
-            SelectedFeaturesChangedEventArgs e = new SelectedFeaturesChangedEventArgs(Layers.Find(layers[0]), null, selectedFeatures.Values);
-            selectedFeatures.Clear();
-            isClearing = false;
-            if (raiseEvent)
+            finally
             {
-                CollectionChanged?.Invoke(this, e);
+                // 空选择提前返回、或中途抛异常时也必须复位：否则编辑器之后每次 Stop() 都不会再自动清空选择
+                isClearing = false;
+            }
+            if (raiseEvent && args != null)
+            {
+                CollectionChanged?.Invoke(this, args);
             }
         }
         private void Editor_EditorStatusChanged(object sender, EditorStatusChangedEventArgs e)
@@ -347,10 +370,9 @@ namespace MapBoard.Mapping
                     FeatureLayer fLayer = layer.Layer;
                     FeatureQueryResult result = await fLayer.SelectFeaturesAsync(query, mode);
 
-                    await Task.Run(() =>
-                    {
-                        features = result.ToList();
-                    });
+                    // 查询结果是 ArcGIS 对象，必须回到 UI 线程再枚举；去掉 ConfigureAwait(false) 之后
+                    // 后续的选择事件、编辑器调用也都在 UI 线程上（D08）
+                    features = result.ToList();
                 }
                 if (features.Count == 0)
                 {
@@ -364,7 +386,7 @@ namespace MapBoard.Mapping
                     if (startEdit && layer is IMapLayerInfo w)//直接编辑
                     {
                         ClearSelection();
-                        await MapView.Editor.EditAsync(w, features[0]).ConfigureAwait(false);
+                        await MapView.Editor.EditAsync(w, features[0]);
                     }
                     else//加入选择
                     {

@@ -190,24 +190,40 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private async void UserControlBase_Loaded(object sender, RoutedEventArgs e)
         {
+            // 卸载/关闭时取消：原来的 using 只有在循环退出时才 Dispose，而循环只在 timer 被 Dispose 时退出，
+            // 等于永不退出——窗口关掉后这个 20Hz 循环仍在跑（B7 修的 L3）
+            using var cts = new CancellationTokenSource();
+            void OnUnloaded(object s, RoutedEventArgs args) => cts.Cancel();
+            Unloaded += OnUnloaded;
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(0.05));
 
-            //在到达指定周期后执行方法
-            while (await timer.WaitForNextTickAsync())
+            try
             {
-                lock (lockObj)
+                //在到达指定周期后执行方法
+                while (await timer.WaitForNextTickAsync(cts.Token))
                 {
-                    if (updateScaleAndPositionAction != null)
+                    lock (lockObj)
                     {
-                        Dispatcher.InvokeAsync(updateScaleAndPositionAction);
-                        updateScaleAndPositionAction = null;
-                    }
-                    if (setScaleAction != null)
-                    {
-                        Dispatcher.InvokeAsync(setScaleAction);
-                        setScaleAction = null;
+                        if (updateScaleAndPositionAction != null)
+                        {
+                            Dispatcher.InvokeAsync(updateScaleAndPositionAction);
+                            updateScaleAndPositionAction = null;
+                        }
+                        if (setScaleAction != null)
+                        {
+                            Dispatcher.InvokeAsync(setScaleAction);
+                            setScaleAction = null;
+                        }
                     }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                // 面板已卸载，正常收尾
+            }
+            finally
+            {
+                Unloaded -= OnUnloaded;
             }
         }
 
@@ -624,6 +640,17 @@ namespace MapBoard.UI
         }
 
         /// <summary>
+        /// 直接在当前线程执行并返回已完成的任务。
+        /// 这是给“原来丢进 Task.Run、但对象有线程亲和性”的代码用的最小改动：
+        /// 定位对象（LocationDisplay/Location）只能在 UI 线程读，放线程池里读属于跨线程访问。
+        /// </summary>
+        private static Task ExecuteOnUiThreadAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
         /// 更新当前位置
         /// </summary>
         /// <exception cref="NotImplementedException"></exception>
@@ -638,7 +665,7 @@ namespace MapBoard.UI
                 List<PropertyNameValue> newProperties = new List<PropertyNameValue>();
                 isUpdatingLocation = true;
                 var ld = (MapView as MapView).LocationDisplay;
-                await Task.Run(() =>
+                await ExecuteOnUiThreadAsync(() =>
                 {
                     Esri.ArcGISRuntime.Location.Location l = ld.Location;
                     LocationStatus = ld.DataSource.Status switch

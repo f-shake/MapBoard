@@ -1,4 +1,4 @@
-﻿using MapBoard.Mapping;
+using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
 using System;
 using System.Collections.Generic;
@@ -32,11 +32,16 @@ namespace MapBoard.UI.Dialog
             Layer = layer;
             MapView = mapView;
             //图层被移除或删除后，需要关闭本窗口
-            layer.Unattached += (p1, p2) =>
-            {
-                closing = true;
-                Close();
-            };
+            layer.Unattached += Layer_Unattached;
+        }
+
+        /// <summary>
+        /// 图层被移除/删除
+        /// </summary>
+        private void Layer_Unattached(object sender, EventArgs e)
+        {
+            closing = true;
+            Close();
         }
 
         /// <summary>
@@ -75,6 +80,8 @@ namespace MapBoard.UI.Dialog
             base.OnClosing(e);
             Debug.Assert(dialogs.ContainsKey(Layer));
             dialogs.Remove(Layer);
+            // 退订：原来挂的是匿名 lambda，退订不掉，关闭的对话框会被图层的事件表钉到图层被删除为止（B7）
+            Layer.Unattached -= Layer_Unattached;
         }
     }
 }

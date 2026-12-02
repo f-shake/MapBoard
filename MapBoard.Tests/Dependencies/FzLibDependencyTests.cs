@@ -1,8 +1,10 @@
 using MapBoard.IO;
 using MapBoard.Model;
 using System;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using MapBoard.Tests.TestInfrastructure;
 using Xunit;
 
 namespace MapBoard.Tests.Dependencies
@@ -54,7 +56,12 @@ namespace MapBoard.Tests.Dependencies
         public void CoreAndModel_ReferenceTheFzLibPackage()
         {
             Assert.Contains(PackageAssemblyName, GetReferenceNames(typeof(FolderPaths).Assembly));
-            Assert.Contains(PackageAssemblyName, GetReferenceNames(typeof(LayerInfo).Assembly));
+            // Model 只在源码里少量用到 FzLib（如 ForEach），B7 把最后一处 List.ForEach 改成普通循环后，
+            // 编译器不再把这个引用写进程序集元数据。这里改成查工程文件——要守的是“依赖声明还在”，
+            // 不是“编译产物里恰好用到了”。
+            string modelCsproj = File.ReadAllText(
+                Path.Combine(RepositoryPaths.Root, "MapBoard.Model", "MapBoard.Model.csproj"));
+            Assert.Contains("FzLib", modelCsproj);
         }
 
         // 版本闸门：与 Directory.Packages.props 里的 FzLib 版本保持同步；升级 NuGet 包时这条要一起改

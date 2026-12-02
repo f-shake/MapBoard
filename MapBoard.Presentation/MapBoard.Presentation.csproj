@@ -35,6 +35,8 @@
     <!-- 样板对话框的 VM 要读 MapLayerCollection / IMapLayerInfo / 分析工具，这些都在 Core -->
     <ProjectReference Include="..\MapBoard.Core\MapBoard.Core.csproj" />
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
+    <!-- 交互门面要暴露 POI 叠加，PoiInfo 是扩展契约里的类型（叶子工程，不引 MapBoard.* 业务工程） -->
+    <ProjectReference Include="..\MapBoard.Extension\MapBoard.Extension.csproj" />
   </ItemGroup>
 
   <ItemGroup>

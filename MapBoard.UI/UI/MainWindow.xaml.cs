@@ -334,6 +334,9 @@ namespace MapBoard.UI
                 }
             }
             closing = true;
+            // 备份完成之后才拆解：拆解会退订 Config、停掉交互门面并把自己从视图注册表里摘掉，
+            // 但不碰图层数据。取消这一步，重开主窗口时旧地图视图会被事件链一直钉住（B7）
+            arcMap.Teardown();
             Close();
         }
 

@@ -213,11 +213,14 @@ namespace MapBoard.Mapping
                     catch (TimeoutException ex)
                     {
                         layer?.CancelLoad();
+                        // 加载失败的图层不会进底图，没人再引用它；瓦片图层的刷盘循环必须自己释放（B7）
+                        (layer as IDisposable)?.Dispose();
                         App.Log.Error($"加载底图{item.Name}({item.Path})超时", ex);
                         errors.Add($"加载底图{item.Name}({item.Path})超时", ex);
                     }
                     catch (Exception ex)
                     {
+                        (layer as IDisposable)?.Dispose();
                         App.Log.Error($"加载底图{item.Name}({item.Path})失败", ex);
                         errors.Add($"加载底图{item.Name}({item.Path})失败", ex);
                     }
@@ -237,6 +240,15 @@ namespace MapBoard.Mapping
                     }
                     else
                     {
+                        // 换底图前先释放旧的瓦片图层：它们再也不会被引用，但刷盘循环和 HttpClient
+                        // 不 Dispose 就永远不会停（B7 修的 D27）
+                        if (m.Map.Basemap != null)
+                        {
+                            foreach (Layer oldLayer in m.Map.Basemap.BaseLayers.ToList())
+                            {
+                                (oldLayer as IDisposable)?.Dispose();
+                            }
+                        }
                         m.Map.Basemap = basemap;
                     }
                     await m.Map.LoadAsync();

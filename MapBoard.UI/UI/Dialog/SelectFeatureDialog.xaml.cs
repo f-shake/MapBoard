@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using MapBoard.Mapping;
 using MapBoard.UI.Bar;
 using System.Collections.ObjectModel;
@@ -11,6 +11,7 @@ using System.Windows.Documents;
 using System.Collections.Generic;
 using System.Linq;
 using MapBoard.Mapping.Model;
+using MapBoard.Wpf.Threading;
 using System.Windows.Controls;
 using System.Windows.Data;
 using MapBoard.Model;
@@ -135,14 +136,12 @@ namespace MapBoard.UI.Dialog
             view.Columns.Add(new GridViewColumn() { DisplayMemberBinding = new Binding("Index") });
 
             //处理每个要素的属性
-            await Task.Run(() =>
-            {
-                featureSelections = Selection.SelectedFeatures
-                    .Take(MaxCount)
-                    .Select(p => new FeatureSelectionInfo(Layers.Selected, p, ++index))
-                    .ToList();
-                SelectedFeatures = new ObservableCollection<FeatureSelectionInfo>(featureSelections);
-            });
+            // 最多 MaxCount(100) 条，量小不必分批；但这些行包装要读 ArcGIS 要素，必须在 UI 线程建（B7）
+            featureSelections = Selection.SelectedFeatures
+                .Take(MaxCount)
+                .Select(p => new FeatureSelectionInfo(Layers.Selected, p, ++index))
+                .ToList();
+            SelectedFeatures = new ObservableCollection<FeatureSelectionInfo>(featureSelections);
 
             //设置列
             var attr = SelectedFeatures.First().Attributes;

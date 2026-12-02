@@ -157,23 +157,25 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0-windows�
 **导入**：Shapefile、MGDB、mbmpkg、mblpkg、KML/KMZ、GeoJSON、GPX、CSV（含 X/Y 列）、CSVXY、照片位置、FileGDB/GDB（需 GDAL）、MMPK、WMS、瓦片源。
 **导出**：mbmpkg、KMZ、GeoJSON、OpenLayers 目录、Shapefile、属性表 CSV、顶点坐标 CSV（带样式的自有格式 GeoJSON 已在 B2 移除）。
 
-**交互承诺**：Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y 撤销重做；Enter 起止绘制、Esc 取消、Delete 删节点；Ctrl/Shift 多选、Alt 反选；图层顺序即渲染顺序；启动参数 `gpx`，`.gpx` / `.mbmpkg` 文件关联。**吸附**由 Esri GeometryEditor 内置 SnapSettings 提供（原先自写的“Ctrl+Shift+右键捕捉”在 B2 中随死代码一并移除，见底账 D58）。
+**交互承诺**：Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y 撤销重做（**只作用于绘制中的图形编辑器**；应用级历史没有快捷键，只能在“操作历史”对话框里点按钮）；Enter/Space 起止绘制、Esc 取消绘制或清空选择、Delete 删节点或删选中要素；点击选择时 Ctrl = 先清除再重选、Alt = 反选（无选择时“选中后直接进入编辑”）、Shift = 首次选择时跨全部图层识别；框选时 Ctrl = 相交、否则包含；图层顺序即渲染顺序；启动参数 `gpx`，`.gpx` / `.mbmpkg` 文件关联。**吸附**由 Esri GeometryEditor 内置 SnapSettings 提供（原先自写的“Ctrl+Shift+右键捕捉”在 B2 中随死代码一并移除，见底账 D58）。上述按键语义以代码为准——`AGENTS.md` 早期写的“Ctrl/Shift 多选、Alt 反选”与实现不符，B7 已按实现更正。
 
 ## 6. 架构现状（重构要面对的债）
 
 **MVVM 是不存在的。** 桌面端 0 个 ViewModel、1 处 `ICommand`、**331 处 XAML 事件处理器（166 个方法）**、92 个 `async void`、**589 处绑定**；基类在构造函数里 `DataContext = this`，属性变更靠 PropertyChanged.Fody 织入。典型的“code-behind + Fody 属性 + 静态单例”混法。
 
 > **B6 之后的现状（2026-12-02）**：`MapBoard.Core`/`MapBoard.Model` 已**去掉 Fody**（116 个属性改 CommunityToolkit 的 `SetProperty`），`MapBoard.UI` 仍然保留织入（34 类 138 属性，B9 收口）；桌面端已有 8 个对话框是「薄壳 + ViewModel」；`MapBoard.Presentation` 与 DI 容器已就位。上面这段描述对主窗口、各面板、地图交互仍然成立。
+>
+> **B7 之后的现状（2026-12-02）**：地图交互有了统一门面 `MapBoard.Presentation.IMapInteractionService`（桌面实现 `MapBoard.UI/Mapping/MapInteractionService.cs`：绘制/选择/吸附/定位/POI 叠加/取几何）。地图视图的两个 `static List` 实例表与 `static BoardTask` 已删除，进程内“有哪些地图视图”改由可注入的 `IMapViewRegistry`（弱引用）回答；`MainMapView`/`GpxMapView` 都实现了 `Teardown()`，窗口关闭时退订事件、停掉循环、注销自身。`EditorHelper`/`SelectionHelper` 降为程序集内可见，对外统一走 `Interaction`。**键盘分发仍在 `MainMapView.OnPreviewKeyDown` 一处**，全仓没有 `InputBindings`。剩下的 Fody 织入面与各 Bar/对话框的订阅迁移留 B8/B9。
 
 **全局静态状态到处漏。** `Config.Instance` 被 `x:Static` 直接绑进 XAML（120 处）；地图视图各自维护 static `Instances` 列表（只增不减，B2 删掉三维后桌面端剩 `MainMapView` / `GpxMapView`）；`BoardTask` 静态状态机；`FolderPaths` 静态构造器里直接建目录。
 
 **ArcGIS 是硬绑定。** WPF 侧大量 MapView 相关引用；编辑依赖 `GeometryEditor`/`SnapSettings`；数据存 Esri 移动地理数据库；桌面端与安卓端共用同一套 Core。换地图框架 = 换数据格式 + 重写编辑/符号/查询 + 双平台重写。（B2 已删除全部三维代码与瓦片下载拼接器，GPX 工具箱改为二维。）
 
 **生命周期与并发的经典病灶**（卡顿、卡死、内存涨的根因，不是一个 bug）：
-- 每张瓦片新建一个 EF Core `DbContext` 查 SQLite；每个瓦片图层起一个永不取消的 `PeriodicTimer` 后台任务；每张瓦片换一个 `HttpClient`。
-- 窗口关闭后事件不退订、static 实例不摘除、20Hz `PeriodicTimer` 照跑。
-- `MapViewSidePanel` 里 `while(true)` 常驻轮询；布局面板用嵌套 `ScrollViewer` + 缩放动画，历史上多次“滚动失效/CPU 高”。
-- `async` 里 `Task.Run` 然后回 UI 操作 ArcGIS 对象（有线程亲和性），是随机闪退来源。
+- ~~每张瓦片新建一个 EF Core `DbContext` 查 SQLite；每个瓦片图层起一个永不取消的 `PeriodicTimer` 后台任务；每张瓦片换一个 `HttpClient`。~~ **B7 已修**：上下文改用 `TileCacheDbContextPool`，刷盘循环持令牌可停并随 `Dispose` 释放，`HttpClient` 复用进程级共享 `SocketsHttpHandler`（每图层各自持客户端）。
+- ~~窗口关闭后事件不退订、static 实例不摘除、20Hz `PeriodicTimer` 照跑。~~ **B7 已修**：两个地图视图有 `Teardown()`（关窗时退订、注销、拆门面），侧栏 20Hz 循环持令牌，`Unloaded` 时取消。
+- 布局面板用嵌套 `ScrollViewer` + 缩放动画，历史上多次“滚动失效/CPU 高”。
+- ~~`async` 里 `Task.Run` 然后回 UI 操作 ArcGIS 对象~~ **B7 已收口**：6 处读 ArcGIS 对象的 `Task.Run` 回到 UI 线程，万级数据走 `MapBoard.Wpf.Threading.UiThreadBatcher` 分批让出（D08 就是其中一处）。
 
 **其他**：Core 有 5 处空 `catch{}`、18 处抛泛型 `Exception`；扩展加载失败静默；log4net 只在 WPF 初始化，MAUI 无日志；全局异常处理只在 `#if !DEBUG` 生效；ArcGIS 水印靠给 MapView 设负 `Margin` 裁掉（无 license 初始化的黑科技，合规风险）。
 
@@ -198,7 +200,7 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0-windows�
 - 地图引擎保留 **Esri ArcGIS Runtime 200.8.3**（只升补丁，不升 300.x）；授权/水印问题本轮不处理。
 - **数据格式不改**：`layers.geodatabase`、`layers.json`、`.mbmpkg/.mblpkg` 结构原样，只增强校验与迁移测试。
 - UI 框架不换：桌面 WPF，安卓 MAUI；**桌面 UI 库已由 `ModernWpf 0.9.6` 换成 `iNKORE.UI.WPF.Modern 0.10.2.1`（B5 完成）**：32 个 XAML 的 `ui:` xmlns 改成 `http://schemas.inkore.net/lib/ui/wpf/modern`，手写 `using ModernWpf*` 全部改 `using iNKORE.UI.WPF.Modern.*`。**注意 `SimpleStackPanel` 在 `iNKORE.UI.WPF` 程序集**（另一个 xmlns `http://schemas.inkore.net/lib/ui/wpf`，XAML 里用 `ikw:` 前缀），`FlyoutService`/`WindowHelper` 分别位于 `...Controls` 与 `...Controls.Helpers`。
-- **MVVM 全覆盖**：CommunityToolkit.Mvvm，去掉全仓 PropertyChanged.Fody；仅 5 类保留 code-behind（地图控件、自绘控件、拖拽适配、11 个 CommonDialog 薄壳、窗口生命周期）。**进度（B6）**：Core/Model 已去 Fody，`MapBoard.Presentation` 与 DI 就位，8 个样板对话框已迁；UI 的织入面与其余 27 个视图在 B7~B9。
+- **MVVM 全覆盖**：CommunityToolkit.Mvvm，去掉全仓 PropertyChanged.Fody；仅 5 类保留 code-behind（地图控件、自绘控件、拖拽适配、11 个 CommonDialog 薄壳、窗口生命周期）。**进度（B6）**：Core/Model 已去 Fody，`MapBoard.Presentation` 与 DI 就位，8 个样板对话框已迁；UI 的织入面与其余 27 个视图在 B7~B9。**进度（B7）**：地图交互门面化完成（`IMapInteractionService` + `IMapViewRegistry`），视图的静态状态清零，事件退订与定时器取消补上；各 Bar 与对话框仍在用具体的 `MapView.Editor`/`Selection`，迁到门面留 B8。
 - **FzLib（已完成，B4+B5）**：核心只引 NuGet `FzLib 3.3.6`；`FzCoreLib.Windows`/`ModernWpf.FzExtension` 里用到的部分已内化为 `MapBoard.Wpf`（命名空间 `MapBoard.Wpf.*`），`libs/` 已删除。**不搬**的是全仓零引用的部分（`FzLib.Device` 热键钩子、`TrayIcon`、`Startup`、`ConfigurationHelper`、`PanelExport`、`BindingExtension`/`ColorExtension` 之外的若干辅助类）。`SingleInstance` 没有照搬原实现，改成命名互斥量（`Local\` 作用域）。
 - **EGIS**（**已完成，B3**）：只取“建空 shapefile 骨架”这一条链路，**自写约 240 行 writer**（4 种几何类型空模板 + 按字段表生成 dbf 头，`MapBoard.Core/IO/Formats/ShapefileSkeletonWriter.cs`），不搬 LGPL 源码；两个 EGIS 工程与 `geomutil_lib*.dll` 已删除，要素仍由 Esri 写入。
 - 新增 `MapBoard.Presentation`（net10.0 共享层：服务接口 + ViewModelBase + 共享 VM）。

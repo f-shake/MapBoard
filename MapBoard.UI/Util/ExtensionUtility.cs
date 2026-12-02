@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using MapBoard.Extension;
 using MapBoard.Model;
 using Newtonsoft.Json;
@@ -56,6 +56,12 @@ namespace MapBoard.Util
         /// </summary>
         public static void LoadExtensions()
         {
+            // 已加载就短路：重开主窗口（设置里改底图会重开）会再次调用本方法，
+            // 原来的实现没有这道闸，每重开一次就把同一批引擎实例再添一遍（B7）
+            if (isLoaded)
+            {
+                return;
+            }
             var dlls = Directory.EnumerateFiles(FzLib.Application.ApplicationInfo.ProgramDirectoryPath, "Extension.*.dll");
             foreach (var dll in dlls)
             {

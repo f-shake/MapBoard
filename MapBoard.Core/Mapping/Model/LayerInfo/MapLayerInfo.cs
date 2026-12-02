@@ -101,7 +101,11 @@ namespace MapBoard.Mapping.Model
         public abstract Task DeleteAsync();
         public virtual void Dispose()
         {
+            // 退订自己的自订阅：不清掉的话，被移除的图层仍被自己的事件表钉着（B7）
+            PropertyChanged -= PropertiesChanged;
+            Display.PropertyChanged -= PropertiesChanged;
             Unattached?.Invoke(this, new EventArgs());
+            Unattached = null;
         }
 
         public SymbolInfo GetDefaultSymbol()
@@ -204,6 +208,9 @@ namespace MapBoard.Mapping.Model
             layer.Opacity = Display.Opacity;
             layer.DefinitionExpression = DefinitionExpression;
             layer.RenderingMode = (FeatureRenderingMode)Display.RenderingMode;
+            // Reload 会再次走这里。先退订再订阅——多播委托下同一个处理器挂几次就执行几次（B7 修的 D34）
+            PropertyChanged -= PropertiesChanged;
+            Display.PropertyChanged -= PropertiesChanged;
             PropertyChanged += PropertiesChanged;
             Display.PropertyChanged += PropertiesChanged;
         }

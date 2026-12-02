@@ -6,6 +6,7 @@ using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.Query;
 using MapBoard.Util;
+using MapBoard.Wpf.Threading;
 using iNKORE.UI.WPF.Modern.Controls;
 using MapBoard.Wpf.CommonDialog;
 using Newtonsoft.Json.Linq;
@@ -173,8 +174,8 @@ namespace MapBoard.UI.Dialog
                 await (Owner as MainWindow).DoAsync(async () =>
                  {
                      FeatureQueryResult result = await Layer.QueryFeaturesAsync(Parameters);
-                     List<Feature> features = null;
-                     await Task.Run(() => features = result.ToList());
+                     // 结果是 ArcGIS 的要素，必须在 UI 线程枚举；命中数可能上万，分批让出（B7）
+                     List<Feature> features = await UiThreadBatcher.MapAsync(result, p => p);
                      if (features.Count > 0)
                      {
                          MapView.Selection.Select(features, true);
