@@ -23,8 +23,8 @@ public class TrackServiceAndroidImpl : TrackService
     protected override void BeginListening()
     {
         manager.RequestLocationUpdates(LocationManager.GpsProvider,
-            Config.Instance.TrackMinTimeSpan * 1000,
-            Config.Instance.TrackMinDistance,
+            MobileConfig.Instance.TrackMinTimeSpan * 1000,
+            MobileConfig.Instance.TrackMinDistance,
             androidListener);
         manager.RegisterGnssStatusCallback(gnssStatusCallback, null);
     }

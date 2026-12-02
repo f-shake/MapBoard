@@ -1,8 +1,9 @@
-﻿
+
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Symbology;
 using Esri.ArcGISRuntime.UI;
 using FzLib.Programming;
+using MapBoard.Diagnostics;
 using MapBoard.IO;
 using MapBoard.IO.Formats.Gps;
 using MapBoard.Mapping;
@@ -226,7 +227,10 @@ namespace MapBoard.Services
             }
             catch (Exception ex)
             {
-
+                // D22：以前这里空 catch，保存失败时用户以为轨迹已保存。
+                // 现在写日志并复用既有的失败提示通道（TrackView 订阅后弹「轨迹记录失败」）。
+                MauiLog.Write("track-errors.log", $"轨迹保存失败：{GetGpxFilePath(false)}；{ex}");
+                ExceptionThrown?.Invoke(this, new ThreadExceptionEventArgs(ex));
             }
         }
 
@@ -249,7 +253,7 @@ namespace MapBoard.Services
                 LastLocation = location;
             }
             var distance = Location.CalculateDistance(location, lastRecordLocation, DistanceUnits.Kilometers) * 1000;
-            if (PointsCount == 0 || distance > Config.Instance.TrackMinDistance)
+            if (PointsCount == 0 || distance > MobileConfig.Instance.TrackMinDistance)
             {
                 TotalDistance += distance;
                 TrackOverlay.AddPoint(location.Longitude, location.Latitude, location.Timestamp.LocalDateTime, location.Speed ?? 0d, location.Altitude);
@@ -322,6 +326,8 @@ namespace MapBoard.Services
             }
             catch (Exception ex)
             {
+                // 这里原本是 catch + throw 的无意义包装；留下日志再上抛，便于定位是写文件还是几何转换失败
+                MauiLog.Write("track-errors.log", $"写入轨迹点失败：{ex}");
                 throw;
             }
         }

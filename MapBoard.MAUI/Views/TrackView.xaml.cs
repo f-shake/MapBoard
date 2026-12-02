@@ -14,6 +14,7 @@ using MapBoard.Mapping;
 using MapBoard.IO.Formats.Gps;
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.Models;
+using MapBoard.Presentation.Models;
 using MapBoard.Util;
 using System.Reflection.Metadata;
 
@@ -64,8 +65,8 @@ public partial class TrackView : ContentView, ISidePanel
 
     private async void GpxList_ItemTapped(object sender, ItemTappedEventArgs e)
     {
-        PopupMenu.PopupMenuItem[] items = ["¼ÓÔØ", "·ÖÏí", "É¾³ý", "É¾³ý±¾Ìõ¼°¸üÔçµÄ¹ì¼£"];
-        var result = await (sender as ListView).PopupMenuAsync(e, items, "¹ì¼£");
+        PopupMenuItem[] items = ["¼ÓÔØ", "·ÖÏí", "É¾³ý", "É¾³ý±¾Ìõ¼°¸üÔçµÄ¹ì¼£"];
+        var result = await (sender as View).PopupMenuAsync(items, "¹ì¼£");
         if (result >= 0)
         {
             var file = e.Item as GpxAndFileInfo;

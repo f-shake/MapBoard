@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Maui.Extensions;
+using CommunityToolkit.Maui.Extensions;
 using CommunityToolkit.Maui.Views;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Editing;
@@ -7,7 +7,6 @@ using MapBoard.Models;
 using MapBoard.Util;
 using MapBoard.ViewModels;
 using System.Threading.Tasks;
-using static MapBoard.Views.PopupMenu;
 
 namespace MapBoard.Views;
 

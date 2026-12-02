@@ -29,8 +29,8 @@ namespace MapBoard.Mapping
         {
             Editor.Tool = status switch
             {
-                EditorStatus.Editing or EditorStatus.Creating => Config.Instance.UseReticleInDraw ? new ReticleVertexTool() : new VertexTool(),
-                EditorStatus.Measuring => Config.Instance.UseReticleInMeasure ? new ReticleVertexTool() : new VertexTool(),
+                EditorStatus.Editing or EditorStatus.Creating => MobileConfig.Instance.UseReticleInDraw ? new ReticleVertexTool() : new VertexTool(),
+                EditorStatus.Measuring => MobileConfig.Instance.UseReticleInMeasure ? new ReticleVertexTool() : new VertexTool(),
                 _ => throw new ArgumentException(nameof(status)),
             };
             Status = status;

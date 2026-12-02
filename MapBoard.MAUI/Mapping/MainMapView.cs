@@ -71,9 +71,9 @@ namespace MapBoard.Mapping
 
             InteractionOptions = new MapViewInteractionOptions()
             {
-                IsRotateEnabled = Config.Instance.CanRotate,
+                IsRotateEnabled = MobileConfig.Instance.CanRotate,
             };
-            Config.Instance.PropertyChanged += Config_PropertyChanged;
+            MobileConfig.Instance.PropertyChanged += Config_PropertyChanged;
 
             //启动时恢复到原来的视角，并定时保存
             Loaded += MainMapView_Loaded;
@@ -208,8 +208,8 @@ namespace MapBoard.Mapping
         /// <returns></returns>
         public async Task LoadAsync()
         {
-            BaseMapLoadErrors = await MapViewHelper.LoadBaseGeoViewAsync(this, Config.Instance.EnableBasemapCache);
-            Map.MaxScale = Config.Instance.MaxScale;
+            BaseMapLoadErrors = await MapViewHelper.LoadBaseGeoViewAsync(this, MobileConfig.Instance.EnableBasemapCache);
+            Map.MaxScale = MobileConfig.Instance.MaxScale;
             Map.OperationalLayers.Clear();
             await Layers.LoadAsync(Map.OperationalLayers);
             CurrentStatus = MapViewStatus.Ready;
@@ -311,8 +311,8 @@ namespace MapBoard.Mapping
         {
             switch (e.PropertyName)
             {
-                case nameof(Config.CanRotate):
-                    InteractionOptions.IsRotateEnabled = Config.Instance.CanRotate;
+                case nameof(MobileConfig.CanRotate):
+                    InteractionOptions.IsRotateEnabled = MobileConfig.Instance.CanRotate;
                     break;
             }
         }

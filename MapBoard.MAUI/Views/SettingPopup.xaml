@@ -7,7 +7,7 @@
     xmlns:mm="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
     xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
     xmlns:vm="clr-namespace:MapBoard.ViewModels"
-    x:DataType="{x:Type mb:Config}"
+    x:DataType="{x:Type mb:MobileConfig}"
     HorizontalOptions="Fill">
     <ContentView ControlTemplate="{StaticResource StandardPopupTemplate}">
 

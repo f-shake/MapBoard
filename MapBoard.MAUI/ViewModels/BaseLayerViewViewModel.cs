@@ -8,7 +8,7 @@ namespace MapBoard.ViewModels
     {
         public BaseLayerViewViewModel()
         {
-            BaseLayers = new ObservableCollection<BaseLayerInfo>(Config.Instance.BaseLayers);
+            BaseLayers = new ObservableCollection<BaseLayerInfo>(MobileConfig.Instance.BaseLayers);
         }
 
         public event PropertyChangedEventHandler PropertyChanged;
@@ -17,8 +17,8 @@ namespace MapBoard.ViewModels
 
         public void Save()
         {
-            Config.Instance.BaseLayers = new List<BaseLayerInfo>(BaseLayers);
-            Config.Instance.Save();
+            MobileConfig.Instance.BaseLayers = new List<BaseLayerInfo>(BaseLayers);
+            MobileConfig.Instance.Save();
         }
     }
 }

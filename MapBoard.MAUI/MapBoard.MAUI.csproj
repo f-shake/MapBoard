@@ -131,6 +131,8 @@
   <ItemGroup>
     <ProjectReference Include="..\MapBoard.Core\MapBoard.Core.csproj" />
     <ProjectReference Include="..\MapBoard.Model\MapBoard.Model.csproj" />
+    <!-- B10：共享层（ViewModelBase、IPopupMenuService、菜单定位与绑定分类），不含任何平台类型 -->
+    <ProjectReference Include="..\MapBoard.Presentation\MapBoard.Presentation.csproj" />
   </ItemGroup>
 
   <ItemGroup>

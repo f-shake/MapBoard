@@ -12,11 +12,11 @@ using System.IO;
 
 namespace MapBoard
 {
-    public class Config : INotifyPropertyChanged
+    public class MobileConfig : INotifyPropertyChanged
     {
         public static readonly int WatermarkHeight = 72;
         private static readonly string path = FolderPaths.ConfigPath;
-        private static Config instance;
+        private static MobileConfig instance;
         private bool canRotate = false;
         private bool enableBasemapCache = true;
         private string lastCrashFile;
@@ -28,7 +28,7 @@ namespace MapBoard
         /// <summary>
         /// 配置类单例
         /// </summary>
-        public static Config Instance
+        public static MobileConfig Instance
         {
             get
             {
@@ -39,16 +39,16 @@ namespace MapBoard
                         if (File.Exists(path))
                         {
                             var json = File.ReadAllText(path);
-                            instance = JsonConvert.DeserializeObject<Config>(json);
+                            instance = JsonConvert.DeserializeObject<MobileConfig>(json);
                         }
                         else
                         {
-                            instance = new Config();
+                            instance = new MobileConfig();
                         }
                     }
                     catch (Exception ex)
                     {
-                        instance = new Config();
+                        instance = new MobileConfig();
                     }
                 }
                 return instance;

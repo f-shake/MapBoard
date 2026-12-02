@@ -1,6 +1,7 @@
-﻿using CommunityToolkit.Maui.Alerts;
+using CommunityToolkit.Maui.Alerts;
 using Esri.ArcGISRuntime.UI;
 using MapBoard.Mapping;
+using MapBoard.Presentation.Models;
 #if ANDROID
 using MapBoard.Platforms.Android;
 #endif
@@ -46,11 +47,14 @@ namespace MapBoard.Views
                     {
                         var index = await PopupMenu.PopupMenuAsync(btnLocate,
                                    [
-                                    new PopupMenu.PopupMenuItem("定位"),
-                                    new PopupMenu.PopupMenuItem("导航"),
-                                    new PopupMenu.PopupMenuItem("指南针"),
+                                    new PopupMenuItem("定位"),
+                                    new PopupMenuItem("导航"),
+                                    new PopupMenuItem("指南针"),
                                    ], "定位图标模式");
-                        map.LocationDisplay.AutoPanMode = (LocationDisplayAutoPanMode)(1 + index);
+                        if (index >= 0)
+                        {
+                            map.LocationDisplay.AutoPanMode = (LocationDisplayAutoPanMode)(1 + index);
+                        }
                     }
                 };
 #endif

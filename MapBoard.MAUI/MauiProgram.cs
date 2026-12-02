@@ -1,8 +1,10 @@
-﻿using CommunityToolkit.Maui;
+using CommunityToolkit.Maui;
 using Esri.ArcGISRuntime.Maui;
 using Esri.ArcGISRuntime.Toolkit.Maui;
 using FubarDev.FtpServer;
 using FubarDev.FtpServer.FileSystem.DotNet;
+using MapBoard.Diagnostics;
+using MapBoard.Presentation.Services;
 using MapBoard.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.LifecycleEvents;
@@ -16,9 +18,14 @@ namespace MapBoard
     {
         public static MauiApp CreateMauiApp()
         {
+            // 和 App 构造函数里的赋值重复；保留是为了覆盖 CreateMauiApp 阶段（目前 Attach 只写 logcat，属防御性设置）
+            Parameters.AppType = AppType.MAUI;
+
+            // 必须最早挂：App/MainPage 构造期的 XAML 绑定失败也要算进启动窗口
+            BindingFailureCollector.Attach();
+
             var builder = MauiApp.CreateBuilder()
                 .UseMauiApp<App>()
-                .UseMauiCommunityToolkit()
                 .UseUraniumUI()
                 .UseUraniumUIMaterial()
                 .ConfigureLifecycleEvents(events =>
@@ -41,6 +48,7 @@ namespace MapBoard
                     fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
                     fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
                 })
+                // 只调一次：B10 之前这里和上面各调了一次，重复注册的行为没有文档保证
                 .UseMauiCommunityToolkit(options =>
                 {
                     options.SetShouldSuppressExceptionsInConverters(false);
@@ -49,6 +57,8 @@ namespace MapBoard
                 })
                 .UseArcGISRuntime()
                 .UseArcGISToolkit();
+
+            builder.Services.AddSingleton<IPopupMenuService, MauiPopupMenuService>();
 #if DEBUG
             builder.Logging.AddDebug();
 #endif

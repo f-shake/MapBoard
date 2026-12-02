@@ -91,19 +91,19 @@ OpenStreetMap公交 https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png
             {
                 Basemap basemap = new Basemap();
                 await basemap.LoadAsync();
-                if (Config.Instance.BaseLayers.Count == 0)
+                if (MobileConfig.Instance.BaseLayers.Count == 0)
                 {
                     //如果没有底图，一般是首次打开软件的时候，那么从默认瓦片底图的文件中读取第一条加载
                     try
                     {
-                        Config.Instance.BaseLayers.Add(DefaultBaseLayers[0]);
+                        MobileConfig.Instance.BaseLayers.Add(DefaultBaseLayers[0]);
                     }
                     catch
                     {
                     }
                 }
                 //加载底图
-                var baseLayers = Config.Instance.BaseLayers.Reverse<BaseLayerInfo>();
+                var baseLayers = MobileConfig.Instance.BaseLayers.Reverse<BaseLayerInfo>();
                 foreach (var item in baseLayers)
                 {
                     Layer layer = null;
@@ -377,7 +377,7 @@ OpenStreetMap公交 https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png
             }
             if (mapView is MapView mv)
             {
-                await mv.SetViewpointGeometryAsync(geometry, autoExtent ? Config.WatermarkHeight : 0);
+                await mv.SetViewpointGeometryAsync(geometry, autoExtent ? MobileConfig.WatermarkHeight : 0);
             }
             else
             {

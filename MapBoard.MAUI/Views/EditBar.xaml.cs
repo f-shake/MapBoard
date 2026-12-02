@@ -1,12 +1,12 @@
-﻿using CommunityToolkit.Maui.Extensions;
+using CommunityToolkit.Maui.Extensions;
 using CommunityToolkit.Maui.Views;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Editing;
 using MapBoard.Mapping;
 using MapBoard.Models;
+using MapBoard.Presentation.Models;
 using MapBoard.Util;
 using MapBoard.ViewModels;
-using static MapBoard.Views.PopupMenu;
 
 namespace MapBoard.Views;
 
@@ -37,7 +37,7 @@ public partial class EditBar : ContentView, ISidePanel
     private void AttributeTableButton_Click(object sender, EventArgs e)
     {
         AttributeListPopup popup = new AttributeListPopup(MainMapView.Current.Editor.EditingFeature, MainMapView.Current.Editor.Status == EditorStatus.Creating ? AttributeListPopup.AttributeTableType.Create : AttributeListPopup.AttributeTableType.Edit);
-        MainPage.Current.ShowPopup(popup);
+        _ = MainPage.Current.ShowPopupAsync(popup);
     }
 
     private void CancelEdit_Click(object sender, EventArgs e)
@@ -295,6 +295,6 @@ public partial class EditBar : ContentView, ISidePanel
     private void ViewTableButton_Click(object sender, EventArgs e)
     {
         AttributeListPopup popup = new AttributeListPopup(MainMapView.Current.SelectedFeature, AttributeListPopup.AttributeTableType.View);
-        MainPage.Current.ShowPopup(popup);
+        _ = MainPage.Current.ShowPopupAsync(popup);
     }
 }

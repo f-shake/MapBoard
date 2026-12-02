@@ -3,6 +3,7 @@ using CommunityToolkit.Maui.Views;
 using Esri.ArcGISRuntime.Mapping;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
+using MapBoard.Presentation.Models;
 using MapBoard.ViewModels;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -57,13 +58,13 @@ public partial class LayerListView : ContentView, ISidePanel
 
     private async void lvwLevel_ItemTapped(object sender, ItemTappedEventArgs e)
     {
-        PopupMenu.PopupMenuItem[] items = [
-            new PopupMenu.PopupMenuItem("查询要素"),
-            new PopupMenu.PopupMenuItem("属性表"),
-            new PopupMenu.PopupMenuItem("配置样式"),
-            new PopupMenu.PopupMenuItem("删除")
+        PopupMenuItem[] items = [
+            new PopupMenuItem("查询要素"),
+            new PopupMenuItem("属性表"),
+            new PopupMenuItem("配置样式"),
+            new PopupMenuItem("删除")
             ];
-        var result = await (sender as ListView).PopupMenuAsync(e, items, "图层选项");
+        var result = await (sender as View).PopupMenuAsync(items, "图层选项");
         if (result >= 0)
         {
             var layer = e.Item as IMapLayerInfo;
@@ -102,8 +103,8 @@ public partial class LayerListView : ContentView, ISidePanel
         var layers = MainMapView.Current.Layers;
         (BindingContext as LayerViewViewModel).Layers = layers;
         (BindingContext as LayerViewViewModel).Update();
-        rbtnByLevel.IsChecked = !Config.Instance.GroupLayers;
-        rbtnByGroup.IsChecked = Config.Instance.GroupLayers;
+        rbtnByLevel.IsChecked = !MobileConfig.Instance.GroupLayers;
+        rbtnByGroup.IsChecked = MobileConfig.Instance.GroupLayers;
     }
 
 
@@ -114,7 +115,7 @@ public partial class LayerListView : ContentView, ISidePanel
 
         lvwGroups.IsVisible = group;
         lvwLayers.IsVisible = !group;
-        Config.Instance.GroupLayers = group;
+        MobileConfig.Instance.GroupLayers = group;
     }
 
     private void ViewTypeRadioButton_CheckChanged(object sender, CheckedChangedEventArgs e)

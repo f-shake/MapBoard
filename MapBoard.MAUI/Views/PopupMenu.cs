@@ -1,132 +1,88 @@
-﻿using CommunityToolkit.Maui;
-using CommunityToolkit.Maui.Extensions;
-using CommunityToolkit.Maui.Views;
-using MapBoard.Mapping.Model;
-using Microsoft.Maui.Controls.Shapes;
+using MapBoard.Diagnostics;
+using MapBoard.Presentation.Models;
+using MapBoard.Presentation.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
-using static System.Runtime.InteropServices.JavaScript.JSType;
-using LayoutAlignment = Microsoft.Maui.Primitives.LayoutAlignment;
 
 namespace MapBoard.Views
 {
+    /// <summary>
+    /// 菜单入口：把触发控件的位置换算成页面坐标，再交给 <see cref="IPopupMenuService"/> 显示。
+    /// </summary>
+    /// <remarks>
+    /// B10 之前这里是静态扩展一把抓：拼 ListView、反查视觉树找被点的行、直接调 <c>ShowPopupAsync</c>。
+    /// 现在只剩“算锚点 + 调服务”，渲染在 <c>MauiPopupMenuService</c>，落点在共享层。
+    /// 列表行菜单锚定整个列表控件（Q3=A），不再反查行；这样也去掉了对控件模板结构的依赖。
+    /// </remarks>
     public static class PopupMenu
     {
-        public static Task<int> PopupMenuAsync(this ListView list, ItemTappedEventArgs e, IEnumerable<PopupMenuItem> items, string title = null)
-        {
-            var view = list.GetVisualTreeDescendants()
-             .OfType<View>()
-             .Where(p => p is Grid)
-             .Where(p => p.BindingContext == e.Item)
-             .FirstOrDefault(list);
-            return view.PopupMenuAsync(items, title);
-        }
-
-        //https://github.com/CommunityToolkit/Maui/issues/1516
+        /// <summary>
+        /// 在触发控件旁弹出菜单。
+        /// </summary>
+        /// <param name="view">触发控件，菜单贴着它的下边缘/右边缘显示。</param>
+        /// <param name="items">菜单项；为空时直接返回 -1，不弹空菜单。</param>
+        /// <param name="title">标题，可空。</param>
+        /// <returns>选中项下标；取消为 -1。</returns>
         public static async Task<int> PopupMenuAsync(this View view, IEnumerable<PopupMenuItem> items, string title = null)
         {
-            ArgumentNullException.ThrowIfNull(items);
-            if(!items.Any())
+            List<PopupMenuItem> list = items?.Where(p => p != null).ToList() ?? new List<PopupMenuItem>();
+            if (list.Count == 0 || view == null)
             {
-                throw new ArgumentException("没有提供任何菜单项", nameof(items));
-            }
-            Popup<int?> ppp = new Popup<int?>
-            {
-                CanBeDismissedByTappingOutsideOfPopup = true,
-            };
-            var template = new DataTemplate(() =>
-            {
-                TextCell tc = new TextCell();
-                tc.SetBinding(TextCell.TextProperty, new Binding(nameof(PopupMenuItem.Text)));
-                tc.SetBinding(TextCell.DetailProperty, new Binding(nameof(PopupMenuItem.Detail)));
-                tc.SetBinding(TextCell.IsEnabledProperty, new Binding(nameof(PopupMenuItem.IsEnabled)));
-                tc.SetAppThemeColor(TextCell.TextColorProperty, Colors.Black, Colors.White);
-                return tc;
-            });
-            ListView list = new ListView()
-            {
-                BackgroundColor = Colors.Transparent,
-                SelectionMode = ListViewSelectionMode.None,
-                HorizontalOptions = LayoutOptions.Fill,
-                ItemsSource = items,
-                ItemTemplate = template,
-                WidthRequest = 200,
-                VerticalOptions = LayoutOptions.Center,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Never,
-                SeparatorVisibility = SeparatorVisibility.None
-            };
-            list.ItemTapped += List_ItemTapped;
-
-            void List_ItemTapped(object sender, ItemTappedEventArgs e)
-            {
-                list.ItemTapped -= List_ItemTapped;
-                ppp.TryClose(e.ItemIndex);
-            }
-
-            VerticalStackLayout layout = new VerticalStackLayout()
-            {
-                Margin = new Thickness(8),
-            };
-            if (title != null)
-            {
-                Label titleLabel = new Label()
-                {
-                    Text = title,
-                    FontSize = 24,
-                    Margin = new Thickness(8, 0, 0, 0),
-                    TextColor = Colors.Gray
-                };
-                layout.Add(titleLabel);
-            }
-            layout.Add(list);
-            Border bd = new Border()
-            {
-                Content = layout,
-                StrokeThickness = 0,
-                StrokeShape = new RoundRectangle()
-                {
-                    CornerRadius = new CornerRadius(4)
-                },
-                Shadow = new Shadow()
-                {
-                    Opacity = 0.6f
-                },
-            };
-            bd.SetAppThemeColor(Border.BackgroundColorProperty, Colors.White, Colors.Black);
-            ppp.Content = bd;
-            try
-            {
-                var result = await MainPage.Current.ShowPopupAsync<int?>(ppp,new PopupOptions()
-                {
-                    PageOverlayColor=Colors.Transparent,
-                });
-                return result.Result ?? -1;
-            }
-            catch (ObjectDisposedException)
-            {
-                // 忽略或记录日志
                 return -1;
             }
+
+            Page page = MainPage.Current;
+            if (page == null)
+            {
+                MauiLog.Write("popup-errors.log", "打开菜单失败：主页面尚未创建");
+                return -1;
+            }
+
+            IPopupMenuService service = App.Services?.GetService(typeof(IPopupMenuService)) as IPopupMenuService;
+            if (service == null)
+            {
+                MauiLog.Write("popup-errors.log", "打开菜单失败：IPopupMenuService 未注册");
+                return -1;
+            }
+
+            PopupMenuRequest request = new PopupMenuRequest
+            {
+                Items = list,
+                Title = title,
+                Anchor = GetPageRect(view, page),
+                // 页面尚未完成布局时宽高可能是 -1，服务会回落到屏幕尺寸
+                Screen = new PopupSize(page.Width, page.Height),
+            };
+
+            return await service.ShowMenuAsync(request);
         }
 
-        public class PopupMenuItem
+        /// <summary>
+        /// 累加每一级父元素的 Bounds 与 Translation，得到控件相对页面左上角的矩形。
+        /// </summary>
+        /// <remarks>
+        /// 这个算法不处理滚动容器里的内容偏移：滚动过的列表项会得到内容坐标而不是屏幕坐标。
+        /// 当前所有菜单调用点都不在滚动容器内；将来若在滚动列表里加菜单，需要换成平台层的屏幕坐标。
+        /// </remarks>
+        private static PopupRect GetPageRect(VisualElement element, Page page)
         {
-            public PopupMenuItem()
+            double x = 0;
+            double y = 0;
+            VisualElement current = element;
+            while (current != null && current != page)
             {
+                x += current.Bounds.X + current.TranslationX;
+                y += current.Bounds.Y + current.TranslationY;
+                current = current.Parent as VisualElement;
+            }
 
-            }
-            public PopupMenuItem(string text)
-            {
-                Text = text;
-            }
-            public string Detail { get; set; }
-            public bool IsEnabled { get; set; } = true;
-            public string Text { get; set; }
-            public object Tag { get; set; }
-            public static implicit operator PopupMenuItem(string text) => new PopupMenuItem(text);
+            return new PopupRect(
+                x,
+                y,
+                Math.Max(0, element.Width),
+                Math.Max(0, element.Height));
         }
     }
 }

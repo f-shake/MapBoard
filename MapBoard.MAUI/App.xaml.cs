@@ -2,6 +2,7 @@
 using Esri.ArcGISRuntime;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
+using MapBoard.Diagnostics;
 using MapBoard.IO;
 using MapBoard.Mapping;
 using MapBoard.Views;
@@ -22,9 +23,21 @@ namespace MapBoard
             MainPage = new MainPage();
         }
 
+        /// <summary>
+        /// 应用级服务容器。B10 只注册了 <c>IPopupMenuService</c>，B11 迁 ViewModel 时再扩展。
+        /// </summary>
+        public static IServiceProvider Services => IPlatformApplication.Current?.Services;
+
+        protected override void OnSleep()
+        {
+            base.OnSleep();
+            // 退出前把这一轮采集到的绑定失败汇总落盘/logcat，真机验收脚本靠它断言
+            BindingFailureCollector.Dump("sleep");
+        }
+
         public static void SaveConfigsAndStatus()
         {
-            Config.Instance.Save();
+            MobileConfig.Instance.Save();
             var map = MainMapView.Current;
             if (map.IsLoaded
                 && map.Layers != null

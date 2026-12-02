@@ -177,7 +177,7 @@ namespace MapBoard
 
             int currentStopID = ++stopID;
             await Task.Delay(1000 * 60 * 1);
-            if (Config.Instance.AutoQuit //开启自动退出
+            if (MobileConfig.Instance.AutoQuit //开启自动退出
                 && !isActive //Activity在后台
                 && currentStopID == stopID //当前方法启动时和当前运行行之间，没有发生再一次的OnStop
                 && AndroidTrackService.IsRunning == false) //没有在记录轨迹

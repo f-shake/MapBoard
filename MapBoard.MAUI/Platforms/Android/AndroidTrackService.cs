@@ -76,7 +76,7 @@ public class AndroidTrackService : Service
         trackService.Start();
 
         timer = App.Current.Dispatcher.CreateTimer();
-        timer.Interval = TimeSpan.FromSeconds(Config.Instance.TrackNotificationUpdateTimeSpan);
+        timer.Interval = TimeSpan.FromSeconds(MobileConfig.Instance.TrackNotificationUpdateTimeSpan);
         timer.Tick += Timer_Tick;
         timer.Start();
         UpdateNotification();

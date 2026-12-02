@@ -11,13 +11,13 @@ public partial class SettingPopup : Popup
 {
     public SettingPopup()
     {
-        BindingContext = Config.Instance;
+        BindingContext = MobileConfig.Instance;
         InitializeComponent();
     }
 
     private void CloseButton_Click(object sender, EventArgs e)
     {
-        Config.Instance.Save();
+        MobileConfig.Instance.Save();
         this.TryClose();
     }
 

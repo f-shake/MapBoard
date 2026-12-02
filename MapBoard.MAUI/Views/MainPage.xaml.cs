@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Rasters;
@@ -31,7 +31,8 @@ using MapBoard.Mapping.Model;
 using System.Xml.Linq;
 using MapBoard.IO;
 using CommunityToolkit.Maui.Alerts;
-using static MapBoard.Views.PopupMenu;
+using MapBoard.Diagnostics;
+using MapBoard.Presentation.Models;
 using CommunityToolkit.Maui.Views;
 using MapBoard.Models;
 using System.Collections.ObjectModel;
@@ -216,10 +217,10 @@ namespace MapBoard.Views
             var file = Directory.EnumerateFiles(FolderPaths.LogsPath, "Crash*.log")
                 .OrderByDescending(p => p)
                 .FirstOrDefault();
-            if (file != null && file != Config.Instance.LastCrashFile)
+            if (file != null && file != MobileConfig.Instance.LastCrashFile)
             {
-                Config.Instance.LastCrashFile = file;
-                Config.Instance.Save();
+                MobileConfig.Instance.LastCrashFile = file;
+                MobileConfig.Instance.Save();
                 await DisplayAlert("上一次崩溃", File.ReadAllText(file), "确定");
             }
         }
@@ -300,6 +301,9 @@ namespace MapBoard.Views
             await CheckCrashAsync();
 
             await MainMapView.Current.InitializeLocationDisplayAsync();
+
+            // 启动窗口到此结束：之后产生的绑定失败归到核心流程那一段
+            BindingFailureCollector.Dump("startup");
         }
 
         private void Current_MapLoaded(object sender, EventArgs e)
@@ -319,13 +323,13 @@ namespace MapBoard.Views
 
         private void InitializeFromConfigs()
         {
-            SetScreenAlwaysOn(Config.Instance.ScreenAlwaysOn);
-            Config.Instance.PropertyChanged += (s, e) =>
+            SetScreenAlwaysOn(MobileConfig.Instance.ScreenAlwaysOn);
+            MobileConfig.Instance.PropertyChanged += (s, e) =>
             {
                 switch (e.PropertyName)
                 {
-                    case nameof(Config.ScreenAlwaysOn):
-                        SetScreenAlwaysOn(Config.Instance.ScreenAlwaysOn);
+                    case nameof(MobileConfig.ScreenAlwaysOn):
+                        SetScreenAlwaysOn(MobileConfig.Instance.ScreenAlwaysOn);
                         break;
                 }
             };
@@ -430,7 +434,7 @@ namespace MapBoard.Views
                     break;
                 case 2:
                     SettingPopup popup2 = new SettingPopup();
-                    this.ShowPopup(popup2);
+                    await this.ShowPopupAsync(popup2);
                     break;
                 case 3:
                     if (TrackService.Current != null)
