@@ -39,17 +39,30 @@ namespace MapBoard.UI.GpxToolbox
     /// </summary>
     public partial class GpxWindow : MainWindowBase
     {
-        public GpxWindow()
+        private readonly IFolderPaths folderPaths;
+        private readonly IMapViewRegistry mapViewRegistry;
+
+        /// <summary>
+        /// 构造函数。依赖由组合根的容器解析注入（B11.1 起不再经静态服务定位）。
+        /// </summary>
+        public GpxWindow(ILoggerAdapter logger, IDialogService dialogService, ISettingsService settings, IFolderPaths folderPaths, IMapViewRegistry mapViewRegistry, MapViewPanelServices panelServices)
         {
-            ViewModel = new GpxWindowViewModel(
-                AppServices.GetService<ILoggerAdapter>(),
-                AppServices.GetRequiredService<IDialogService>());
+            this.folderPaths = folderPaths ?? throw new ArgumentNullException(nameof(folderPaths));
+            this.mapViewRegistry = mapViewRegistry ?? throw new ArgumentNullException(nameof(mapViewRegistry));
+            Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            ViewModel = new GpxWindowViewModel(logger, dialogService ?? throw new ArgumentNullException(nameof(dialogService)));
             InitializeComponent();
+            arcMap.Settings = Settings;
+            arcMap.MapViewRegistry = mapViewRegistry;
+            if (panelServices == null)
+            {
+                throw new ArgumentNullException(nameof(panelServices));
+            }
             DataContext = ViewModel;
             arcMap.Tracks = ViewModel.Tracks;
             ListViewHelper<TrackInfo> lvwHelper = new ListViewHelper<TrackInfo>(lvwFiles);
             lvwHelper.EnableDragAndDropItem();
-            mapInfo.Initialize(arcMap);
+            mapInfo.Initialize(arcMap, panelServices);
             ViewModel.TrackSelectionChanged += ViewModel_TrackSelectionChanged;
         }
 
@@ -96,7 +109,7 @@ namespace MapBoard.UI.GpxToolbox
             }
             else
             {
-                IReadOnlyList<string> files = await ViewModel.LoadHistoryAsync(FolderPaths.TrackHistoryPath);
+                IReadOnlyList<string> files = await ViewModel.LoadHistoryAsync(folderPaths.TrackHistoryPath);
                 if (files.Count > 0)
                 {
                     await LoadGpxFilesAsync(files.ToList());
@@ -140,7 +153,7 @@ namespace MapBoard.UI.GpxToolbox
 
         private async void Window_Closing(object sender, CancelEventArgs e)
         {
-            await ViewModel.SaveHistoryAsync(FolderPaths.TrackHistoryPath);
+            await ViewModel.SaveHistoryAsync(folderPaths.TrackHistoryPath);
             ViewModel.ClearTracks();
             // GPX 窗口可以反复开关，必须主动拆解，否则每次都会留下一个被事件链钉住的地图视图（B7）
             arcMap.Teardown();
@@ -225,7 +238,7 @@ namespace MapBoard.UI.GpxToolbox
                     else if (path.EndsWith(".png"))
                     {
                         // 只导出地图本身（图表已移除），水印裁切由运行时统一处理
-                        using Bitmap bitmap = await arcMap.GetImageAsync(GeoViewHelper.GetWatermarkThickness());
+                        using Bitmap bitmap = await arcMap.GetImageAsync(GeoViewHelper.GetWatermarkThickness(Settings));
                         bitmap.Save(path);
                     }
                     else

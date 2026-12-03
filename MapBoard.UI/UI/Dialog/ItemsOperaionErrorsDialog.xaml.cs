@@ -13,11 +13,11 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class ItemsOperaionErrorsDialog : CommonDialog
     {
-        public ItemsOperaionErrorsDialog(string title, ICollection<ItemsOperationError> errors)
+        public ItemsOperaionErrorsDialog(string title, ICollection<ItemsOperationError> errors, ISettingsService settings)
         {
             ViewModel = new ItemsOperationErrorsViewModel(title, errors)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = settings ?? throw new System.ArgumentNullException(nameof(settings)),
             };
             InitializeComponent();
             DataContext = ViewModel;
@@ -33,14 +33,15 @@ namespace MapBoard.UI.Dialog
         /// </summary>
         /// <param name="title"></param>
         /// <param name="errors"></param>
+        /// <param name="settings">设置（对话框里的平滑滚动等按它取；必填，漏传会编译失败）</param>
         /// <returns></returns>
-        public async static Task TryShowErrorsAsync(string title, ICollection<ItemsOperationError> errors)
+        public async static Task TryShowErrorsAsync(string title, ICollection<ItemsOperationError> errors, ISettingsService settings)
         {
             if (errors == null || errors.Count == 0)
             {
                 return;
             }
-            await new ItemsOperaionErrorsDialog(title, errors).ShowAsync();
+            await new ItemsOperaionErrorsDialog(title, errors, settings).ShowAsync();
         }
     }
 }

@@ -1,11 +1,12 @@
-﻿using MapBoard.Model;
+using MapBoard.Model;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 
 namespace MapBoard.Presentation.Services
 {
     /// <summary>
-    /// 设置的读写入口。ViewModel 不直接碰 <c>Config.Instance</c>，否则单测里没法替换。
+    /// 设置的读写入口。ViewModel 不直接碰静态设置单例，否则单测里没法替换。
     /// </summary>
     /// <remarks>
     /// 成员按「B9 真的用到了」逐个加：桌面端的设置页把 <c>Config</c> 的二十多个属性直接绑在界面上，
@@ -171,8 +172,28 @@ namespace MapBoard.Presentation.Services
         int Theme { get; set; }
 
         /// <summary>
+        /// 主题变化。即使设置成同值也会触发一次（主题需要重刷），不能只看 <see cref="INotifyPropertyChanged"/>。
+        /// </summary>
+        event EventHandler ThemeChanged;
+
+        /// <summary>
+        /// 最近一次加载配置的异常；null 表示正常。
+        /// </summary>
+        Exception LoadError { get; }
+
+        /// <summary>
         /// 立即把设置落盘。
         /// </summary>
         void Save();
+
+        /// <summary>
+        /// 把当前设置写到指定路径（导出 .mbconfig）。
+        /// </summary>
+        void Save(string path);
+
+        /// <summary>
+        /// 从指定配置文件读入并覆盖当前设置（导入 .mbconfig）。
+        /// </summary>
+        void LoadFrom(string path);
     }
 }

@@ -2,6 +2,7 @@ using CommunityToolkit.Maui;
 using Esri.ArcGISRuntime.Maui;
 using Esri.ArcGISRuntime.Toolkit.Maui;
 using MapBoard.Diagnostics;
+using MapBoard.IO;
 using MapBoard.Presentation.Services;
 using MapBoard.Presentation.ViewModels.Mobile;
 using MapBoard.Services;
@@ -60,12 +61,19 @@ namespace MapBoard
         /// </summary>
         private static void RegisterServices(IServiceCollection services)
         {
+            // B11.1：路径集合由组合根创建一次。原来 Core 的静态 FolderPaths 在“第一次碰到类型”时
+            // 就建目录，现在最早在这里建好，之后 MobileConfig/日志/轨迹/地图包都用同一实例。
+            MobileStoragePaths storagePaths = MobileStoragePaths.CreateForCurrentPlatform();
+            storagePaths.EnsureDirectories();
+            MauiLog.Configure(storagePaths.LogsPath);
+
             // 设置：同一个 MobileConfig 实例既是配置对象也是共享契约的实现
-            MobileConfig config = MobileConfig.Load();
+            MobileConfig config = MobileConfig.Load(storagePaths.ConfigPath);
             services.AddSingleton(config);
             services.AddSingleton<IMobileSettingsService>(config);
 
-            services.AddSingleton<IMobileStoragePaths, MobileStoragePaths>();
+            services.AddSingleton<IFolderPaths>(storagePaths);
+            services.AddSingleton<IMobileStoragePaths>(storagePaths);
             services.AddSingleton<IMapViewAccessor, MapViewAccessor>();
             services.AddSingleton<ISafeAreaService, SafeAreaService>();
 

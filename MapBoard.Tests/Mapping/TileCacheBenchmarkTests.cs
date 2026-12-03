@@ -24,12 +24,13 @@ namespace MapBoard.Tests.Mapping
         [Fact]
         public async Task RentReturn_IsFasterThanCreatingNewContextPerQuery()
         {
-            // 建库（测试宿主的缓存目录下建一份 tiles.db，不影响真实数据目录）
+            // 建库（测试宿主的临时缓存目录下建一份 tiles.db，不影响真实数据目录）
+            TestTileCache.EnsureInitialized();
             await TileCacheDbContext.InitializeAsync();
 
             double rawMs = await MeasureAsync(() =>
             {
-                using TileCacheDbContext context = new TileCacheDbContext();
+                using TileCacheDbContext context = new TileCacheDbContext(TestTileCache.DatabasePath);
                 return context.Tiles.Count();
             });
 

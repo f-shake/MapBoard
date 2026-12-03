@@ -17,15 +17,8 @@ namespace MapBoard.UI.Extension
     /// </summary>
     public partial class ReGeoCodePanel : ExtensionPanelBase
     {
-        private readonly IReGeoCodeService reGeoService;
-        private readonly IDialogService dialog;
-        private readonly ILoggerAdapter logger;
-
         public ReGeoCodePanel()
         {
-            reGeoService = AppServices.GetRequiredService<IReGeoCodeService>();
-            dialog = AppServices.GetRequiredService<IDialogService>();
-            logger = AppServices.GetService<ILoggerAdapter>();
             InitializeComponent();
             Loaded += ReGeoCodePanel_Loaded;
             Unloaded += ReGeoCodePanel_Unloaded;
@@ -40,14 +33,14 @@ namespace MapBoard.UI.Extension
         protected override void OnViewInitialized()
         {
             ViewModel = new ReGeoCodePanelViewModel(
-                reGeoService,
+                Services.ReGeoCode,
                 new OverlayService(MapView as IMapBoardGeoView),
-                dialog,
-                logger,
+                Services.Dialogs,
+                Services.Logger,
                 p => p.ToMapPoint(),
                 SupportsMapPicking)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = Services.Settings,
             };
             DataContext = ViewModel;
             SubscribeLocationDisplay();
@@ -109,14 +102,14 @@ namespace MapBoard.UI.Extension
             {
                 if (mapView.LocationDisplay.Location == null)
                 {
-                    _ = dialog.ShowErrorAsync("目前还未成功定位");
+                    _ = Services.Dialogs.ShowErrorAsync("目前还未成功定位");
                     return;
                 }
                 ViewModel.SetPointFromLocation(mapView.LocationDisplay.MapLocation);
             }
             else
             {
-                _ = dialog.ShowErrorAsync("不支持该地图");
+                _ = Services.Dialogs.ShowErrorAsync("不支持该地图");
             }
         }
 

@@ -16,11 +16,11 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class SelectLayerDialog : CommonDialog
     {
-        public SelectLayerDialog(MapLayerCollection layers, Func<MapLayerInfo, bool> filter, bool excludeSelectedLayer)
+        public SelectLayerDialog(MapLayerCollection layers, Func<MapLayerInfo, bool> filter, bool excludeSelectedLayer, ISettingsService settings)
         {
             ViewModel = new SelectLayerViewModel(layers, filter, excludeSelectedLayer)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = settings,
             };
             ViewModel.SelectedLayer = ViewModel.Layers.FirstOrDefault();
             InitializeComponent();

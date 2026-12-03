@@ -64,6 +64,11 @@ namespace MapBoard.UI
         public MainMapView MapView { get; private set; }
 
         /// <summary>
+        /// 共享依赖集合（XAML 实例化，由主窗口 Initialize 转交）。
+        /// </summary>
+        private MapViewPanelServices services;
+
+        /// <summary>
         /// 图层集合（拖放、占位删除后保存用）。
         /// </summary>
         public MapLayerCollection Layers => MapView?.Layers;
@@ -71,24 +76,25 @@ namespace MapBoard.UI
         /// <summary>
         /// 初始化。
         /// </summary>
-        public void Initialize(MainMapView mapView)
+        public void Initialize(MainMapView mapView, MapViewPanelServices services)
         {
             if (mapView == null)
             {
                 throw new ArgumentNullException(nameof(mapView));
             }
             MapView = mapView;
+            this.services = services ?? throw new ArgumentNullException(nameof(services));
             ViewModel = new LayerListPanelViewModel(
                 mapView.Layers,
-                AppServices.GetRequiredService<ISettingsService>(),
-                AppServices.GetService<ILoggerAdapter>());
+                services.Settings,
+                services.Logger);
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
             DataContext = ViewModel;
             SetListDataTemplate();
             UpdateView();
             SyncSelectionFromViewModel();
             //初始化图层列表相关操作
-            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, mapView);
+            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, mapView, services.Settings, services.FolderPaths, services.DialogFactory);
         }
 
         /// <summary>
@@ -102,14 +108,14 @@ namespace MapBoard.UI
             }
             ViewModel = new LayerListPanelViewModel(
                 MapView.Layers,
-                AppServices.GetRequiredService<ISettingsService>(),
-                AppServices.GetService<ILoggerAdapter>());
+                services.Settings,
+                services.Logger);
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
             DataContext = ViewModel;
             SetListDataTemplate();
             UpdateView();
             SyncSelectionFromViewModel();
-            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, MapView);
+            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, MapView, services.Settings, services.FolderPaths, services.DialogFactory);
         }
 
         /// <summary>

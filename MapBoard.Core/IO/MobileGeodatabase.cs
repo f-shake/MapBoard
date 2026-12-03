@@ -21,7 +21,12 @@ namespace MapBoard.IO
     {
         public const string MgdbFileName = "layers.geodatabase";
 
-        public readonly static string MgdbFilePath = Path.Combine(FolderPaths.DataPath, MgdbFileName);
+        private static string dataDirectory;
+
+        /// <summary>
+        /// 工程数据库文件路径。数据目录由 <see cref="InitializeAsync"/> 注入（B11.1 之前读静态 FolderPaths）。
+        /// </summary>
+        public static string MgdbFilePath => dataDirectory == null ? null : Path.Combine(dataDirectory, MgdbFileName);
 
         public static Geodatabase Current { get; private set; }
 
@@ -66,15 +71,22 @@ namespace MapBoard.IO
         /// <summary>
         /// 初始化数据库连接。库文件存在但打不开时：改名保留原文件（不销毁证据），记录错误，然后新建空库让程序可用。
         /// </summary>
-        public static async Task InitializeAsync()
+        /// <param name="dataPath">数据目录（layers.geodatabase 所在目录）。由调用方注入，不再读全局路径。</param>
+        public static async Task InitializeAsync(string dataPath)
         {
+            if (string.IsNullOrEmpty(dataPath))
+            {
+                throw new ArgumentException("数据目录不能为空", nameof(dataPath));
+            }
+            dataDirectory = dataPath;
+
             Close();
             LastOpenError = null;
             LastQuarantinedFile = null;
 
-            if (!Directory.Exists(FolderPaths.DataPath))
+            if (!Directory.Exists(dataPath))
             {
-                Directory.CreateDirectory(FolderPaths.DataPath);
+                Directory.CreateDirectory(dataPath);
             }
 
             if (!File.Exists(MgdbFilePath))

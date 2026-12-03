@@ -15,17 +15,26 @@ namespace MapBoard.UI.Services
     /// </remarks>
     public sealed class Navigator : INavigator
     {
+        private readonly ISettingsService settings;
+        private readonly WindowFactory windows;
+
+        public Navigator(ISettingsService settings, WindowFactory windows)
+        {
+            this.settings = settings ?? throw new System.ArgumentNullException(nameof(settings));
+            this.windows = windows ?? throw new System.ArgumentNullException(nameof(windows));
+        }
+
         /// <inheritdoc />
         public Task RestartMainWindowAsync()
         {
-            Config.Instance.Save();
+            settings.Save();
             Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             (Application.Current.MainWindow as MainWindow)?.Close(true);
             foreach (Window window in Application.Current.Windows.Cast<Window>().ToList())
             {
                 window.Close();
             }
-            Application.Current.MainWindow = new MainWindow();
+            Application.Current.MainWindow = windows.CreateMainWindow();
             Application.Current.MainWindow.Show();
             Application.Current.ShutdownMode = ShutdownMode.OnLastWindowClose;
             return Task.CompletedTask;

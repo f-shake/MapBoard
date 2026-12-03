@@ -673,6 +673,26 @@ namespace MapBoard.Tests.Presentation
             await item.LoadGpxAsync();
 
             Assert.Equal("轨迹一", item.Gpx.Name);
+            // R11：文件没有 <time>，加载后要保留文件时间，不能变成 0001-01-01
+            Assert.Equal(lastWriteTime, item.Gpx.Time);
+        }
+
+        [Fact]
+        public async Task GpxFileItem_LoadGpxAsync_UsesParsedTimeWhenPresent()
+        {
+            using Context context = new();
+            DateTime lastWriteTime = new DateTime(2026, 12, 3, 10, 30, 0);
+            const string timeGpx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><gpx version=\"1.1\" creator=\"MapBoardTests\">" +
+                "<metadata><name>轨迹二</name><time>2026-12-03T02:30:00.000Z</time></metadata></gpx>";
+            string path = context.WriteGpx("track_time.gpx", timeGpx, lastWriteTime);
+
+            GpxFileItem item = new GpxFileItem(path);
+            await item.LoadGpxAsync();
+
+            Assert.Equal("轨迹二", item.Gpx.Name);
+            Assert.Equal(new DateTime(2026, 12, 3, 2, 30, 0, DateTimeKind.Utc).ToUniversalTime(), item.Gpx.Time.ToUniversalTime());
+            // 文件时间本身不变（列表排序仍按它）
+            Assert.Equal(lastWriteTime, item.Time);
         }
 
         [Fact]

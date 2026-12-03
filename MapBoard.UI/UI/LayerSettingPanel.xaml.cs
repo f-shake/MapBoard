@@ -1,4 +1,4 @@
-﻿using MapBoard.Mapping;
+using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.Presentation.Services;
@@ -25,9 +25,7 @@ namespace MapBoard.UI
     /// </summary>
     public partial class LayerSettingPanel : UserControlBase
     {
-        private readonly ISettingsService settings;
-        private readonly IDialogService dialog;
-        private readonly ILoggerAdapter logger;
+        private MapViewPanelServices services;
 
         private MainMapView mapView;
 
@@ -38,9 +36,6 @@ namespace MapBoard.UI
             // （与 ExtensionPanelBase 的做法一致）。Initialize() 里再换成 ViewModel。
             DataContext = null;
 
-            settings = AppServices.GetRequiredService<ISettingsService>();
-            dialog = AppServices.GetRequiredService<IDialogService>();
-            logger = AppServices.GetService<ILoggerAdapter>();
             InitializeComponent();
             Fonts = [.. FontFamily.FamilyNames.Values];
 
@@ -62,12 +57,13 @@ namespace MapBoard.UI
         /// 初始化面板。
         /// </summary>
         /// <param name="mapView">地图视图。只用于订阅图层集合变化与读取当前比例尺。</param>
-        public void Initialize(MainMapView mapView)
+        public void Initialize(MainMapView mapView, MapViewPanelServices services)
         {
             this.mapView = mapView;
-            ViewModel = new LayerSettingPanelViewModel(mapView.Layers, dialog, logger)
+            this.services = services ?? throw new System.ArgumentNullException(nameof(services));
+            ViewModel = new LayerSettingPanelViewModel(mapView.Layers, services.Dialogs, services.Logger)
             {
-                Settings = settings,
+                Settings = services.Settings,
             };
             DataContext = ViewModel;
             LoadStyles();
@@ -341,7 +337,7 @@ namespace MapBoard.UI
             }
             catch (Exception ex)
             {
-                await dialog.ShowErrorAsync(ex, "应用属性失败");
+                await services.Dialogs.ShowErrorAsync(ex, "应用属性失败");
             }
         }
     }

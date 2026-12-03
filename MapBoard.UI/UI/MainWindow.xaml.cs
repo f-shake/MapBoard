@@ -91,19 +91,54 @@ namespace MapBoard.UI
         /// </summary>
         private Exception extensionLoadError;
 
+        private readonly IFolderPaths folderPaths;
+        private readonly IDialogService dialogService;
+        private readonly IMapFileService mapFileService;
+        private readonly INotificationService notificationService;
+        private readonly ILoadingService loadingService;
+        private readonly ILoggerAdapter logger;
+        private readonly DialogFactory dialogFactory;
+        private readonly WindowFactory windowFactory;
+        private readonly IMapViewRegistry mapViewRegistry;
+        private readonly MapViewPanelServices panelServices;
+
         #endregion 属性和字段
 
         #region 基本方法
 
         /// <summary>
-        /// 构造函数
+        /// 构造函数。依赖由组合根的容器解析注入（B11.1 起不再经静态服务定位）。
         /// </summary>
-        public MainWindow()
+        public MainWindow(
+            IFolderPaths folderPaths,
+            ISettingsService settings,
+            IMapFileService mapFileService,
+            IDialogService dialogService,
+            INotificationService notificationService,
+            ILoadingService loadingService,
+            ILoggerAdapter logger,
+            ExtensionService extensionService,
+            DialogFactory dialogFactory,
+            WindowFactory windowFactory,
+            IMapViewRegistry mapViewRegistry,
+            MapViewPanelServices panelServices)
         {
+            this.folderPaths = folderPaths ?? throw new ArgumentNullException(nameof(folderPaths));
+            this.dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
+            this.mapFileService = mapFileService ?? throw new ArgumentNullException(nameof(mapFileService));
+            this.notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
+            this.loadingService = loadingService ?? throw new ArgumentNullException(nameof(loadingService));
+            this.logger = logger;
+            this.dialogFactory = dialogFactory ?? throw new ArgumentNullException(nameof(dialogFactory));
+            this.windowFactory = windowFactory ?? throw new ArgumentNullException(nameof(windowFactory));
+            this.mapViewRegistry = mapViewRegistry ?? throw new ArgumentNullException(nameof(mapViewRegistry));
+            this.panelServices = panelServices ?? throw new ArgumentNullException(nameof(panelServices));
+            Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+
             Exception extensionEx = null;
             try
             {
-                ExtensionUtility.LoadExtensions();
+                (extensionService ?? throw new ArgumentNullException(nameof(extensionService))).LoadExtensions();
             }
             catch (Exception ex)
             {
@@ -113,7 +148,10 @@ namespace MapBoard.UI
             }
             InitializeComponent();
 
-            mapInfo.Initialize(arcMap);
+            arcMap.FolderPaths = folderPaths;
+            arcMap.Settings = Settings;
+            arcMap.MapViewRegistry = mapViewRegistry;
+            mapInfo.Initialize(arcMap, panelServices);
             // ViewModel 要等 arcMap.LoadAsync() 之后才建得出来（交互门面在加载结束时才有实例）。
             // 在那之前把 DataContext 置空：否则 XAML 里的绑定会先对着窗口自身求解一次，
             // 为每个已迁到 ViewModel 的属性记一条“找不到属性”的绑定错误（会算进绑定基线）。
@@ -132,29 +170,33 @@ namespace MapBoard.UI
         protected override async Task InitializeAsync()
         {
             //加载地图
+            // 目录集合与设置已在构造函数注入地图视图；这里只需触发加载
             await arcMap.LoadAsync();
+            mapViewRegistry.Register(arcMap);
 
             // ViewModel 必须等地图加载完成之后才建：交互门面在 LoadAsync 的末尾才被创建，
             // 而就绪状态、绘制按钮形态都要从门面读
             ViewModel = new MainWindowViewModel(
                 arcMap.Layers,
                 arcMap.Interaction,
-                AppServices.GetRequiredService<IMapFileService>(),
-                AppServices.GetRequiredService<IDialogService>(),
-                AppServices.GetRequiredService<INotificationService>(),
-                AppServices.GetRequiredService<ILoadingService>(),
-                AppServices.GetService<ILoggerAdapter>())
+                mapFileService,
+                dialogService,
+                notificationService,
+                loadingService,
+                folderPaths,
+                logger)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = Settings,
             };
             DataContext = ViewModel;
 
-            layerSettings.Initialize(arcMap);
-            layersPanel.Initialize(arcMap);
+            layerSettings.Initialize(arcMap, panelServices);
+            layersPanel.Initialize(arcMap, panelServices);
             //初始化各操作工具条
             foreach (var bar in grdCenter.Children.OfType<BarBase>())
             {
                 bar.MapView = arcMap;
+                bar.DialogFactory = dialogFactory;
                 bar.Initialize();
             }
 
@@ -211,18 +253,18 @@ namespace MapBoard.UI
                 await CommonDialog.ShowErrorDialogAsync(
                     $"图层配置已损坏，已保留为“{Path.GetFileName(arcMap.Layers.LayerConfigQuarantinePath)}”，本次以空图层列表启动。");
             }
-            if (Config.LoadError != null)
+            if (Settings.LoadError != null)
             {
-                await CommonDialog.ShowErrorDialogAsync(Config.LoadError, "配置文件加载错误，将使用默认配置");
+                await CommonDialog.ShowErrorDialogAsync(Settings.LoadError, "配置文件加载错误，将使用默认配置");
             }
             ItemsOperationErrorCollection errors;
             if ((errors = arcMap.BaseMapLoadErrors) != null)
             {
-                await ItemsOperaionErrorsDialog.TryShowErrorsAsync("部分底图加载失败", errors);
+                await ItemsOperaionErrorsDialog.TryShowErrorsAsync("部分底图加载失败", errors, Settings);
             }
             if ((errors = arcMap.Layers.LoadErrors).Count > 0)
             {
-                await ItemsOperaionErrorsDialog.TryShowErrorsAsync("部分图层加载失败", errors);
+                await ItemsOperaionErrorsDialog.TryShowErrorsAsync("部分图层加载失败", errors, Settings);
             }
         }
 
@@ -264,10 +306,14 @@ namespace MapBoard.UI
             if (ViewModel == null)
             {
                 // 初始化连 ViewModel 都没走到（例如地图加载失败）：只把设置落盘，不动图层数据也不备份
-                Config.Save();
+                Settings.Save();
                 Hide();
                 closing = true;
                 arcMap?.Teardown();
+                if (arcMap != null)
+                {
+                    mapViewRegistry.Unregister(arcMap);
+                }
                 Close();
                 return;
             }
@@ -283,6 +329,7 @@ namespace MapBoard.UI
             // 备份完成之后才拆解：拆解会退订 Config、停掉交互门面并把自己从视图注册表里摘掉，
             // 但不碰图层数据。取消这一步，重开主窗口时旧地图视图会被事件链一直钉住（B7）
             arcMap.Teardown();
+            mapViewRegistry.Unregister(arcMap);
             Close();
         }
 
@@ -325,11 +372,11 @@ namespace MapBoard.UI
             {
                 if (fileCount > 0)
                 {
-                    await IOUtility.DropFilesAsync(files, arcMap.Layers);
+                    await IOUtility.DropFilesAsync(files, arcMap.Layers, folderPaths, windowFactory, Settings);
                 }
                 else
                 {
-                    await IOUtility.DropFoldersAsync(files, arcMap.Layers);
+                    await IOUtility.DropFoldersAsync(files, arcMap.Layers, folderPaths, windowFactory, Settings);
                 }
             }, "正在导入");
         }
@@ -362,7 +409,7 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private void SettingButton_Click(object sender, RoutedEventArgs e)
         {
-            new SettingDialog(this, arcMap.Layers).ShowDialog();
+            dialogFactory.Create<SettingDialog>(this, arcMap.Layers, 0).ShowDialog();
         }
 
         /// <summary>
@@ -412,7 +459,7 @@ namespace MapBoard.UI
         /// <param name="e"></param>
         private void GpxMenu_Click(object sender, RoutedEventArgs e)
         {
-            new GpxToolbox.GpxWindow().Show();
+            windowFactory.CreateGpxWindow().Show();
         }
 
         #endregion 菜单栏操作
@@ -426,7 +473,7 @@ namespace MapBoard.UI
         /// <param name="args"></param>
         private async void CreateMgdbLayerButton_Click(object sender, RoutedEventArgs e)
         {
-            await CreateLayerDialog.OpenCreateDialog<MgdbMapLayerInfo>(arcMap.Layers);
+            await CreateLayerDialog.OpenCreateDialog<MgdbMapLayerInfo>(arcMap.Layers, dialogFactory);
             arcMap.Layers.Save();
         }
 

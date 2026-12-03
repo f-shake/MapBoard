@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using MapBoard.UI.Services;
 using MapBoard.Wpf;
 
 namespace MapBoard.UI.Bar
@@ -88,6 +89,11 @@ namespace MapBoard.UI.Bar
         /// 地图
         /// </summary>
         public MainMapView MapView { get; set; }
+
+        /// <summary>
+        /// 对话框工厂。XAML 实例化的条不能构造注入，由宿主窗口在 Initialize 之前转交（B11.1）。
+        /// </summary>
+        public DialogFactory DialogFactory { get; set; }
 
         /// <summary>
         /// 展开方向

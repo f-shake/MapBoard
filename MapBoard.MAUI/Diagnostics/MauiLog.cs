@@ -1,4 +1,3 @@
-using MapBoard.IO;
 using System;
 using System.IO;
 
@@ -15,11 +14,26 @@ namespace MapBoard.Diagnostics
     {
         private static readonly object Sync = new object();
 
+        private static string logsPath;
+
+        /// <summary>
+        /// 配置日志目录（组合根在启动早期调用一次；B11.1 起不再读 Core 的静态路径）。
+        /// </summary>
+        public static void Configure(string logsPath)
+        {
+            MauiLog.logsPath = logsPath;
+        }
+
         public static void Write(string fileName, string message)
         {
             try
             {
-                string directory = FolderPaths.LogsPath;
+                string directory = logsPath;
+                if (string.IsNullOrEmpty(directory))
+                {
+                    // 组合根还没配置时放弃落盘：日志自身不能反过来影响主流程
+                    return;
+                }
                 Directory.CreateDirectory(directory);
                 string line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}";
                 lock (Sync)

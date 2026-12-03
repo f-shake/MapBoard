@@ -31,7 +31,7 @@ namespace MapBoard.Tests.Dependencies
         [Fact]
         public void CoreAssembly_DoesNotReferenceLegacyFzStandardLib()
         {
-            string[] references = GetReferenceNames(typeof(FolderPaths).Assembly);
+            string[] references = GetReferenceNames(typeof(IFolderPaths).Assembly);
 
             Assert.DoesNotContain(LegacyAssemblyName, references);
         }
@@ -55,7 +55,7 @@ namespace MapBoard.Tests.Dependencies
         [Fact]
         public void CoreAndModel_ReferenceTheFzLibPackage()
         {
-            Assert.Contains(PackageAssemblyName, GetReferenceNames(typeof(FolderPaths).Assembly));
+            Assert.Contains(PackageAssemblyName, GetReferenceNames(typeof(IFolderPaths).Assembly));
             // Model 只在源码里少量用到 FzLib（如 ForEach），B7 把最后一处 List.ForEach 改成普通循环后，
             // 编译器不再把这个引用写进程序集元数据。这里改成查工程文件——要守的是“依赖声明还在”，
             // 不是“编译产物里恰好用到了”。

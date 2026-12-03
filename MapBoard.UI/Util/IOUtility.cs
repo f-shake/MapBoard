@@ -7,6 +7,7 @@ using Esri.ArcGISRuntime.UI.Controls;
 using MapBoard.Wpf.Dialog;
 using MapBoard.IO;
 using MapBoard.Model;
+using MapBoard.Presentation.Services;
 using MapBoard.Mapping;
 using MapBoard.Wpf.CommonDialog;
 using System;
@@ -23,6 +24,7 @@ using System.Windows.Media.Imaging;
 using MapBoard.Wpf;
 using MapBoard.Mapping.Model;
 using MapBoard.UI.Dialog;
+using MapBoard.UI.Services;
 using System.Drawing.Imaging;
 using MapBoard.UI.GpxToolbox;
 using Microsoft.Win32;
@@ -42,14 +44,15 @@ namespace MapBoard.Util
         /// </summary>
         /// <param name="files"></param>
         /// <param name="layers"></param>
+        /// <param name="paths">目录集合（GPX 导入的临时命名用）</param>
         /// <returns></returns>
-        public static async Task DropFilesAsync(string[] files, MapLayerCollection layers)
+        public static async Task DropFilesAsync(string[] files, MapLayerCollection layers, IFolderPaths paths, WindowFactory windows, ISettingsService settings)
         {
             try
             {
                 if (files.Count(p => p.EndsWith(".gpx")) == files.Length)
                 {
-                    await ImportGpxAsync(files, layers.Selected, layers);
+                    await ImportGpxAsync(files, layers.Selected, layers, paths, windows);
                 }
                 else if (files.Count(p => p.EndsWith(".mbmpkg")) == files.Length && files.Length == 1)
                 {
@@ -72,7 +75,7 @@ namespace MapBoard.Util
             }
             catch (Exception ex)
             {
-                ShowException(ex, "导入失败");
+                ShowException(ex, "导入失败", settings);
             }
         }
         /// <summary>
@@ -80,8 +83,9 @@ namespace MapBoard.Util
         /// </summary>
         /// <param name="folders"></param>
         /// <param name="layers"></param>
+        /// <param name="paths">目录集合（GPX 导入的临时命名用）</param>
         /// <returns></returns>
-        public static async Task DropFoldersAsync(string[] folders, MapLayerCollection layers)
+        public static async Task DropFoldersAsync(string[] folders, MapLayerCollection layers, IFolderPaths paths, WindowFactory windows, ISettingsService settings)
         {
             int index = await CommonDialog.ShowSelectItemDialogAsync("请选择目录中的文件类型", new SelectDialogItem[]
             {
@@ -104,7 +108,7 @@ namespace MapBoard.Util
 
                         case 1:
                             files = await EnumerateFilesAsync(folders, [".gpx"]);
-                            await ImportGpxAsync(files, layers.Selected, layers);
+                            await ImportGpxAsync(files, layers.Selected, layers, paths, windows);
                             break;
                         default:
                             break;
@@ -112,7 +116,7 @@ namespace MapBoard.Util
                 }
                 catch (Exception ex)
                 {
-                    ShowException(ex, "导入失败");
+                    ShowException(ex, "导入失败", settings);
                 }
             }
         }
@@ -126,7 +130,7 @@ namespace MapBoard.Util
         /// <param name="layers"></param>
         /// <param name="type"></param>
         /// <returns></returns>
-        public static async Task ExportLayerAsync(Window owner, string path, IMapLayerInfo layer, MapLayerCollection layers, ExportLayerType type)
+        public static async Task ExportLayerAsync(Window owner, string path, IMapLayerInfo layer, MapLayerCollection layers, ExportLayerType type, ISettingsService settings)
         {
             Debug.Assert(path != null);
             int skippedFeatures = 0;
@@ -167,7 +171,7 @@ namespace MapBoard.Util
             }
             catch (Exception ex)
             {
-                ShowException(ex, "导出失败");
+                ShowException(ex, "导出失败", settings);
             }
         }
 
@@ -180,7 +184,7 @@ namespace MapBoard.Util
         /// <param name="layers"></param>
         /// <param name="type"></param>
         /// <returns></returns>
-        public static async Task ExportMapAsync(Window owner, string path, MapView mapView, MapLayerCollection layers, ExportMapType type)
+        public static async Task ExportMapAsync(Window owner, string path, MapView mapView, MapLayerCollection layers, ExportMapType type, ISettingsService settings)
         {
             Debug.Assert(path != null);
             try
@@ -191,7 +195,7 @@ namespace MapBoard.Util
                         {
                             var visibleOnly = layers.Any(p => p.LayerVisible) && await CommonDialog.ShowYesNoDialogAsync("是否仅导出可见图层？");
                             var processLayers = layers.OfType<IMapLayerInfo>().Where(p => visibleOnly ? p.LayerVisible : true);
-                            var baseLayers = Config.Instance.BaseLayers
+                            var baseLayers = settings.BaseLayers
                             .Where(p => p.Enable && p.Visible && p.Type == BaseLayerType.WebTiledLayer)
                             .Select(p => p.Path);
                             // 不在这里吞异常：否则失败后还会继续走到下面的“导出成功”提示（D24）
@@ -200,7 +204,7 @@ namespace MapBoard.Util
                         break;
 
                     case ExportMapType.MapPackageFtp:
-                        Config.Instance.LastFTP = path;
+                        settings.LastFTP = path;
                         await SaveToFtpAsync(path, layers, m => { });
 
                         SnakeBar snake = new SnakeBar(Application.Current.MainWindow);
@@ -221,7 +225,7 @@ namespace MapBoard.Util
                         break;
 
                     case ExportMapType.Screenshot:
-                        await mapView.ExportImageAsync(path, ImageFormat.Png, GeoViewHelper.GetWatermarkThickness());
+                        await mapView.ExportImageAsync(path, ImageFormat.Png, GeoViewHelper.GetWatermarkThickness(settings));
 
                         break;
 
@@ -233,7 +237,7 @@ namespace MapBoard.Util
             }
             catch (Exception ex)
             {
-                ShowException(ex, "导出失败");
+                ShowException(ex, "导出失败", settings);
             }
         }
 
@@ -368,13 +372,13 @@ namespace MapBoard.Util
         /// <param name="mapView"></param>
         /// <param name="type"></param>
         /// <returns></returns>
-        public static async Task ImportGpxToLayerAsync(Window owner, string path, IMapLayerInfo layer, MainMapView mapView)
+        public static async Task ImportGpxToLayerAsync(Window owner, string path, IMapLayerInfo layer, MainMapView mapView, IFolderPaths paths, ISettingsService settings)
         {
             Debug.Assert(path != null);
 
             try
             {
-                IList<Feature> features = await Importer.ImportGpxAsync(path, layer);
+                IList<Feature> features = await Importer.ImportGpxAsync(path, layer, paths.DataPath);
                 SnakeBar snake = new SnakeBar(owner);
                 // D13：原来的返回值被丢弃，「查看」按钮永远拿不到要素；要素为空时按钮也不该出现
                 snake.ShowButton = features != null && features.Count > 0;
@@ -382,14 +386,14 @@ namespace MapBoard.Util
                 snake.ButtonClick += async (p1, p2) =>
                 {
                     var geom = features.Select(p => p.Geometry).CombineExtents();
-                    await mapView.ZoomToGeometryAsync(geom);
+                    await mapView.ZoomToGeometryAsync(geom, settings);
                 };
                 mapView.Layers.Save();
                 snake.ShowMessage("导入成功");
             }
             catch (Exception ex)
             {
-                ShowException(ex, "导入失败");
+                ShowException(ex, "导入失败", settings);
             }
         }
 
@@ -401,8 +405,10 @@ namespace MapBoard.Util
         /// <param name="layers"></param>
         /// <param name="type"></param>
         /// <param name="args"></param>
+        /// <param name="settings">设置（备份开关注解与份数）</param>
+        /// <param name="paths">目录集合（备份与工程配置目录）</param>
         /// <returns></returns>
-        public static async Task ImportMapAsync(Window owner, string path, MapLayerCollection layers, ImportMapType type, ProgressRingOverlayArgs args)
+        public static async Task ImportMapAsync(Window owner, string path, MapLayerCollection layers, ImportMapType type, ProgressRingOverlayArgs args, ISettingsService settings, IFolderPaths paths, WindowFactory windows)
         {
             Debug.Assert(path != null);
             try
@@ -411,11 +417,11 @@ namespace MapBoard.Util
                 {
                     case ImportMapType.MapPackageOverwrite:
                         args.SetMessage("正在备份当前地图");
-                        if (Config.Instance.BackupWhenReplace)
+                        if (settings.BackupWhenReplace)
                         {
                             try
                             {
-                                await Package.BackupAsync(layers, Config.Instance.MaxBackupCount);
+                                await Package.BackupAsync(layers, settings.MaxBackupCount, paths);
                             }
                             catch (Exception ex)
                             {
@@ -434,7 +440,7 @@ namespace MapBoard.Util
                         break;
 
                     case ImportMapType.Gpx:
-                        await ImportGpxAsync(new[] { path }, layers.Selected, layers);
+                        await ImportGpxAsync(new[] { path }, layers.Selected, layers, paths, windows);
                         break;
 
                     case ImportMapType.Shapefile:
@@ -461,7 +467,7 @@ namespace MapBoard.Util
 
                     case ImportMapType.GpxDir:
                         var gpxs = await EnumerateFilesAsync([path], [".gpx"]);
-                        await ImportGpxAsync(gpxs, null, layers);
+                        await ImportGpxAsync(gpxs, null, layers, paths, windows);
                         break;
 
                     case ImportMapType.PhotoDir:
@@ -475,7 +481,7 @@ namespace MapBoard.Util
             }
             catch (Exception ex)
             {
-                ShowException(ex, "导入失败");
+                ShowException(ex, "导入失败", settings);
             }
         }
 
@@ -662,8 +668,9 @@ namespace MapBoard.Util
         /// <param name="files"></param>
         /// <param name="layer"></param>
         /// <param name="layers"></param>
+        /// <param name="paths">目录集合（GPX 导入的临时命名用）</param>
         /// <returns></returns>
-        private static async Task ImportGpxAsync(IEnumerable<string> files, IMapLayerInfo layer, MapLayerCollection layers)
+        private static async Task ImportGpxAsync(IEnumerable<string> files, IMapLayerInfo layer, MapLayerCollection layers, IFolderPaths paths, WindowFactory windows)
         {
             List<SelectDialogItem> items = new List<SelectDialogItem>()
                 {
@@ -680,10 +687,8 @@ namespace MapBoard.Util
             int index = await CommonDialog.ShowSelectItemDialogAsync($"选择打开GPX文件的方式，共{files.Count()}个文件", items);
             if (index == 0)
             {
-                var win = new GpxWindow
-                {
-                    LoadFiles = files.ToArray()
-                };
+                var win = windows.CreateGpxWindow();
+                win.LoadFiles = files.ToArray();
                 win.Show();
                 win.BringToFront();
                 return;
@@ -695,13 +700,13 @@ namespace MapBoard.Util
                 switch (index)
                 {
                     case 1:
-                        await Importer.ImportGpxLineAsync(file, layers);
+                        await Importer.ImportGpxLineAsync(file, layers, paths.DataPath);
                         break;
                     case 2:
-                        await Importer.ImportGpxPointsAsync(file, layers);
+                        await Importer.ImportGpxPointsAsync(file, layers, paths.DataPath);
                         break;
                     case 3:
-                        await Importer.ImportGpxAsync(file, layer);
+                        await Importer.ImportGpxAsync(file, layer, paths.DataPath);
                         break;
 
                 }
@@ -714,12 +719,12 @@ namespace MapBoard.Util
         /// <param name="ex"></param>
         /// <param name="message"></param>
         /// <returns></returns>
-        private static async Task ShowException(Exception ex, string message)
+        private static async Task ShowException(Exception ex, string message, ISettingsService settings)
         {
             App.Log.Error(message, ex);
             if (ex is ItemsOperationException e)
             {
-                await ItemsOperaionErrorsDialog.TryShowErrorsAsync(message, e.Errors);
+                await ItemsOperaionErrorsDialog.TryShowErrorsAsync(message, e.Errors, settings);
             }
             else
             {

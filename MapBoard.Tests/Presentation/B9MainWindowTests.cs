@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using MapBoard.Mapping;
@@ -12,6 +12,7 @@ using MapBoard.Util;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -26,6 +27,22 @@ namespace MapBoard.Tests.Presentation
     /// </remarks>
     public class B9MainWindowTests
     {
+        /// <summary>
+        /// 主窗口 ViewModel 只要求目录集合非空；用类级共享的临时目录，
+        /// 避免每个用例各造一个假实现、在 %TEMP% 下留下永不清理的目录（B11.1 复核发现）。
+        /// </summary>
+        private static readonly TestFolderPaths SharedFolderPaths = CreateSharedFolderPaths();
+
+        private static TestFolderPaths CreateSharedFolderPaths()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "MapBoardTests", "b9-mainwindow");
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+            return new TestFolderPaths(root);
+        }
+
         [Fact]
         public void IsReady_InitialValue_ComesFromInteractionTask()
         {
@@ -447,6 +464,7 @@ namespace MapBoard.Tests.Presentation
             RecordingNotificationService notification = null,
             NoopLoadingService loading = null,
             FakeSettingsService settings = null,
+            MapBoard.IO.IFolderPaths folderPaths = null,
             FakeLogger logger = null)
         {
             var viewModel = new TestableMainWindowViewModel(
@@ -456,6 +474,7 @@ namespace MapBoard.Tests.Presentation
                 dialog ?? new NoopDialogService(),
                 notification ?? new RecordingNotificationService(),
                 loading ?? new NoopLoadingService(),
+                folderPaths ?? SharedFolderPaths,
                 logger ?? new FakeLogger())
             {
                 Settings = settings ?? new FakeSettingsService(),
@@ -475,8 +494,9 @@ namespace MapBoard.Tests.Presentation
                 IDialogService dialog,
                 INotificationService notification,
                 ILoadingService loading,
+                MapBoard.IO.IFolderPaths folderPaths,
                 ILoggerAdapter logger)
-                : base(layers, interaction, mapFileService, dialog, notification, loading, logger)
+                : base(layers, interaction, mapFileService, dialog, notification, loading, folderPaths, logger)
             {
             }
 

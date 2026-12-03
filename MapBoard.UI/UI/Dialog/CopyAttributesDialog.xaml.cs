@@ -13,9 +13,9 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class CopyAttributesDialog : CommonDialog
     {
-        public CopyAttributesDialog(IMapLayerInfo layer)
+        public CopyAttributesDialog(IMapLayerInfo layer, ILoggerAdapter logger)
         {
-            ViewModel = new CopyAttributesViewModel(layer, AppServices.GetRequiredService<ILoggerAdapter>());
+            ViewModel = new CopyAttributesViewModel(layer, logger);
             InitializeComponent();
             DataContext = ViewModel;
         }

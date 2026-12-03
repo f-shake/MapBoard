@@ -1,4 +1,5 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
+using MapBoard.Presentation.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -30,14 +31,15 @@ namespace MapBoard.Util
         /// 获取复制到剪贴板中的位置信息字符串
         /// </summary>
         /// <param name="location"></param>
+        /// <param name="settings">设置（剪贴板坐标格式）</param>
         /// <returns></returns>
-        public static string GetLocationClipboardString(MapPoint location)
+        public static string GetLocationClipboardString(MapPoint location, ISettingsService settings)
         {
             if ((location.SpatialReference?.Wkid ?? 4326) != 4326)
             {
                 location = location.ToWgs84();
             }
-            return Config.Instance.LocationClipboardFormat
+            return settings.LocationClipboardFormat
                 .Replace("{经度}", location.X.ToString("0.000000"))
                 .Replace("{Longitude}", location.X.ToString("0.000000"))
                 .Replace("{Lon}", location.X.ToString("0.000000"))

@@ -1,3 +1,4 @@
+using MapBoard.IO;
 using MapBoard.Presentation.Services;
 using MapBoard.Util;
 using System;
@@ -22,6 +23,17 @@ namespace MapBoard.UI.Services
     /// </remarks>
     public class MapFileService : IMapFileService
     {
+        private readonly ISettingsService settings;
+        private readonly IFolderPaths folderPaths;
+        private readonly WindowFactory windows;
+
+        public MapFileService(ISettingsService settings, IFolderPaths folderPaths, WindowFactory windows)
+        {
+            this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            this.folderPaths = folderPaths ?? throw new ArgumentNullException(nameof(folderPaths));
+            this.windows = windows ?? throw new ArgumentNullException(nameof(windows));
+        }
+
         /// <inheritdoc />
         public bool SupportsFileGeodatabase
         {
@@ -55,7 +67,7 @@ namespace MapBoard.UI.Services
         {
             MainWindow host = GetHostWindow();
             return host.DoAsync(
-                _ => IOUtility.ExportMapAsync(host, path, host.MapView, host.Layers, type),
+                _ => IOUtility.ExportMapAsync(host, path, host.MapView, host.Layers, type, settings),
                 "正在导出");
         }
 
@@ -64,7 +76,7 @@ namespace MapBoard.UI.Services
         {
             MainWindow host = GetHostWindow();
             return host.DoAsync(
-                p => IOUtility.ImportMapAsync(host, path, host.Layers, type, p),
+                p => IOUtility.ImportMapAsync(host, path, host.Layers, type, p, settings, folderPaths, windows),
                 "正在导入");
         }
 

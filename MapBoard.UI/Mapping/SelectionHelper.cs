@@ -3,6 +3,7 @@ using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI.Controls;
 using MapBoard.Mapping.Model;
+using MapBoard.Presentation.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -31,11 +32,14 @@ namespace MapBoard.Mapping
         /// </summary>
         private Dictionary<long, Feature> selectedFeatures = new Dictionary<long, Feature>();
 
-        public SelectionHelper(MainMapView map)
+        private readonly ISettingsService settings;
+
+        public SelectionHelper(MainMapView map, ISettingsService settings)
         {
             map.GeoViewTapped += MapviewTapped;
             CollectionChanged += SelectedFeatures_CollectionChanged;
             MapView = map;
+            this.settings = settings;
             Editor.EditorStatusChanged += Editor_EditorStatusChanged;
         }
 
@@ -266,7 +270,7 @@ namespace MapBoard.Mapping
                     && !Keyboard.Modifiers.HasFlag(ModifierKeys.Control)
                     && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
                     && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)
-                    && !Config.Instance.TapToSelect
+                    && !settings.TapToSelect
                     )
             {
                 //没有按下任何修饰键，并且未开启单击选择
@@ -289,7 +293,7 @@ namespace MapBoard.Mapping
             //按Alt表示从选择后立刻进入编辑模式
             bool allLayers =
                 MapView.CurrentTask != BoardTask.Select && (Keyboard.Modifiers == ModifierKeys.Shift
-                || Config.Instance.TapToSelect && Config.Instance.TapToSelectAllLayers);
+                || settings.TapToSelect && settings.TapToSelectAllLayers);
             bool edit = MapView.CurrentTask != BoardTask.Select && Keyboard.Modifiers == ModifierKeys.Alt;
             await SelectAsync(envelope, e.Position, SpatialRelationship.Intersects, mode, allLayers, edit);
         }

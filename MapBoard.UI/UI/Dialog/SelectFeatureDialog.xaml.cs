@@ -20,7 +20,7 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class SelectFeatureDialog : RightBottomFloatDialogBase
     {
-        public SelectFeatureDialog(Window owner, MainMapView mapView, MapLayerCollection layers) : base(owner)
+        public SelectFeatureDialog(Window owner, MainMapView mapView, MapLayerCollection layers, ISettingsService settings) : base(owner)
         {
             Selection = mapView.Selection;
             MapView = mapView;
@@ -28,7 +28,7 @@ namespace MapBoard.UI.Dialog
             WindowStartupLocation = WindowStartupLocation.Manual;
             ViewModel = new SelectFeatureViewModel(mapView.Interaction, layers)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = settings,
             };
             // DataContext 要在 InitializeComponent 之前设好：本窗口继承自 WindowBase，构造函数里已经把
             // DataContext 指到了窗口自身，晚设一步的话 XAML 里的 {Binding Settings.Xxx} 会先对着窗口求解一次

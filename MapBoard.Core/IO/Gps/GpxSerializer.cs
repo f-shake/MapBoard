@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Xml;
+using System.Xml.Linq;
 
 namespace MapBoard.IO.Formats.Gps
 {
@@ -45,9 +46,21 @@ namespace MapBoard.IO.Formats.Gps
 
         #region Metadata
 
+        /// <summary>
+        /// 只读取 GPX 的文档级元数据（不解析轨迹点），供轨迹列表展示名称/时间等。
+        /// </summary>
+        /// <remarks>
+        /// 原来用 <c>ReadStartElement("gpx")</c> 直接进内容，再用 <c>ReadAsync</c> 判断元素：
+        /// 这个组合会**跳过 gpx 起始标签后的第一个节点**，所以紧凑写法
+        /// <c>&lt;gpx&gt;&lt;metadata&gt;</c> 会漏掉 metadata；同一状态机还会跳过 metadata 内部相邻的
+        /// 子元素、读不到 <c>creator</c> 属性、遇到自闭合 <c>&lt;metadata/&gt;</c> 会把后续 trk 的内容
+        /// 当作文档级元数据（D86 及其同源缺陷）。
+        /// 现在改为：定位到 gpx 元素 → 取属性和元素名都按 <see cref="System.Xml.XmlReader.LocalName"/>
+        /// 判断（兼容默认命名空间）→ 命中 metadata 后只把这一棵子树读成 <see cref="XElement"/>
+        /// 再按元素名取值。metadata 子树很小，用 DOM 不会像整文件 DOM 那样把轨迹点读进内存。
+        /// </remarks>
         public static async Task<GpxDocument> LoadMetadatasFromFileAsync(string file)
         {
-            //XmlReader有点难用，让ChatGPT帮我写了。
             if (string.IsNullOrEmpty(file) || !File.Exists(file))
             {
                 throw new ArgumentException("Invalid file path or file not found.");
@@ -60,26 +73,21 @@ namespace MapBoard.IO.Formats.Gps
                 Async = true,
             }))
             {
-                reader.ReadStartElement("gpx");
-
-                while (reader.MoveToNextAttribute())
+                // 不能越过根元素：位置停在 <gpx> 上，属性才读得到
+                await reader.MoveToContentAsync();
+                if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "gpx")
                 {
-                    if (reader.Name == "creator")
-                    {
-                        gpx.Creator = reader.Value;
-                    }
+                    throw new XmlException("没有找到gpx元素");
                 }
+                gpx.Creator = reader.GetAttribute("creator");
 
                 while (await reader.ReadAsync())
                 {
-                    if (reader.NodeType == XmlNodeType.Element)
+                    if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "metadata")
                     {
-                        switch (reader.Name)
-                        {
-                            case "metadata":
-                                await ReadMetadataAsync(reader, gpx);
-                                break;
-                        }
+                        using XmlReader subtree = reader.ReadSubtree();
+                        ReadMetadataElement(XElement.Load(subtree), gpx);
+                        break;
                     }
                 }
             }
@@ -87,56 +95,55 @@ namespace MapBoard.IO.Formats.Gps
             return gpx;
         }
 
-        private static async Task ReadMetadataAsync(XmlReader reader, GpxDocument gpx)
+        /// <summary>
+        /// 从 metadata 子树取文档级元数据。字段映射复用 <see cref="xml2GpxProperty"/>，避免两套解析漂移。
+        /// </summary>
+        private static void ReadMetadataElement(XElement metadata, GpxDocument gpx)
         {
-            while (await reader.ReadAsync())
+            foreach (XElement element in metadata.Elements())
             {
-                if (reader.NodeType == XmlNodeType.Element)
+                string name = element.Name.LocalName;
+                if (name == "extensions")
                 {
-                    switch (reader.Name)
-                    {
-                        case "name":
-                            gpx.Name = await reader.ReadElementContentAsStringAsync();
-                            break;
-                        case "desc":
-                            gpx.Description = await reader.ReadElementContentAsStringAsync();
-                            break;
-                        case "author":
-                            gpx.Author = await reader.ReadElementContentAsStringAsync();
-                            break;
-                        case "time":
-                            gpx.Time = ParseTime(await reader.ReadElementContentAsStringAsync());
-                            break;
-
-                        case "extensions":
-                            await ReadExtensionsAsync(reader, gpx);
-                            break;
-                    }
+                    ReadMetadataExtensions(element, gpx);
+                    continue;
                 }
-
-                if (reader.NodeType == XmlNodeType.EndElement && reader.Name == "metadata")
+                if (name == "bounds")
                 {
-                    break;
+                    // 只写不读的字段（与 LoadFromString 的 HiddenElements 口径一致）
+                    continue;
+                }
+                // author 在 GPX 1.1 里是复合元素（子元素往往叫 name），element.Value 会拼出其中文本；
+                // 原来用 ReadElementContentAsString 遇到子元素直接抛 XmlException。
+                // 只有 time 保持“格式不对就抛”的契约（原来这条路径就读 time 且会抛）；
+                // 其余字段（含非标准的直属 distance/duration）走 SetGpxValue 的容错映射，
+                // 与 LoadFromString 的元数据解析口径一致——不能因为一个非标准字段让整条轨迹无法读取。
+                if (name == "time")
+                {
+                    gpx.Time = ParseTime(element.Value);
+                }
+                else
+                {
+                    SetGpxValue(gpx, name, element.Value);
                 }
             }
         }
 
-        private static async Task ReadExtensionsAsync(XmlReader reader, GpxDocument gpx)
+        /// <summary>
+        /// 从 metadata/extensions 子树取 distance 与 duration（其它扩展保持原来“忽略”的行为）。
+        /// </summary>
+        private static void ReadMetadataExtensions(XElement extensions, GpxDocument gpx)
         {
-            while (await reader.ReadAsync())
+            foreach (XElement element in extensions.Elements())
             {
-                if (reader.NodeType == XmlNodeType.Element && reader.Name == "distance")
+                string name = element.Name.LocalName;
+                if (name == "distance")
                 {
-                    gpx.Distance = ParseNumber(await reader.ReadElementContentAsStringAsync());
+                    gpx.Distance = ParseNumber(element.Value);
                 }
-                if (reader.NodeType == XmlNodeType.Element && reader.Name == "duration")
+                else if (name == "duration")
                 {
-                    gpx.Duration = ParseDuration(await reader.ReadElementContentAsStringAsync());
-                }
-
-                if (reader.NodeType == XmlNodeType.EndElement && reader.Name == "extensions")
-                {
-                    break;
+                    gpx.Duration = ParseDuration(element.Value);
                 }
             }
         }

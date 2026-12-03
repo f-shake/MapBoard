@@ -39,7 +39,7 @@
                 HorizontalAlignment="Stretch"
                 ui:ControlHelper.Header="搜索引擎"
                 DisplayMemberPath="Name"
-                ItemsSource="{Binding Source={x:Static util:ExtensionUtility.ReGeoCodeEngines}}"
+                ItemsSource="{Binding Engines}"
                 SelectedItem="{Binding SelectedReGeoCodeEngine}" />
             <ComboBox
                 Grid.Column="2"

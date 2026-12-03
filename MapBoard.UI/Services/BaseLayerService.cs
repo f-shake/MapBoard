@@ -19,9 +19,12 @@ namespace MapBoard.UI.Services
     {
         private readonly IMapViewRegistry registry;
 
-        public BaseLayerService(IMapViewRegistry registry)
+        private readonly ISettingsService settings;
+
+        public BaseLayerService(IMapViewRegistry registry, ISettingsService settings)
         {
             this.registry = registry;
+            this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
         }
 
         /// <inheritdoc />
@@ -53,7 +56,7 @@ namespace MapBoard.UI.Services
             {
                 if (view is MapView mapView)
                 {
-                    mapView.SetHideWatermark();
+                    mapView.SetHideWatermark(settings);
                 }
             }
         }

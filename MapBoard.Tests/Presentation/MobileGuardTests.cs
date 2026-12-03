@@ -40,12 +40,24 @@ namespace MapBoard.Tests.Presentation
         [InlineData("NativeBusyIndicator.Instance")]
         [InlineData("ProgressPopup")]
         [InlineData("App.Services")]
+        [InlineData("FolderPaths.")]
         [InlineData("SafeArea.Update(")]
         [InlineData("SafeArea.Current")]
         public void MauiSources_MustNotUseStaticEntryPoints(string forbiddenToken)
         {
+            // 以点开头的 token（若以后加入本 Theory）本身是片段，用子串匹配；
+            // 标识符 token 用负向后行，避免 FolderPaths. 误伤 MobileFolderPaths.（与桌面守卫口径一致）。
+            bool substringOnly = forbiddenToken.StartsWith(".", StringComparison.Ordinal);
+            var pattern = new System.Text.RegularExpressions.Regex(
+                $"(?<![A-Za-z0-9_]){System.Text.RegularExpressions.Regex.Escape(forbiddenToken)}");
             string[] violations = EnumerateSources(MauiRoot)
-                .Where(p => File.ReadAllText(p).Contains(forbiddenToken, StringComparison.Ordinal))
+                .Where(p =>
+                {
+                    string text = File.ReadAllText(p);
+                    return substringOnly
+                        ? text.Contains(forbiddenToken, StringComparison.Ordinal)
+                        : pattern.IsMatch(text);
+                })
                 .Select(Path.GetFileName)
                 .ToArray();
 

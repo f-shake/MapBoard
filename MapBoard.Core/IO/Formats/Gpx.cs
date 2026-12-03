@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.IO.Abstractions;
 using MapBoard.IO.Formats.Gps;
@@ -22,7 +22,7 @@ namespace MapBoard.IO.Formats
     /// <summary>
     /// GPX文件与ArcGIS的互操作
     /// </summary>
-    internal class Gpx(GpxImportType importType) : IMemoryLayerImporter
+    internal class Gpx(GpxImportType importType, string dataPath) : IMemoryLayerImporter
     {
         private const string Filed_Name = "Name";
         private const string Filed_Path = "Path";
@@ -52,7 +52,7 @@ namespace MapBoard.IO.Formats
             string name = Path.GetFileNameWithoutExtension(path);
 
             var gpx = await GpxSerializer.FromFileAsync(path);
-            string newName = FileNameHelper.GetNoDuplicateFile(Path.Combine(FolderPaths.DataPath, name + ".shp"));
+            string newName = FileNameHelper.GetNoDuplicateFile(Path.Combine(dataPath, name + ".shp"));
             var fields = new List<FieldInfo>()
                 {
                     new FieldInfo(Filed_Name,"名称",FieldInfoType.Text),

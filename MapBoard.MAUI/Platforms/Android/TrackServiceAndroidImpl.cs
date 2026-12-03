@@ -2,6 +2,7 @@ using Android.Content;
 using Android.Locations;
 using Android.OS;
 using Android.Runtime;
+using MapBoard.IO;
 using MapBoard.Model;
 using MapBoard.Presentation.Services;
 using MapBoard.Services;
@@ -17,8 +18,8 @@ public class TrackServiceAndroidImpl : TrackService
     private readonly LocationManager manager;
     private readonly IMobileSettingsService settings;
 
-    public TrackServiceAndroidImpl(Context context, IMapViewAccessor mapViewAccessor, IMobileSettingsService settings)
-        : base(mapViewAccessor, settings)
+    public TrackServiceAndroidImpl(Context context, IMapViewAccessor mapViewAccessor, IMobileSettingsService settings, IFolderPaths folderPaths)
+        : base(mapViewAccessor, settings, folderPaths)
     {
         this.settings = settings;
         manager = context.GetSystemService(Context.LocationService) as LocationManager;

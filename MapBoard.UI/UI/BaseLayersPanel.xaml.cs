@@ -23,26 +23,39 @@ namespace MapBoard.UI
 
         public BaseLayersPanel()
         {
-            ViewModel = new BaseLayersPanelViewModel(AppServices.GetRequiredService<IBaseLayerService>())
-            {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
-            };
-            // 必须在 InitializeComponent 之前：XAML 里的绑定直接对着 ViewModel 求值
-            DataContext = ViewModel;
             InitializeComponent();
+        }
+
+        /// <summary>
+        /// 初始化面板（XAML 实例化，依赖由宿主设置页/侧栏转交）。
+        /// </summary>
+        /// <remarks>
+        /// 宿主 XAML 里的 <c>SimpleMode="True"</c> 在本方法之前就会写到依赖属性上，而那时
+        /// <see cref="ViewModel"/> 还不存在、回调只能跳过；所以建好 ViewModel 后必须把当前值回灌一次，
+        /// 否则侧栏底图面板会退化成完整模式（B11.1 复核发现）。
+        /// </remarks>
+        public void Initialize(IBaseLayerService baseLayerService, ISettingsService settings)
+        {
+            ViewModel = new BaseLayersPanelViewModel(baseLayerService ?? throw new System.ArgumentNullException(nameof(baseLayerService)))
+            {
+                Settings = settings ?? throw new System.ArgumentNullException(nameof(settings)),
+                SimpleMode = SimpleMode,
+            };
+            DataContext = ViewModel;
         }
 
         /// <summary>
         /// 面板的状态与操作。
         /// </summary>
-        public BaseLayersPanelViewModel ViewModel { get; }
+        public BaseLayersPanelViewModel ViewModel { get; private set; }
 
         /// <summary>
         /// 简单视图模式。启用时，仅显示名称、透明度、可视开关，不可拖动。
         /// </summary>
         /// <remarks>
         /// 仍是依赖属性：宿主 XAML 里写着 <c>SimpleMode="True"</c>（<c>MapViewSidePanel.xaml</c>），
-        /// 回调把值转给 ViewModel，由它重建列表。
+        /// 回调把值转给 ViewModel，由它重建列表。宿主 XAML 赋值时 ViewModel 可能还没建，
+        /// 所以 <see cref="Initialize"/> 会把当前值再回灌一次。
         /// </remarks>
         public bool SimpleMode
         {

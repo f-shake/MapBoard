@@ -13,11 +13,11 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class AddWmsLayerDialog : AddLayerDialogBase
     {
-        public AddWmsLayerDialog(BaseLayerType layerType)
+        public AddWmsLayerDialog(BaseLayerType layerType, ILoggerAdapter logger)
         {
             ViewModel = new AddWmsLayerViewModel(
                 layerType,
-                AppServices.GetService<ILoggerAdapter>());
+                logger);
             InitializeComponent();
             DataContext = ViewModel;
         }

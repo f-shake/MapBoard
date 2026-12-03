@@ -20,14 +20,14 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class QueryFeaturesDialog : DialogWindowBase
     {
-        public QueryFeaturesDialog(Window owner, MainMapView mapView, IMapLayerInfo layer) : base(owner)
+        public QueryFeaturesDialog(Window owner, MainMapView mapView, IMapLayerInfo layer, IDialogService dialogService, ILoggerAdapter logger) : base(owner)
         {
             MapView = mapView;
             ViewModel = new QueryFeaturesViewModel(
                 mapView.Interaction,
                 mapView.Layers,
-                AppServices.GetRequiredService<IDialogService>(),
-                AppServices.GetService<ILoggerAdapter>());
+                dialogService,
+                logger);
             InitializeComponent();
             DataContext = ViewModel;
             ViewModel.Layer = layer;

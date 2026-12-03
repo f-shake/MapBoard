@@ -15,11 +15,11 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class OverlayAnalysisDialog : CommonDialog
     {
-        public OverlayAnalysisDialog(MapLayerCollection layers, IMapLayerInfo mainLayer)
+        public OverlayAnalysisDialog(MapLayerCollection layers, IMapLayerInfo mainLayer, ISettingsService settings)
         {
             ViewModel = new OverlayAnalysisViewModel(layers, mainLayer)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = settings,
             };
             InitializeComponent();
             DataContext = ViewModel;

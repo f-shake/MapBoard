@@ -12,9 +12,9 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class BufferDialog : CommonDialog
     {
-        public BufferDialog(MapLayerCollection layers)
+        public BufferDialog(MapLayerCollection layers, ISettingsService settings)
         {
-            ViewModel = new BufferViewModel(layers, AppServices.GetRequiredService<ISettingsService>());
+            ViewModel = new BufferViewModel(layers, settings);
             InitializeComponent();
             DataContext = ViewModel;
         }

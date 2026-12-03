@@ -6,6 +6,7 @@ using Esri.ArcGISRuntime.Maui;
 using Esri.ArcGISRuntime.UI.Editing;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
+using MapBoard.IO;
 using MapBoard.Util;
 using System;
 using System.Collections.Generic;
@@ -204,6 +205,8 @@ namespace MapBoard.Mapping
             BaseMapLoadErrors = await MapViewHelper.LoadBaseGeoViewAsync(this, CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().EnableBasemapCache);
             Map.MaxScale = CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().MaxScale;
             Map.OperationalLayers.Clear();
+            // 框架实例化的地图控件只能经 CompositionRoot 取容器里的目录集合（B11 起的既有例外）
+            Layers.FolderPaths = CompositionRoot.Get<IFolderPaths>();
             await Layers.LoadAsync(Map.OperationalLayers);
             CurrentStatus = MapViewStatus.Ready;
 

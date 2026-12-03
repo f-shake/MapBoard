@@ -20,6 +20,8 @@ namespace MapBoard
 
         private readonly IMobileSettingsService settings;
 
+        private readonly IFolderPaths folderPaths;
+
         /// <summary>
         /// 组合根：服务由 <see cref="MauiProgram"/> 注册，这里解析首页并持有退出保存要用的服务。
         /// </summary>
@@ -31,6 +33,7 @@ namespace MapBoard
             }
             mapViewAccessor = services.GetRequiredService<IMapViewAccessor>();
             settings = services.GetRequiredService<IMobileSettingsService>();
+            folderPaths = services.GetRequiredService<IFolderPaths>();
 
             Parameters.AppType = AppType.MAUI;
             ArcGISRuntimeEnvironment.EnableTimestampOffsetSupport = true;
@@ -126,7 +129,7 @@ namespace MapBoard
                 message += $"{Environment.NewLine}{Environment.NewLine}（上一条同类崩溃在被抑制期间又出现了 {suppressedBefore} 次）";
             }
 
-            File.WriteAllText(Path.Combine(FolderPaths.LogsPath, $"Crash_{DateTime.Now:yyyyMMdd_HHmmss}.log"),
+            File.WriteAllText(Path.Combine(folderPaths.LogsPath, $"Crash_{DateTime.Now:yyyyMMdd_HHmmss}.log"),
                 message);
             //Toast.Make((e.ExceptionObject as Exception).ToString());
         }

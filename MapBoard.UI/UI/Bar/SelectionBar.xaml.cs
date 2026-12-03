@@ -92,7 +92,7 @@ namespace MapBoard.UI.Bar
         {
             IMapLayerInfo layer = MapView.Interaction.SelectedLayer;
             Feature[] features = MapView.Interaction.SelectedFeatures.ToArray();
-            FeatureLayerMenuHelper menu = new FeatureLayerMenuHelper(this.GetWindow() as MainWindow, MapView, layer, features);
+            FeatureLayerMenuHelper menu = new FeatureLayerMenuHelper(this.GetWindow() as MainWindow, MapView, layer, features, DialogFactory);
             OpenMenus(menu.GetExportMenus(header => $"正在{header}"), sender as UIElement);
         }
 
@@ -126,9 +126,9 @@ namespace MapBoard.UI.Bar
                     {
                         return;
                     }
-                    SelectLayerDialog dialog = new SelectLayerDialog(
+                    SelectLayerDialog dialog = DialogFactory.Create<SelectLayerDialog>(
                         MapView.Layers,
-                        p => p.CanEdit && p.GeometryType == source.GeometryType,
+                        (MapLayerInfo p) => p.CanEdit && p.GeometryType == source.GeometryType,
                         true);
                     if (await dialog.ShowAsync() == ContentDialogResult.Primary)
                     {
@@ -230,7 +230,7 @@ namespace MapBoard.UI.Bar
                 return;
             }
             Feature[] features = MapView.Interaction.SelectedFeatures.ToArray();
-            FeatureLayerMenuHelper menu = new FeatureLayerMenuHelper(this.GetWindow() as MainWindow, MapView, layer, features);
+            FeatureLayerMenuHelper menu = new FeatureLayerMenuHelper(this.GetWindow() as MainWindow, MapView, layer, features, DialogFactory);
             OpenMenus(menu.GetEditMenus(header => $"正在进行{header}操作"), sender as UIElement);
         }
 
@@ -242,7 +242,7 @@ namespace MapBoard.UI.Bar
             int count = MapView.Interaction.SelectedFeatures.Count;
             if (count > 1 && (selectFeatureDialog == null || selectFeatureDialog.IsClosed))
             {
-                selectFeatureDialog = new SelectFeatureDialog(this.GetWindow(), MapView, MapView.Layers);
+                selectFeatureDialog = DialogFactory.Create<SelectFeatureDialog>(this.GetWindow(), MapView, MapView.Layers);
                 selectFeatureDialog.Show();
             }
         }
@@ -265,7 +265,7 @@ namespace MapBoard.UI.Bar
                 {
                     if (imageDialog == null || imageDialog.Visibility != Visibility.Visible)
                     {
-                        imageDialog = ShowImageDialog.CreateAndShow(this.GetWindow(), MapView);
+                        imageDialog = ShowImageDialog.CreateAndShow(this.GetWindow(), MapView, DialogFactory);
                     }
                     await imageDialog.SetImageAsync(path);
                 }

@@ -1,4 +1,4 @@
-﻿using MapBoard.IO;
+using MapBoard.IO;
 using MapBoard.Model;
 using MapBoard.Presentation.Services;
 using MapBoard.Presentation.ViewModels.Panels;
@@ -26,7 +26,7 @@ namespace MapBoard.Presentation.ViewModels.Dialogs
         private readonly ILoggerAdapter logger;
 
         /// <summary>
-        /// 统计备份数量用的目录。正常运行时是 <see cref="FolderPaths.BackupPath"/>，单测里换成临时目录。
+        /// 统计备份数量用的目录。正常运行时来自注入的目录集合，单测里换成临时目录。
         /// </summary>
         private readonly string backupPath;
 
@@ -51,6 +51,7 @@ namespace MapBoard.Presentation.ViewModels.Dialogs
             IDialogService dialogService,
             ILoggerAdapter logger = null,
             string backupPath = null,
+            IFolderPaths folderPaths = null,
             bool formatGpxAssociated = false,
             bool formatMbmpkgAssociated = false)
         {
@@ -59,7 +60,9 @@ namespace MapBoard.Presentation.ViewModels.Dialogs
             this.navigator = navigator ?? throw new ArgumentNullException(nameof(navigator));
             this.dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
             this.logger = logger;
-            this.backupPath = backupPath ?? FolderPaths.BackupPath;
+            // 正常运行时由组合根注入目录集合；单测显式传 backupPath 指到临时目录
+            this.backupPath = backupPath ?? folderPaths?.BackupPath
+                ?? throw new ArgumentException("备份目录未提供：请传 backupPath 或注入目录集合");
             // 初值直接写字段：构造期不应触发「用户改了关联」的通知
             this.formatGpxAssociated = formatGpxAssociated;
             this.formatMbmpkgAssociated = formatMbmpkgAssociated;

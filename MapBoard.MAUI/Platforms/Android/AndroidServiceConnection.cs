@@ -1,5 +1,6 @@
 using Android.Content;
 using Android.OS;
+using MapBoard.IO;
 using MapBoard.Platforms.Android;
 using MapBoard.Presentation.Services;
 using MapBoard.Services;
@@ -26,7 +27,8 @@ namespace MapBoard
                 TrackService trackService = new TrackServiceAndroidImpl(
                     Platform.AppContext,
                     services.GetRequiredService<IMapViewAccessor>(),
-                    services.GetRequiredService<IMobileSettingsService>());
+                    services.GetRequiredService<IMobileSettingsService>(),
+                    services.GetRequiredService<IFolderPaths>());
                 androidService.SetTrackServiceAndStart(trackService);
             }
         }

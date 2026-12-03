@@ -20,14 +20,14 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class CreateLayerDialog : AddLayerDialogBase
     {
-        private CreateLayerDialog(MapLayerCollection layers, IMapLayerInfo layer, EsriLayerCollection esriLayers) : base()
+        public CreateLayerDialog(MapLayerCollection layers, IMapLayerInfo layer, EsriLayerCollection esriLayers, ISettingsService settings, ILoggerAdapter logger) : base()
         {
             ViewModel = new CreateLayerViewModel(
                 layers,
                 layer,
-                AppServices.GetService<ILoggerAdapter>())
+                logger)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = settings,
             };
             InitializeComponent();
             DataContext = ViewModel;
@@ -52,20 +52,20 @@ namespace MapBoard.UI.Dialog
         /// <summary>
         /// 打开用于创建新图层的对话框。
         /// </summary>
-        public static Task OpenCreateDialog<T>(MapLayerCollection layers) where T : MapLayerInfo
+        public static Task OpenCreateDialog<T>(MapLayerCollection layers, DialogFactory dialogFactory) where T : MapLayerInfo
         {
             _ = layers ?? throw new ArgumentNullException(nameof(layers));
-            return new CreateLayerDialog(layers, null, null).ShowAsync();
+            return dialogFactory.Create<CreateLayerDialog>(layers, null, null).ShowAsync();
         }
 
         /// <summary>
         /// 打开用于编辑已有图层的对话框。
         /// </summary>
-        public static Task OpenEditDialog<T>(MapLayerCollection layers, EsriLayerCollection esriLayers, T layer) where T : IMapLayerInfo
+        public static Task OpenEditDialog<T>(MapLayerCollection layers, EsriLayerCollection esriLayers, T layer, DialogFactory dialogFactory) where T : IMapLayerInfo
         {
             _ = layers ?? throw new ArgumentNullException(nameof(layers));
             _ = layer ?? throw new ArgumentNullException(nameof(layer));
-            return new CreateLayerDialog(layers, layer, esriLayers).ShowAsync();
+            return dialogFactory.Create<CreateLayerDialog>(layers, layer, esriLayers).ShowAsync();
         }
 
         /// <summary>

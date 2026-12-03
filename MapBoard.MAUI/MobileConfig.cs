@@ -1,5 +1,4 @@
 using FzLib.Programming;
-using MapBoard.IO;
 using MapBoard.Model;
 using MapBoard.Presentation.Services;
 using Newtonsoft.Json;
@@ -15,7 +14,12 @@ namespace MapBoard
     public class MobileConfig : INotifyPropertyChanged, IMobileSettingsService
     {
         public static readonly int WatermarkHeight = 72;
-        private static readonly string path = FolderPaths.ConfigPath;
+
+        /// <summary>
+        /// 配置文件路径。由 <see cref="Load"/> 注入，Save() 用它落盘。
+        /// </summary>
+        private string configPath;
+
         private bool canRotate = false;
         private bool enableBasemapCache = true;
         private string lastCrashFile;
@@ -27,29 +31,36 @@ namespace MapBoard
         /// <summary>
         /// 从配置文件加载（组合根在应用启动时调用一次，之后由容器以单例分发）。
         /// </summary>
+        /// <param name="path">配置文件路径，由组合根从注入的路径集合传入。</param>
         /// <remarks>
         /// 文件不存在或解析失败时退回默认配置并写一条调试日志；B11 之前这里是静态单例的 getter，
         /// 静态访问点已经全部改成注入，所以加载只在组合根发生一次。
         /// </remarks>
-        public static MobileConfig Load()
+        public static MobileConfig Load(string path)
         {
+            if (string.IsNullOrEmpty(path))
+            {
+                throw new ArgumentException("配置文件路径不能为空", nameof(path));
+            }
+
+            MobileConfig config = null;
             try
             {
                 if (File.Exists(path))
                 {
                     var json = File.ReadAllText(path);
-                    var loaded = JsonConvert.DeserializeObject<MobileConfig>(json);
-                    if (loaded != null)
-                    {
-                        return loaded;
-                    }
+                    config = JsonConvert.DeserializeObject<MobileConfig>(json);
                 }
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"读取配置失败，使用默认配置：{ex}");
             }
-            return new MobileConfig();
+
+            config ??= new MobileConfig();
+            // 落盘路径跟着实例走：Save() 不再依赖已删除的静态路径字段
+            config.configPath = path;
+            return config;
         }
 
         public bool AutoQuit { get; set; } = false;
@@ -104,12 +115,12 @@ namespace MapBoard
         /// </summary>
         public void Save()
         {
-            string dir = Path.GetDirectoryName(path);
+            string dir = Path.GetDirectoryName(configPath);
             if (!string.IsNullOrWhiteSpace(dir) && !Directory.Exists(dir))
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                Directory.CreateDirectory(dir);
             }
-            File.WriteAllText(path, JsonConvert.SerializeObject(this, new JsonSerializerSettings() { Formatting = Formatting.Indented }));
+            File.WriteAllText(configPath, JsonConvert.SerializeObject(this, new JsonSerializerSettings() { Formatting = Formatting.Indented }));
         }
     }
 }

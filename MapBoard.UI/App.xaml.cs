@@ -12,6 +12,7 @@ using System.Windows;
 using log4net;
 using Microsoft.Extensions.DependencyInjection;
 using MapBoard.UI;
+using MapBoard.UI.Services;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using iNKORE.UI.WPF.Modern.Controls.Primitives;
@@ -27,6 +28,7 @@ using MapBoard.IO;
 using MapBoard.IO.Formats.Gps;
 using MapBoard.Mapping;
 using Esri.ArcGISRuntime;
+using MapBoard.Presentation.Services;
 
 [assembly: log4net.Config.XmlConfigurator(ConfigFile = "log4net.config", Watch = true)]
 
@@ -41,6 +43,23 @@ namespace MapBoard
         /// 用于保证同时只运行一个进程的单例检测
         /// </summary>
         private SingleInstance singleInstance;
+
+        /// <summary>
+        /// 目录集合。组合根最早创建，注入给所有需要路径的服务与视图。
+        /// </summary>
+        private IFolderPaths folderPaths;
+
+        /// <summary>
+        /// 应用设置。组合根启动时加载一次，之后经 DI 以 ISettingsService 单例分发（B11.1 删除静态 Instance）。
+        /// </summary>
+        private Config config;
+
+        /// <summary>
+        /// 窗口工厂与 IPC 宿主（B11.1：取代静态窗口创建入口）。
+        /// </summary>
+        private WindowFactory windowFactory;
+
+        private PipeHelper pipeHelper;
 
         public App()
         {
@@ -75,6 +94,10 @@ namespace MapBoard
             UnhandledException.RegistAll();
             UnhandledException.UnhandledExceptionCatched += UnhandledException_UnhandledExceptionCatched;
 #endif
+            // B11.1：目录集合改由组合根显式创建。原来 Core 的静态 FolderPaths 在“第一次碰到类型”时
+            // 就建目录（D76 的同类副作用），现在最早在这一步建好，后面 InitializeLogs/瓦片缓存/绑定诊断都用它。
+            folderPaths = new DesktopFolderPaths(FzLib.Application.ApplicationInfo.ProgramDirectoryPath);
+            folderPaths.EnsureDirectories();
             InitializeLogs();
             ConfigureServices();
 
@@ -98,7 +121,8 @@ namespace MapBoard
                 Environment.Exit(0);
                 return;
             }
-            PipeHelper.StartHost();
+            pipeHelper = new PipeHelper(windowFactory);
+            pipeHelper.StartHost();
 
 
             // ApplicationInfo.ProgramDirectoryPath 带尾随分隔符（旧 FzLib.Program.App 不带），日志这里去掉，保持基线锚点文本不变
@@ -108,7 +132,7 @@ namespace MapBoard
             Log.Info($"程序目录：{programDirectory}，当前目录：{System.IO.Directory.GetCurrentDirectory()}");
 
             // 绑定错误诊断：仅在 MAPBOARD_BINDING_DIAG=1 时生效，供 collect-bindings.ps1 取基数
-            MapBoard.UI.Diagnostics.BindingDiagnostics.Attach(FolderPaths.LogsPath);
+            MapBoard.UI.Diagnostics.BindingDiagnostics.Attach(folderPaths.LogsPath);
 
             // 分批让出必须排在 Background 优先级：默认的 Task.Yield 排在 Normal，续体会抢在输入/渲染前面，
             // 万级要素统计时窗口照旧不响应（B8 复核发现）
@@ -120,18 +144,20 @@ namespace MapBoard
             //设置日期时间格式
             Model.FeatureAttribute.DateFormat = Parameters.DateFormat;
             Model.FeatureAttribute.DateTimeFormat = Parameters.TimeFormat;
-            Parameters.GpxSpeedSmoothWindow = Config.Instance.GpxSpeedSmoothWindow;
+            Parameters.GpxSpeedSmoothWindow = config.GpxSpeedSmoothWindow;
             Resources["DateTimeFormat"] = Parameters.TimeFormat;
             Resources["DateFormat"] = Parameters.DateFormat;
 
             //设置属性
-            Config.Instance.ThemeChanged += (p1, p2) =>
-                Theme.SetTheme(Config.Instance.Theme);
+            config.ThemeChanged += (p1, p2) =>
+                Theme.SetTheme(config.Theme);
             WindowBase.WindowCreated += (p1, p2) =>
-                Theme.SetTheme(Config.Instance.Theme, p1 as Window);
+                Theme.SetTheme(config.Theme, p1 as Window);
             SnakeBar.DefaultOwner = new WindowOwner(true);
 
             //初始化数据库
+            // 瓦片缓存库路径由组合根注入（B11.1）：池门面保留静态生命周期，但不再自己算路径
+            TileCacheDbContextPool.Initialize(folderPaths.CachePath);
             await TileCacheDbContext.InitializeAsync();
 
             try
@@ -141,15 +167,15 @@ namespace MapBoard
                     string arg = e.Args[0];
                     MainWindow = arg switch
                     {
-                        "gpx" => await MainWindowBase.CreateAndShowAsync<GpxWindow>(),
-                        string s when s.EndsWith(".mbmpkg") => await MainWindowBase.CreateAndShowAsync<MainWindow>(w => w.LoadFile = arg),
-                        string s when s.EndsWith(".gpx") => await MainWindowBase.CreateAndShowAsync<GpxWindow>(w => w.LoadFiles = e.Args),
-                        _ => await MainWindowBase.CreateAndShowAsync<MainWindow>(),
+                        "gpx" => await MainWindowBase.CreateAndShowAsync(() => windowFactory.CreateGpxWindow()),
+                        string s when s.EndsWith(".mbmpkg") => await MainWindowBase.CreateAndShowAsync(() => windowFactory.CreateMainWindow(), w => w.LoadFile = arg),
+                        string s when s.EndsWith(".gpx") => await MainWindowBase.CreateAndShowAsync(() => windowFactory.CreateGpxWindow(), w => w.LoadFiles = e.Args),
+                        _ => await MainWindowBase.CreateAndShowAsync(() => windowFactory.CreateMainWindow()),
                     };
                 }
                 else
                 {
-                    MainWindow = await MainWindowBase.CreateAndShowAsync<MainWindow>();
+                    MainWindow = await MainWindowBase.CreateAndShowAsync(() => windowFactory.CreateMainWindow());
                 }
             }
             //检测C++库
@@ -189,9 +215,15 @@ namespace MapBoard
         private void ConfigureServices()
         {
             Microsoft.Extensions.DependencyInjection.ServiceCollection services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+            // B11.1：路径集合由组合根创建后注入；Core/Presentation/视图不再自己算路径
+            services.AddSingleton<IFolderPaths>(folderPaths);
+            // B11.1：扩展搜索从静态工具改成 DI 单例（构造注入 ISettingsService）
+            services.AddSingleton<ExtensionService>();
             services.AddSingleton<MapBoard.Presentation.Services.IDialogService, MapBoard.UI.Services.DialogService>();
             // B9：Config 自己就是 ISettingsService（它继承 ObservableObject），不再需要包装类
-            services.AddSingleton<MapBoard.Presentation.Services.ISettingsService>(Config.Instance);
+            // B11.1：静态 Instance 已删除，设置只在组合根加载一次
+            config = Config.Load(folderPaths.ConfigPath);
+            services.AddSingleton<MapBoard.Presentation.Services.ISettingsService>(config);
             services.AddSingleton<MapBoard.Presentation.Services.INotificationService, MapBoard.UI.Services.NotificationService>();
             services.AddSingleton<MapBoard.Presentation.Services.ILoadingService, MapBoard.UI.Services.LoadingService>();
             services.AddSingleton<MapBoard.Presentation.Services.IFileDialogService, MapBoard.UI.Services.FileDialogService>();
@@ -206,8 +238,12 @@ namespace MapBoard
             services.AddSingleton<MapBoard.Presentation.Services.ITileCacheService, MapBoard.UI.Services.TileCacheService>();
             // B9 工作包 H：主窗口的导入/导出编排（路径选择 + 动作，Window 由实现自己从当前主窗口取）
             services.AddSingleton<MapBoard.Presentation.Services.IMapFileService, MapBoard.UI.Services.MapFileService>();
+            // B11.1：窗口与对话框工厂由容器自己解析（它们只收 IServiceProvider）
+            services.AddSingleton<WindowFactory>();
+            services.AddSingleton<MapViewPanelServices>();
+            services.AddSingleton<DialogFactory>();
             Microsoft.Extensions.DependencyInjection.ServiceProvider provider = services.BuildServiceProvider();
-            MapBoard.UI.Services.AppServices.Initialize(provider);
+            windowFactory = provider.GetRequiredService<WindowFactory>();
         }
 
         /// <summary>
@@ -223,7 +259,7 @@ namespace MapBoard
                 StaticLogFileName = true,
                 RollingStyle = RollingFileAppender.RollingMode.Date,
                 Layout = new PatternLayout("[%date]-[%thread]-[%-p]-[%logger]-[%M] -> %message%newline%newline"),
-                File = System.IO.Path.Combine(FolderPaths.LogsPath, "MapBoard.log"),
+                File = System.IO.Path.Combine(folderPaths.LogsPath, "MapBoard.log"),
             };
             fa.ActivateOptions();
             ((log4net.Repository.Hierarchy.Logger)Log.Logger).AddAppender(fa);

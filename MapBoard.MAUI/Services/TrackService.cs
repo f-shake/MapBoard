@@ -49,6 +49,8 @@ namespace MapBoard.Services
 
         private readonly IMobileSettingsService settings;
 
+        private readonly IFolderPaths folderPaths;
+
         private bool canUpdate = false;
         private GnssStatusInfo gnssStatus;
         private GpxDocument gpx = new GpxDocument();
@@ -66,10 +68,11 @@ namespace MapBoard.Services
         private double totalDistance;
         private DateTime updateTime = DateTime.Now;
 
-        protected TrackService(IMapViewAccessor mapViewAccessor, IMobileSettingsService settings)
+        protected TrackService(IMapViewAccessor mapViewAccessor, IMobileSettingsService settings, IFolderPaths folderPaths)
         {
             this.mapViewAccessor = mapViewAccessor ?? throw new ArgumentNullException(nameof(mapViewAccessor));
             this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            this.folderPaths = folderPaths ?? throw new ArgumentNullException(nameof(folderPaths));
             //服务可能在地图加载完成之前就连接（例如 Activity 重建后立刻 BindService），
             //此时轨迹图层还不存在，跳过清理即可；StartAsync() 里还会再清理一次。
             TrackOverlay?.Clear();
@@ -199,7 +202,7 @@ namespace MapBoard.Services
             {
                 TrackOverlay?.Clear();
 
-                string backupDir = Path.Combine(FolderPaths.TrackPath, "backup");
+                string backupDir = Path.Combine(folderPaths.TrackPath, "backup");
                 if (!Directory.Exists(backupDir))
                 {
                     Directory.CreateDirectory(backupDir);
@@ -301,9 +304,9 @@ namespace MapBoard.Services
         {
             if (backup)
             {
-                return Path.Combine(FolderPaths.TrackPath, "backup", $"{StartTime:yyyyMMdd-HHmmss}.gpx");
+                return Path.Combine(folderPaths.TrackPath, "backup", $"{StartTime:yyyyMMdd-HHmmss}.gpx");
             }
-            return Path.Combine(FolderPaths.TrackPath, $"{StartTime:yyyyMMdd-HHmmss}.gpx");
+            return Path.Combine(folderPaths.TrackPath, $"{StartTime:yyyyMMdd-HHmmss}.gpx");
         }
 
         private bool SaveGpx()

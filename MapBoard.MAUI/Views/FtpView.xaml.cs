@@ -13,6 +13,11 @@ public partial class FtpView : ContentView, ISidePanel
 {
     private FtpService ftpService;
 
+    /// <summary>
+    /// 目录集合。XAML 实例化的子视图由宿主 <c>MainPage</c> 在初始化时赋值（B11 起的既有做法）。
+    /// </summary>
+    public IFolderPaths StoragePaths { get; set; }
+
     public FtpView()
     {
         InitializeComponent();
@@ -46,15 +51,15 @@ public partial class FtpView : ContentView, ISidePanel
         string dir = null;
         if (rbtnDataDir.IsChecked)
         {
-            dir = FolderPaths.DataPath;
+            dir = StoragePaths.DataPath;
         }
         else if (rbtnLogDir.IsChecked)
         {
-            dir = FolderPaths.LogsPath;
+            dir = StoragePaths.LogsPath;
         }
         else if (rbtnTrackDir.IsChecked)
         {
-            dir = FolderPaths.TrackPath;
+            dir = StoragePaths.TrackPath;
         }
         else if (rbtnRootDir.IsChecked)
         {
@@ -66,7 +71,7 @@ public partial class FtpView : ContentView, ISidePanel
         }
         else if (rbtnPackageDir.IsChecked)
         {
-            dir = FolderPaths.PackagePath;
+            dir = StoragePaths.PackagePath;
         }
 
         return dir;
@@ -148,7 +153,7 @@ public partial class FtpView : ContentView, ISidePanel
 
         await Task.Run(() =>
         {
-            var gpxFiles = Directory.EnumerateFiles(FolderPaths.TrackPath, "*.gpx").ToList();
+            var gpxFiles = Directory.EnumerateFiles(StoragePaths.TrackPath, "*.gpx").ToList();
             foreach (string name in gpxFiles)
             {
                 string dist = Path.Combine(root.Path, Path.GetFileName(name));

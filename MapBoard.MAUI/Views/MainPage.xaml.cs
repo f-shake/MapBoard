@@ -64,6 +64,8 @@ namespace MapBoard.Views
 
         private readonly IMobileSettingsService settings;
 
+        private readonly IFolderPaths folderPaths;
+
         private readonly ITrackService trackService;
 
         private SidePanelInfo[] sidePanels;
@@ -84,6 +86,7 @@ namespace MapBoard.Views
             IDialogService dialogs,
             INotificationService notifications,
             IMobileSettingsService settings,
+            IFolderPaths folderPaths,
             ITrackService trackServiceArg,
             BaseLayerViewModel baseLayerViewModel,
             FtpViewModel ftpViewModel,
@@ -100,6 +103,7 @@ namespace MapBoard.Views
             this.dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
             this.notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
             this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            this.folderPaths = folderPaths ?? throw new ArgumentNullException(nameof(folderPaths));
             this.trackService = trackServiceArg ?? throw new ArgumentNullException(nameof(trackServiceArg));
 
             InitializeComponent();
@@ -135,6 +139,7 @@ namespace MapBoard.Views
 
             map.MapView.GeoViewTapped += (s, e) => CloseAllPanel();
 
+            TileCacheDbContextPool.Initialize(folderPaths.CachePath);
             TileCacheDbContext.InitializeAsync().Wait();
         }
 
@@ -155,6 +160,8 @@ namespace MapBoard.Views
             baseLayerView.MapView = mapView;
 
             ftpView.BindingContext = ftpViewModel;
+            // 框架实例化的子视图不能构造注入，由宿主把目录集合转交过去（B11 起既有的做法）
+            ftpView.StoragePaths = folderPaths;
 
             importView.BindingContext = importViewModel;
             importView.MapView = mapView;

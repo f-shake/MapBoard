@@ -404,6 +404,16 @@ namespace MapBoard.Tests.Presentation
 
         public string ConfigPath => Path.Combine(root, "config.json");
 
+        public string DataPath => Path.Combine(root, "Data");
+
+        public string BackupPath => Path.Combine(root, "Backup");
+
+        public string CachePath => Path.Combine(root, "Cache");
+
+        public string RecordsPath => null;
+
+        public string TrackHistoryPath => null;
+
         /// <summary>
         /// 建出用到的子目录（轨迹/日志）。
         /// </summary>

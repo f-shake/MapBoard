@@ -16,7 +16,7 @@ namespace MapBoard.Presentation.ViewModels.Mobile
     /// 图层面板：图层集合、分组视图与空状态。
     /// </summary>
     /// <remarks>
-    /// 迁移前这个类里直接读 <c>MobileConfig.Instance</c> 并拼提示文案；现在设置与对话框都走注入的共享契约。
+    /// 迁移前这个类里直接读静态的安卓设置单例并拼提示文案；现在设置与对话框都走注入的共享契约。
     /// 分组规则仍在共享的 <see cref="LayerGrouping"/>，这里只负责把结果包成 CollectionView 原生分组
     /// 需要的“项集合”（<see cref="LayerGroupList"/>），以及维护按层序/按分组两种显示状态。
     /// </remarks>

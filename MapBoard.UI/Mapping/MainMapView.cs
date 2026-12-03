@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.UI;
@@ -8,6 +8,7 @@ using MapBoard.Wpf;
 using MapBoard.Wpf.Dialog;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
+using MapBoard.IO;
 using MapBoard.Presentation.Services;
 using MapBoard.UI;
 using MapBoard.UI.Services;
@@ -57,19 +58,21 @@ namespace MapBoard.Mapping
         /// </summary>
         private double startRotation = 0;
 
+        /// <summary>
+        /// 注入的设置（B11.1 起不再读静态单例）。
+        /// </summary>
+        private ISettingsService settings;
+
         public MainMapView()
         {
             Layers = new MapLayerCollection();
             AllowDrop = true;
             IsAttributionTextVisible = false;
-            this.SetHideWatermark();
 
             InteractionOptions = new MapViewInteractionOptions()
             {
                 IsRotateEnabled = true
             };
-            SetLocationDisplay();
-            Config.Instance.PropertyChanged += Config_PropertyChanged;
         }
 
         /// <summary>
@@ -126,24 +129,67 @@ namespace MapBoard.Mapping
         internal SelectionHelper Selection { get; private set; }
 
         /// <summary>
+        /// 目录集合。由宿主窗口在 <see cref="LoadAsync"/> 之前注入；B11.1 起地图视图不再读全局路径。
+        /// </summary>
+        public IFolderPaths FolderPaths { get; set; }
+
+        /// <summary>
+        /// 地图视图注册表。由宿主窗口注入，用于登记/摘除（B11.1 起不再经静态服务定位）。
+        /// </summary>
+        public IMapViewRegistry MapViewRegistry { get; set; }
+
+        /// <summary>
+        /// 设置。由宿主窗口在 <see cref="LoadAsync"/> 之前注入；B11.1 起地图视图不再读静态设置单例。
+        /// </summary>
+        public ISettingsService Settings
+        {
+            get => settings;
+            set
+            {
+                if (ReferenceEquals(settings, value))
+                {
+                    return;
+                }
+                if (settings != null)
+                {
+                    settings.PropertyChanged -= Config_PropertyChanged;
+                }
+                settings = value;
+                if (settings != null)
+                {
+                    settings.PropertyChanged += Config_PropertyChanged;
+                    // 原来在构造函数里做：此时还没拿到设置，移到注入后补一次
+                    this.SetHideWatermark(settings);
+                    SetLocationDisplay();
+                }
+            }
+        }
+
+        /// <summary>
         /// 初始化加载
         /// </summary>
         /// <returns></returns>
         public async Task LoadAsync()
         {
-            BaseMapLoadErrors = await GeoViewHelper.LoadBaseGeoViewAsync(this, Config.Instance.EnableBasemapCache);
-            Map.MaxScale = Config.Instance.MaxScale;
+            if (Settings == null)
+            {
+                throw new InvalidOperationException("地图视图未注入设置");
+            }
+            BaseMapLoadErrors = await GeoViewHelper.LoadBaseGeoViewAsync(this, Settings.EnableBasemapCache, Settings);
+            Map.MaxScale = Settings.MaxScale;
+            // 工程配置与数据库都按注入的目录读写；没注入就明确失败，不能悄悄落到别的目录
+            Layers.FolderPaths = FolderPaths ?? throw new InvalidOperationException("地图视图未注入目录集合，无法加载工程");
             await Layers.LoadAsync(Map.OperationalLayers);
-            Editor = new EditorHelper(this);
-            Selection = new SelectionHelper(this);
-            Overlay = new OverlayHelper(GraphicsOverlays, async p => await this.ZoomToGeometryAsync(p));
+            Editor = new EditorHelper(this, Settings);
+            Selection = new SelectionHelper(this, Settings);
+            Overlay = new OverlayHelper(GraphicsOverlays, async p => await this.ZoomToGeometryAsync(p, Settings));
             Selection.CollectionChanged += Selection_CollectionChanged;
-            Interaction = new MapInteractionService(this, Editor, Selection);
+            Interaction = new MapInteractionService(this, Editor, Selection, Settings);
             // 订阅要在 UI 线程上挂（原来用 ContinueWith，续体在线程池上给 GeoView 挂事件）；
             // 但恢复上次视野不能在这里 await——它要等地图渲染，会拖住主窗口就绪
             ViewpointChanged += ArcMapView_ViewpointChanged;
             _ = RestoreLastExtentAsync();
-            AppServices.GetService<IMapViewRegistry>()?.Register(this);
+            MapViewRegistry?.Register(this);
             Unloaded += MainMapView_Unloaded;
             CurrentTask = BoardTask.Ready;
         }
@@ -153,8 +199,13 @@ namespace MapBoard.Mapping
         /// </summary>
         public void SetLocationDisplay()
         {
-            LocationDisplay.ShowLocation = Config.Instance.ShowLocation;
-            LocationDisplay.IsEnabled = Config.Instance.ShowLocation;
+            ISettingsService current = Settings;
+            if (current == null)
+            {
+                return;
+            }
+            LocationDisplay.ShowLocation = current.ShowLocation;
+            LocationDisplay.IsEnabled = current.ShowLocation;
         }
 
 
@@ -326,8 +377,11 @@ namespace MapBoard.Mapping
             {
                 Selection.CollectionChanged -= Selection_CollectionChanged;
             }
-            Config.Instance.PropertyChanged -= Config_PropertyChanged;
-            AppServices.GetService<IMapViewRegistry>()?.Unregister(this);
+            if (settings != null)
+            {
+                settings.PropertyChanged -= Config_PropertyChanged;
+            }
+            MapViewRegistry?.Unregister(this);
         }
 
         private void MainMapView_Unloaded(object sender, RoutedEventArgs e)
@@ -357,7 +411,7 @@ namespace MapBoard.Mapping
         {
             try
             {
-                await this.TryZoomToLastExtent();
+                await this.TryZoomToLastExtent(Settings);
             }
             catch (Exception ex)
             {
@@ -367,7 +421,7 @@ namespace MapBoard.Mapping
 
         private void Config_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(Config.ShowLocation))
+            if (e.PropertyName == nameof(ISettingsService.ShowLocation))
             {
                 SetLocationDisplay();
             }

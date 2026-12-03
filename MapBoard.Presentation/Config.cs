@@ -1,5 +1,4 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using MapBoard.IO;
 using MapBoard.Model;
 using MapBoard.Presentation.Services;
 using Newtonsoft.Json;
@@ -24,8 +23,6 @@ namespace MapBoard
     public class Config : ObservableObject, ISettingsService
     {
         public static readonly int WatermarkHeight = 72;
-
-        private static Config instance;
 
         private int httpTimeOut = 1000;
 
@@ -92,53 +89,56 @@ namespace MapBoard
         private bool useCompactLayerList = false;
 
         /// <summary>
-        /// 配置文件的路径。
+        /// 配置文件路径。由 <see cref="Load"/> 注入，<see cref="Save()"/> 用它落盘。
         /// </summary>
-        /// <remarks>
-        /// 刻意写成属性而不是 <c>static readonly</c> 字段：字段初始化器会在「碰到 Config 这个类型」时就触发
-        /// <see cref="FolderPaths"/> 的静态构造函数（它会建目录、读环境变量），单测里 new 一个 Config 都会中招。
-        /// 改成属性之后只有 <see cref="Instance"/> 和 <see cref="Save()"/> 才碰它。
-        /// </remarks>
-        private static string ConfigPath => FolderPaths.ConfigPath;
+        private string configPath;
 
         /// <summary>
-        /// 配置类单例
+        /// 从指定路径加载配置（组合根在启动时调用一次）。
         /// </summary>
-        public static Config Instance
+        /// <param name="configPath">配置文件路径。</param>
+        /// <returns>加载后的配置；文件不存在或解析失败时返回默认配置。</returns>
+        /// <remarks>
+        /// B11.1：静态单例 <c>Instance</c> 已删除——加载只由组合根发生一次，之后经 DI 以
+        /// <c>ISettingsService</c> 单例分发（与安卓端 <c>MobileConfig.Load</c> 同形）。
+        /// 读文件与兜底语义保持原样：解析失败退回默认值并记 <see cref="LoadError"/>，
+        /// 旧配置的暗色 <c>-1</c> 仍纠正为 2（D77）。
+        /// </remarks>
+        public static Config Load(string configPath)
         {
-            get
+            if (string.IsNullOrEmpty(configPath))
             {
-                if (instance == null)
-                {
-                    string path = ConfigPath;
-                    try
-                    {
-                        if (File.Exists(path))
-                        {
-                            var json = File.ReadAllText(path);
-                            instance = JsonConvert.DeserializeObject<Config>(json);
-                        }
-                        else
-                        {
-                            instance = new Config();
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        instance = new Config();
-                        instance.LoadError = ex;
-                    }
-
-                    // 旧配置把暗色记成 -1，而主题消费方只认 2；读进来就纠正（D77）。
-                    // 刻意放在 try 之外：将来 Theme setter 若引入会抛的校验，异常不该被上面的 catch
-                    // 吞成「整份配置加载失败、退回默认值」——那等于静默丢掉用户的全部设置。
-                    if (instance != null && instance.Theme == -1)
-                    {
-                        instance.Theme = 2;
-                    }
-                }
-                return instance;
+                throw new ArgumentException("配置文件路径不能为空", nameof(configPath));
             }
+
+            Config config;
+            try
+            {
+                if (File.Exists(configPath))
+                {
+                    var json = File.ReadAllText(configPath);
+                    config = JsonConvert.DeserializeObject<Config>(json) ?? new Config();
+                }
+                else
+                {
+                    config = new Config();
+                }
+            }
+            catch (Exception ex)
+            {
+                config = new Config();
+                config.LoadError = ex;
+            }
+
+            // 旧配置把暗色记成 -1，而主题消费方只认 2；读进来就纠正（D77）。
+            // 刻意放在 try 之外：将来 Theme setter 若引入会抛的校验，异常不该被上面的 catch
+            // 吞成「整份配置加载失败、退回默认值」——那等于静默丢掉用户的全部设置。
+            if (config.Theme == -1)
+            {
+                config.Theme = 2;
+            }
+            config.configPath = configPath;
+            return config;
         }
 
         public event EventHandler ThemeChanged;
@@ -470,7 +470,21 @@ namespace MapBoard
         /// </summary>
         public void Save()
         {
-            Save(ConfigPath);
+            if (string.IsNullOrEmpty(configPath))
+            {
+                throw new InvalidOperationException("配置路径尚未初始化：请先经 Config.Load 创建");
+            }
+            Save(configPath);
+        }
+
+        /// <summary>
+        /// 从指定配置文件读入并覆盖当前设置（导入 .mbconfig）。
+        /// </summary>
+        /// <param name="path">要导入的配置文件路径。</param>
+        public void LoadFrom(string path)
+        {
+            string json = File.ReadAllText(path);
+            JsonConvert.PopulateObject(json, this);
         }
 
         /// <summary>

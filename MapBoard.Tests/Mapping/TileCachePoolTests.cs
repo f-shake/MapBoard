@@ -1,4 +1,5 @@
 using MapBoard.Mapping;
+using MapBoard.Tests.TestInfrastructure;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,6 +12,12 @@ namespace MapBoard.Tests.Mapping
     /// </summary>
     public class TileCachePoolTests
     {
+        public TileCachePoolTests()
+        {
+            // B11.1：缓存目录改由组合根注入，测试必须自己先配置池
+            TestTileCache.EnsureInitialized();
+        }
+
         [Fact]
         public void RentAndReturn_ReusesSameContext()
         {
@@ -38,7 +45,7 @@ namespace MapBoard.Tests.Mapping
             List<TileCacheDbContext> contexts = new List<TileCacheDbContext>();
             for (int i = 0; i <= TileCacheDbContextPool.PoolSize; i++)
             {
-                contexts.Add(new TileCacheDbContext());
+                contexts.Add(new TileCacheDbContext(TestTileCache.DatabasePath));
             }
 
             foreach (TileCacheDbContext context in contexts)

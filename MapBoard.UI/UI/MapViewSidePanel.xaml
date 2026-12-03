@@ -113,6 +113,7 @@
                                 Symbol="Back" />
                         </Button>
                         <local:BaseLayersPanel
+                            x:Name="baseLayers"
                             Grid.Row="2"
                             Cursor=""
                             SimpleMode="True" />

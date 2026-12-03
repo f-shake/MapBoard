@@ -289,7 +289,7 @@
                             VerticalAlignment="Bottom"
                             Maximum="1"
                             Minimum="0"
-                            Value="{Binding CacheImportProgress}" />
+                            Value="{Binding CacheImportProgress, Mode=OneWay}" />
                     </ikw:SimpleStackPanel>
                 </GroupBox>
             </Grid>

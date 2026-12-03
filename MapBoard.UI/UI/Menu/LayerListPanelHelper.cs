@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -6,6 +6,7 @@ using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.Wpf.Dialog;
 using MapBoard.UI.Dialog;
+using MapBoard.UI.Services;
 using MapBoard.Util;
 using MapBoard.Wpf.CommonDialog;
 
@@ -16,6 +17,7 @@ using iNKORE.UI.WPF.Modern.Controls;
 using ListView = System.Windows.Controls.ListView;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
+using MapBoard.Presentation.Services;
 using MapBoard.IO;
 using System.IO;
 using MapBoard.Wpf;
@@ -29,11 +31,20 @@ namespace MapBoard.UI.Menu
         /// </summary>
         private readonly ListView list;
 
-        public LayerListPanelHelper(ListView list, MainWindow win, MainMapView mapView)
+        private readonly ISettingsService settings;
+
+        private readonly IFolderPaths folderPaths;
+
+        private readonly DialogFactory dialogFactory;
+
+        public LayerListPanelHelper(ListView list, MainWindow win, MainMapView mapView, ISettingsService settings, IFolderPaths folderPaths, DialogFactory dialogFactory)
         {
             this.list = list;
             MainWindow = win;
             MapView = mapView;
+            this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            this.folderPaths = folderPaths ?? throw new ArgumentNullException(nameof(folderPaths));
+            this.dialogFactory = dialogFactory ?? throw new ArgumentNullException(nameof(dialogFactory));
         }
 
         /// <summary>
@@ -137,7 +148,7 @@ namespace MapBoard.UI.Menu
                                 {
                                     Feature[] features = await layer.GetAllFeaturesAsync();
                                     subMenu.Items.Clear();
-                                    var menuHelper = new FeatureLayerMenuHelper(MainWindow, MapView, layer, features);
+                                    var menuHelper = new FeatureLayerMenuHelper(MainWindow, MapView, layer, features, dialogFactory);
                                     foreach (var item in menuHelper.GetEditMenus(header => $"正在进行{header}操作"))
                                     {
                                         subMenu.Items.Add(item);
@@ -166,7 +177,7 @@ namespace MapBoard.UI.Menu
                         {
                             AddToMenu(menuImport, "GPX轨迹文件",
                                 () => IOUtility.GetImportFeaturePath(ImportLayerType.Gpx, MainWindow),
-                                p => IOUtility.ImportGpxToLayerAsync(MainWindow, p, e, MapView),
+                                p => IOUtility.ImportGpxToLayerAsync(MainWindow, p, e, MapView, folderPaths, settings),
                                 "正在导入GPX轨迹文件");
                         }
 
@@ -176,15 +187,15 @@ namespace MapBoard.UI.Menu
 
                     AddToMenu(menuExport, "图层包（*.mblpkg）",
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.LayerPackge, MainWindow),
-                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.LayerPackge),
+                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.LayerPackge, settings),
                         "正在导出图层包");
                     AddToMenu(menuExport, "KML打包文件（*.kmz）",
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.KML, MainWindow),
-                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.KML),
+                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.KML, settings),
                         "正在导出KML打包文件");
                     AddToMenu(menuExport, "GeoJSON文件（*.geojson）",
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.GeoJSON, MainWindow),
-                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.GeoJSON),
+                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.GeoJSON, settings),
                         "正在导出GeoJSON文件");
                     AddToMenu(menuExport, "OpenLayers网络地图（文件夹）",
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.OpenLayers, MainWindow),
@@ -192,15 +203,15 @@ namespace MapBoard.UI.Menu
                     "正在导出OpenLayers网络地图");
                     AddToMenu(menuExport, "Shapefile（*.shp）",
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.Shapefile, MainWindow),
-                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.Shapefile),
+                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.Shapefile, settings),
                     "正在导出Shapefile");
                     AddToMenu(menuExport, "CSV属性表（*.csv）",
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.Csv, MainWindow),
-                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.Csv),
+                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.Csv, settings),
                     "正在导出CSV属性表");
                     AddToMenu(menuExport, "CSV坐标表（*.csv）",
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.CsvXY, MainWindow),
-                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.CsvXY),
+                        p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.CsvXY, settings),
                     "正在导出CSV坐标表");
                 }
             }
@@ -307,8 +318,8 @@ namespace MapBoard.UI.Menu
         /// <returns></returns>
         private async Task CopyFeaturesAsync(IMapLayerInfo layer)
         {
-            SelectLayerDialog dialog = new SelectLayerDialog(MapView.Layers,
-                p => p.CanEdit && p.GeometryType == MapView.Layers.Selected.GeometryType
+            SelectLayerDialog dialog = dialogFactory.Create<SelectLayerDialog>(MapView.Layers,
+                (MapLayerInfo p) => p.CanEdit && p.GeometryType == MapView.Layers.Selected.GeometryType
                 , true);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
@@ -323,7 +334,7 @@ namespace MapBoard.UI.Menu
         /// <returns></returns>
         private async Task CopyStylesAsync(IMapLayerInfo layer)
         {
-            SelectLayerDialog dialog = new SelectLayerDialog(MapView.Layers, p => true, true);
+            SelectLayerDialog dialog = dialogFactory.Create<SelectLayerDialog>(MapView.Layers, (MapLayerInfo p) => true, true);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
                 LayerUtility.CopyStyles(layer, dialog.ViewModel.SelectedLayer);
@@ -450,7 +461,7 @@ namespace MapBoard.UI.Menu
         /// <returns></returns>
         private async Task ExportAsync(IMapLayerInfo layer)
         {
-            ExportLayerDialog dialog = new ExportLayerDialog(MapView.Layers, layer, MapView.Map.OperationalLayers);
+            ExportLayerDialog dialog = dialogFactory.Create<ExportLayerDialog>(MapView.Layers, layer, MapView.Map.OperationalLayers);
             await dialog.ShowAsync();
         }
 
@@ -464,7 +475,7 @@ namespace MapBoard.UI.Menu
         {
             try
             {
-                var baseLayers = Config.Instance.BaseLayers
+                var baseLayers = settings.BaseLayers
                 .Where(p => p.Enable && p.Visible && p.Type == BaseLayerType.WebTiledLayer)
                 .Select(p => p.Path);
                 await Exporter.ExportOpenlayersAsync(path, layer, baseLayers, Directory.GetFiles("res/openlayers"));
@@ -486,7 +497,7 @@ namespace MapBoard.UI.Menu
         private async Task OpenHistoryDialog(IMapLayerInfo layer)
         {
             await Task.Yield();
-            var dialog = FeatureHistoryDialog.Get(MainWindow, layer, MapView);
+            var dialog = FeatureHistoryDialog.Get(MainWindow, layer, MapView, dialogFactory);
             dialog.BringToFront();
         }
 
@@ -502,7 +513,7 @@ namespace MapBoard.UI.Menu
                 await CommonDialog.ShowErrorDialogAsync("该图层没有任何要素");
                 return;
             }
-            var dialog = new QueryFeaturesDialog(MainWindow, MapView, layer);
+            var dialog = dialogFactory.Create<QueryFeaturesDialog>(MainWindow, MapView, layer);
             dialog.BringToFront();
         }
 
@@ -535,7 +546,7 @@ namespace MapBoard.UI.Menu
         /// <returns></returns>
         private Task SetDefinitionExpression(IMapLayerInfo layer)
         {
-            DefinitionExpressionDialog dialog = DefinitionExpressionDialog.Get(MainWindow, layer, MapView);
+            DefinitionExpressionDialog dialog = DefinitionExpressionDialog.Get(MainWindow, layer, MapView, dialogFactory);
             dialog.Show();
             return Task.CompletedTask;
         }
@@ -548,7 +559,7 @@ namespace MapBoard.UI.Menu
         private async Task EditLayerAsync(IMapLayerInfo layer)
         {
             MapView.Selection.ClearSelection();
-            await CreateLayerDialog.OpenEditDialog(MapView.Layers, MapView.Map.OperationalLayers, layer);
+            await CreateLayerDialog.OpenEditDialog(MapView.Layers, MapView.Map.OperationalLayers, layer, dialogFactory);
         }
 
         /// <summary>
@@ -558,7 +569,7 @@ namespace MapBoard.UI.Menu
         /// <returns></returns>
         private async Task ShowAttributeTableAsync(IMapLayerInfo layer)
         {
-            var dialog = AttributeTableDialog.Get(MainWindow, layer, MapView);
+            var dialog = AttributeTableDialog.Get(MainWindow, layer, MapView, dialogFactory);
             try
             {
                 await MainWindow.DoAsync(dialog.LoadAsync, "正在加载属性表");
@@ -581,7 +592,7 @@ namespace MapBoard.UI.Menu
         {
             try
             {
-                await MapView.ZoomToGeometryAsync(await layer.QueryExtentAsync(new QueryParameters()));
+                await MapView.ZoomToGeometryAsync(await layer.QueryExtentAsync(new QueryParameters()), settings);
             }
             catch (Exception ex)
             {

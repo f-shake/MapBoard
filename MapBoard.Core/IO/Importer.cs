@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using hyjiacan.py4n;
 using MapBoard.IO.Abstractions;
@@ -38,28 +38,28 @@ namespace MapBoard.IO
         }
 #endif
 
-        public static async Task<IList<Feature>> ImportGpxAsync(string path, IMapLayerInfo existingLayer)
+        public static async Task<IList<Feature>> ImportGpxAsync(string path, IMapLayerInfo existingLayer, string dataPath)
         {
             switch (existingLayer.GeometryType)
             {
                 case GeometryType.Point:
-                    return await ImportToExistingLayer(new Gpx(Gpx.GpxImportType.Point), path, existingLayer);
+                    return await ImportToExistingLayer(new Gpx(Gpx.GpxImportType.Point, dataPath), path, existingLayer);
                 case GeometryType.Polyline:
-                    return await ImportToExistingLayer(new Gpx(Gpx.GpxImportType.Line), path, existingLayer);
+                    return await ImportToExistingLayer(new Gpx(Gpx.GpxImportType.Line, dataPath), path, existingLayer);
                 default:
                     throw new ArgumentOutOfRangeException(nameof(existingLayer));
             }
         }
 
-        public static async Task<IMapLayerInfo> ImportGpxLineAsync(string path, MapLayerCollection layers)
+        public static async Task<IMapLayerInfo> ImportGpxLineAsync(string path, MapLayerCollection layers, string dataPath)
         {
-            var results = await ImportToNewLayers(new Gpx(Gpx.GpxImportType.Line), path, layers);
+            var results = await ImportToNewLayers(new Gpx(Gpx.GpxImportType.Line, dataPath), path, layers);
             return results[0];
         }
 
-        public static async Task<IMapLayerInfo> ImportGpxPointsAsync(string path, MapLayerCollection layers)
+        public static async Task<IMapLayerInfo> ImportGpxPointsAsync(string path, MapLayerCollection layers, string dataPath)
         {
-            var results = await ImportToNewLayers(new Gpx(Gpx.GpxImportType.Point), path, layers);
+            var results = await ImportToNewLayers(new Gpx(Gpx.GpxImportType.Point, dataPath), path, layers);
             return results[0];
         }
 

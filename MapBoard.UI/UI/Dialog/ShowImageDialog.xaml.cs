@@ -25,12 +25,12 @@ namespace MapBoard.UI.Dialog
 
         private readonly MainMapView mapView;
 
-        private ShowImageDialog(Window owner, MainMapView mapView) : base(owner)
+        public ShowImageDialog(Window owner, MainMapView mapView, ISettingsService settings, ILoggerAdapter logger) : base(owner)
         {
             this.mapView = mapView;
             ViewModel = new ShowImageViewModel(
-                AppServices.GetRequiredService<ISettingsService>(),
-                AppServices.GetService<ILoggerAdapter>());
+                settings,
+                logger);
             WindowStartupLocation = WindowStartupLocation.Manual;
             InitializeComponent();
             DataContext = ViewModel;
@@ -51,11 +51,11 @@ namespace MapBoard.UI.Dialog
         /// <summary>
         /// 显示窗口，如果还未创建则先创建
         /// </summary>
-        public static ShowImageDialog CreateAndShow(Window owner, MainMapView mapView)
+        public static ShowImageDialog CreateAndShow(Window owner, MainMapView mapView, DialogFactory dialogFactory)
         {
             if (instance == null)
             {
-                instance = new ShowImageDialog(owner, mapView);
+                instance = dialogFactory.Create<ShowImageDialog>(owner, mapView);
                 owner.Closing += Owner_Closing;
             }
             instance.Show();

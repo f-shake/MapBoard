@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI;
 using System;
@@ -18,6 +18,7 @@ using Esri.ArcGISRuntime.UI.Controls;
 using MapBoard.Wpf.Dialog;
 using Esri.ArcGISRuntime.UI.Editing;
 using MapBoard.Model;
+using MapBoard.Presentation.Services;
 
 namespace MapBoard.Mapping
 {
@@ -38,9 +39,11 @@ namespace MapBoard.Mapping
         private bool oneTapPoint = false;
         private bool stopWhenGeometryChanged = false;
         private TaskCompletionSource tcs;
-        public EditorHelper(MainMapView mapView)
+        private readonly ISettingsService settings;
+        public EditorHelper(MainMapView mapView, ISettingsService settings)
         {
             MapView = mapView;
+            this.settings = settings;
             GeometryEditor.PropertyChanged += GeometryEditor_PropertyChanged;
             MapView.PreviewMouseRightButtonDown += MapView_PreviewMouseRightButtonDown;
         }
@@ -99,7 +102,7 @@ namespace MapBoard.Mapping
                 throw new NotSupportedException("选中的图层不支持编辑");
             }
             var layer = Layers.Selected as IMapLayerInfo;
-            if (Attributes != null && Config.Instance.RemainAttribute)
+            if (Attributes != null && settings.RemainAttribute)
             {
                 var oldAttributes = Attributes;
                 Attributes = FeatureAttributeCollection.Empty(Layers.Selected);
@@ -366,7 +369,7 @@ namespace MapBoard.Mapping
             };
             item.Click += (s, e) =>
             {
-                Clipboard.SetText(LocationMenuUtility.GetLocationClipboardString(location));
+                Clipboard.SetText(LocationMenuUtility.GetLocationClipboardString(location, settings));
                 SnakeBar.Show("已复制经纬度到剪贴板");
             };
             menu.Items.Add(item);

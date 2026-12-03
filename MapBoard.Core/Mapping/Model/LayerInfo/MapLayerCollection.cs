@@ -84,49 +84,16 @@ namespace MapBoard.Mapping.Model
         }
 
         /// <summary>
-        /// 从本地加载配置文件，生成图层
+        /// 目录集合。由宿主（两个 MapView 的宿主窗口）在加载工程前注入；
+        /// 未注入时读写 <c>layers.json</c> 会抛明确异常，而不是悄悄落到某个全局目录。
         /// </summary>
-        /// <param name="esriLayers"></param>
-        /// <returns></returns>
-        public static async Task<MapLayerCollection> GetInstanceAsync(ELayerCollection esriLayers)
+        public IFolderPaths FolderPaths { get; set; }
+
+        private IFolderPaths RequireFolderPaths()
         {
-            string path = Path.Combine(FolderPaths.DataPath, LayersFileName);
-            if (!File.Exists(path))
-            {
-                return new MapLayerCollection(esriLayers);
-            }
-
-            //读取到临时对象
-            MLayerCollection tempLayers;
-            try
-            {
-                tempLayers = FromFile(path);
-            }
-            catch (InvalidDataException ex)
-            {
-                return new MapLayerCollection(esriLayers)
-                {
-                    LayerConfigQuarantinePath = QuarantineCorruptLayerConfig(path, ex),
-                };
-            }
-
-            var instance = new MapLayerCollection(esriLayers);
-            //将临时变量映射到新的对象中
-            tempLayers.Adapt(instance);
-
-            //将临时变量中的图层添加到新的MapLayerCollection对象中
-            foreach (var layer in tempLayers)
-            {
-                await instance.AddAndLoadAsync(layer);
-            }
-            //如果选定了某个图层，则将其设置为选定图层
-            if (instance.SelectedIndex >= 0
-                && instance.SelectedIndex < instance.Count)
-            {
-                instance.Selected = instance[instance.SelectedIndex] as MapLayerInfo;
-            }
-            return instance;
+            return FolderPaths ?? throw new InvalidOperationException("图层集合未注入目录集合，无法读写 layers.json");
         }
+
 
         /// <summary>
         /// 根据图层信息，创建新图层并插入到最后
@@ -339,7 +306,7 @@ namespace MapBoard.Mapping.Model
 
             try
             {
-                await MobileGeodatabase.InitializeAsync();
+                await MobileGeodatabase.InitializeAsync(RequireFolderPaths().DataPath);
                 EsriLayers = esriLayers;
                 // 重新加载时旧图层要被摘掉并释放：SetLayers([]) 直接把表换掉，
                 // 不先退订就成了一串没人释放、也没人退订的旧对象（B7 修的 D34）
@@ -351,7 +318,7 @@ namespace MapBoard.Mapping.Model
                 //初始化一个新的图层列表
                 SetLayers([]);
                 //图层配置文件
-                string path = Path.Combine(FolderPaths.DataPath, LayersFileName);
+                string path = Path.Combine(RequireFolderPaths().DataPath, LayersFileName);
                 if (!File.Exists(path))
                 {
                     return;
@@ -365,7 +332,7 @@ namespace MapBoard.Mapping.Model
                 catch (InvalidDataException ex)
                 {
                     // 桌面端真正的启动路径走这里（MainMapView.LoadAsync → LoadAsync），
-                    // 必须和 GetInstanceAsync 同口径：隔离损坏文件后以空图层列表继续启动
+                    // 必须和静态加载路径同口径：隔离损坏文件后以空图层列表继续启动
                     LayerConfigQuarantinePath = QuarantineCorruptLayerConfig(path, ex);
                     return;
                 }
@@ -535,7 +502,7 @@ namespace MapBoard.Mapping.Model
         /// </summary>
         public void Save()
         {
-            Save(Path.Combine(FolderPaths.DataPath, LayersFileName));
+            Save(Path.Combine(RequireFolderPaths().DataPath, LayersFileName));
         }
 
         /// <summary>

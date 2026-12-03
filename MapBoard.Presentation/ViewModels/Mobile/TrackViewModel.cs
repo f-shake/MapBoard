@@ -827,9 +827,18 @@ namespace MapBoard.Presentation.ViewModels.Mobile
         /// <summary>
         /// 读取完整的 GPX 元数据。
         /// </summary>
+        /// <remarks>
+        /// 解析结果没有 &lt;time&gt; 时保留构造时写入的文件时间：轨迹列表直接绑 <see cref="Gpx"/> 的时间，
+        /// 若整体替换成默认值，含 metadata 但没写时间的文件会显示 0001-01-01（R11）。
+        /// </remarks>
         public async Task LoadGpxAsync()
         {
-            Gpx = await GpxSerializer.LoadMetadatasFromFileAsync(FilePath);
+            GpxDocument loaded = await GpxSerializer.LoadMetadatasFromFileAsync(FilePath);
+            if (loaded.Time == default)
+            {
+                loaded.Time = Time;
+            }
+            Gpx = loaded;
         }
     }
 }

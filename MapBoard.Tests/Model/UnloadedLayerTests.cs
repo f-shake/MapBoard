@@ -1,5 +1,6 @@
 using Esri.ArcGISRuntime.Geometry;
 using MapBoard.IO;
+using MapBoard.Tests.TestInfrastructure;
 using MapBoard.Mapping.Model;
 using System;
 using System.Collections.Generic;
@@ -17,12 +18,12 @@ namespace MapBoard.Tests.Model
     /// D17/D63：加载失败的图层必须保留配置、按原索引写回，并给界面一条可删除、可观察的占位记录。
     /// <para>
     /// 这里跑的是真实的加载链路（会在临时目录里建一个移动地理数据库），所以整个测试类共用同一个数据目录：
-    /// <see cref="MobileGeodatabase.MgdbFilePath"/> 是 static readonly，进程内只会按
-    /// <see cref="FolderPaths.DataPath"/> 计算一次，每个用例各建一个目录的话只有第一个用例的目录会被真正用到。
+    /// <see cref="MobileGeodatabase.MgdbFilePath"/> 由 <see cref="MobileGeodatabase.InitializeAsync"/>
+    /// 注入的数据目录算出，而库连接是进程级静态单例——若每个用例各建一个目录，用例顺序就会影响结果。
     /// 目录固定放在 %TEMP% 下、类初始化时重建，不碰真实用户数据目录，也不会一次跑测试就留下一个新目录。
     /// </para>
     /// <para>
-    /// **已知约束（写进 checklists/B9.md 的 A7）**：本类会把进程级的 <see cref="FolderPaths.DataPath"/>
+    /// **历史约束（B9 A7；B11.1 起改为注入的实例）**：本类会把进程级的工程数据库路径
     /// 指到 %TEMP% 并保持到进程结束，因此“进程内碰 MGDB 的测试”目前只能是它一个；若将来有第二处，
     /// 静态构造里的守卫会先红，而不是把测试数据写进真实数据目录。
     /// </para>
@@ -40,6 +41,11 @@ namespace MapBoard.Tests.Model
         /// </summary>
         private const string MissingSourceName = "NotExistingTable";
 
+        /// <summary>
+        /// 本类共用的目录集合（临时目录，不碰真实数据目录）。
+        /// </summary>
+        private static readonly IFolderPaths Paths;
+
         static UnloadedLayerTests()
         {
             try
@@ -51,10 +57,12 @@ namespace MapBoard.Tests.Model
                 // 上次运行残留的目录删不掉也无所谓：数据源名是随机的，不会读到旧表
             }
             Directory.CreateDirectory(DataDirectory);
-            FolderPaths.DataPath = DataDirectory;
+            // B11.1 起目录集合是注入的实例；本类共用一个临时数据目录，路径在首次构造时确定
+            Paths = new TestFolderPaths(Path.Combine(Path.GetTempPath(), "MapBoardTests", "unloaded-layers-paths")) { DataPath = DataDirectory };
             // 如果本进程里已经有别的代码先初始化过 MobileGeodatabase，库路径会钉在别处；
             // 这时宁可让用例失败，也不能把测试数据写进真实的数据目录
-            if (!MobileGeodatabase.MgdbFilePath.StartsWith(DataDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            if (MobileGeodatabase.MgdbFilePath != null
+                && !MobileGeodatabase.MgdbFilePath.StartsWith(DataDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException(
                     $"工程数据库路径已被初始化为 {MobileGeodatabase.MgdbFilePath}，无法在本用例的临时目录中运行");
@@ -158,7 +166,7 @@ namespace MapBoard.Tests.Model
         [Fact]
         public async Task LoadAsync_Twice_DoesNotAccumulateLoadErrors()
         {
-            MapLayerCollection layers = new MapLayerCollection();
+            MapLayerCollection layers = new MapLayerCollection { FolderPaths = Paths };
             await LoadIntoAsync(layers, $$"""
                 {"Layers":[
                     {"Name":"坏图层一","SourceName":"{{MissingSourceName}}"},
@@ -197,7 +205,7 @@ namespace MapBoard.Tests.Model
         [Fact]
         public async Task UnloadedLayers_IsLiveObservableCollection()
         {
-            MapLayerCollection layers = new MapLayerCollection();
+            MapLayerCollection layers = new MapLayerCollection { FolderPaths = Paths };
             List<NotifyCollectionChangedAction> actions = new List<NotifyCollectionChangedAction>();
             ((INotifyCollectionChanged)layers.UnloadedLayers).CollectionChanged +=
                 (sender, e) => actions.Add(e.Action);
@@ -218,7 +226,7 @@ namespace MapBoard.Tests.Model
         /// </summary>
         private static async Task<MapLayerCollection> LoadLayersAsync(string layersJson)
         {
-            MapLayerCollection layers = new MapLayerCollection();
+            MapLayerCollection layers = new MapLayerCollection { FolderPaths = Paths };
             await LoadIntoAsync(layers, layersJson);
             return layers;
         }
@@ -237,7 +245,7 @@ namespace MapBoard.Tests.Model
         /// </summary>
         private static async Task<string> CreateTableAsync()
         {
-            await MobileGeodatabase.InitializeAsync();
+            await MobileGeodatabase.InitializeAsync(DataDirectory);
             string tableName = "Table_" + Guid.NewGuid().ToString("N");
             await MobileGeodatabase.CreateMgdbLayerAsync(GeometryType.Point, tableName, fields: []);
             return tableName;

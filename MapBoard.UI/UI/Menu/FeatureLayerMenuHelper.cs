@@ -8,6 +8,7 @@ using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.UI.Dialog;
+using MapBoard.UI.Services;
 using MapBoard.Util;
 using Microsoft.Win32;
 using iNKORE.UI.WPF.Modern.Controls;
@@ -52,13 +53,16 @@ namespace MapBoard.UI.Menu
         /// </summary>
         private readonly MainWindow mainWindow;
 
-        public FeatureLayerMenuHelper(MainWindow mainWindow, MainMapView mapView, IMapLayerInfo layer, Feature[] features)
+        private readonly DialogFactory dialogFactory;
+
+        public FeatureLayerMenuHelper(MainWindow mainWindow, MainMapView mapView, IMapLayerInfo layer, Feature[] features, DialogFactory dialogFactory)
         {
             this.mainWindow = mainWindow ?? throw new ArgumentNullException(nameof(mainWindow));
             this.layer = layer ?? throw new ArgumentNullException(nameof(layer));
             editableLayer = layer as IMapLayerInfo;
             this.features = features ?? throw new ArgumentNullException(nameof(features));
             this.mapView = mapView ?? throw new ArgumentNullException(nameof(mapView));
+            this.dialogFactory = dialogFactory ?? throw new ArgumentNullException(nameof(dialogFactory));
         }
 
         /// <summary>
@@ -92,7 +96,7 @@ namespace MapBoard.UI.Menu
         /// <returns></returns>
         private async Task BufferAsync()
         {
-            var dialog = new BufferDialog(mapView.Layers);
+            var dialog = dialogFactory.Create<BufferDialog>(mapView.Layers);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
                 await LayerUtility.BufferAsync(layer, mapView.Layers, dialog.ViewModel.ToNewLayer ? null : dialog.ViewModel.TargetLayer, dialog.ViewModel.Distances, dialog.ViewModel.Union, features);
@@ -118,7 +122,7 @@ namespace MapBoard.UI.Menu
         /// <returns></returns>
         private async Task CopyAttributeAsync()
         {
-            var dialog = new CopyAttributesDialog(editableLayer);
+            var dialog = dialogFactory.Create<CopyAttributesDialog>(editableLayer);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
                 ItemsOperationErrorCollection errors = null;
@@ -140,7 +144,7 @@ namespace MapBoard.UI.Menu
                     default:
                         break;
                 }
-                await ItemsOperaionErrorsDialog.TryShowErrorsAsync("部分属性复制失败", errors);
+                await ItemsOperaionErrorsDialog.TryShowErrorsAsync("部分属性复制失败", errors, mainWindow.Settings);
             }
         }
 
@@ -303,7 +307,7 @@ namespace MapBoard.UI.Menu
         /// <returns></returns>
         private async Task LayerTopoAsync()
         {
-            OverlayAnalysisDialog dialog = new OverlayAnalysisDialog(mapView.Layers, layer);
+            OverlayAnalysisDialog dialog = dialogFactory.Create<OverlayAnalysisDialog>(mapView.Layers, layer);
 
             if (await dialog.ShowAsync() == ContentDialogResult.Primary && dialog.ViewModel.SelectedLayer != null)
             {

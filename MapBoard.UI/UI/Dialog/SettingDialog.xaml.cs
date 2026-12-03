@@ -1,4 +1,4 @@
-﻿using iNKORE.UI.WPF.Modern.Controls;
+using iNKORE.UI.WPF.Modern.Controls;
 using MapBoard.IO;
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
@@ -44,24 +44,38 @@ namespace MapBoard.UI.Dialog
         /// <param name="owner">宿主窗口。</param>
         /// <param name="layers">当前工程的图层集合（「立即备份」用）。</param>
         /// <param name="tabIndex">初始选中的页签。</param>
-        public SettingDialog(Window owner, MapLayerCollection layers, int tabIndex = 0) : base(owner)
+        public SettingDialog(
+            Window owner,
+            MapLayerCollection layers,
+            int tabIndex,
+            IFolderPaths folderPaths,
+            IBaseLayerService baseLayerService,
+            ITileCacheService tileCacheService,
+            INavigator navigator,
+            IDialogService dialogService,
+            ILoggerAdapter logger,
+            ISettingsService settings,
+            DialogFactory dialogFactory) : base(owner)
         {
             Layers = layers;
+            this.folderPaths = folderPaths ?? throw new ArgumentNullException(nameof(folderPaths));
+            this.dialogFactory = dialogFactory ?? throw new ArgumentNullException(nameof(dialogFactory));
 
             // 文件关联的当前状态读注册表，属于平台侧；VM 只接收初值与后续的勾选变化
             bool gpxAssociated = FileFormatAssociationUtility.IsAssociated("gpx", gpxID);
             bool mbmpkgAssociated = FileFormatAssociationUtility.IsAssociated("mbmpkg", MbmpkgID);
 
             ViewModel = new SettingDialogViewModel(
-                AppServices.GetRequiredService<IBaseLayerService>(),
-                AppServices.GetRequiredService<ITileCacheService>(),
-                AppServices.GetRequiredService<INavigator>(),
-                AppServices.GetRequiredService<IDialogService>(),
-                AppServices.GetService<ILoggerAdapter>(),
+                baseLayerService ?? throw new ArgumentNullException(nameof(baseLayerService)),
+                tileCacheService ?? throw new ArgumentNullException(nameof(tileCacheService)),
+                navigator ?? throw new ArgumentNullException(nameof(navigator)),
+                dialogService ?? throw new ArgumentNullException(nameof(dialogService)),
+                logger,
+                folderPaths: folderPaths,
                 formatGpxAssociated: gpxAssociated,
                 formatMbmpkgAssociated: mbmpkgAssociated)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = settings ?? throw new ArgumentNullException(nameof(settings)),
             };
             ViewModel.GpxAssociationChanged += (s, associated) =>
                 SetFileAssociation("gpx", gpxID, "GPS轨迹文件", associated);
@@ -71,6 +85,9 @@ namespace MapBoard.UI.Dialog
             // DataContext 必须在 InitializeComponent 之前设好，否则 XAML 里的 {Binding Settings.Xxx} 会先对着窗口自身求解一次
             DataContext = ViewModel;
             InitializeComponent();
+
+            // 底图面板是 XAML 实例化的：先注入它自己的依赖，再把它交给 ViewModel 接管
+            baseLayers.Initialize(baseLayerService, settings);
 
             // 底图列表控件自己建了一份 ViewModel；设置页的增删、选中与「应用并重启」必须操作同一份集合，
             // 否则界面上改的列表与写回设置的列表是两份
@@ -95,6 +112,16 @@ namespace MapBoard.UI.Dialog
         /// 所有图层
         /// </summary>
         public MapLayerCollection Layers { get; }
+
+        /// <summary>
+        /// 目录集合（备份目录与便携模式标记用）。
+        /// </summary>
+        private readonly IFolderPaths folderPaths;
+
+        /// <summary>
+        /// 对话框工厂（本页要打开“添加 WMS/WMTS 底图”对话框）。
+        /// </summary>
+        private readonly DialogFactory dialogFactory;
 
         /// <summary>
         /// 点击新增底图图层按钮
@@ -142,7 +169,7 @@ namespace MapBoard.UI.Dialog
         /// <param name="e"></param>
         private async void AddWmsButton_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new AddWmsLayerDialog(BaseLayerType.WmsLayer);
+            var dialog = dialogFactory.Create<AddWmsLayerDialog>(BaseLayerType.WmsLayer);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
                 BaseLayerInfo layerInfo = new BaseLayerInfo(BaseLayerType.WmsLayer, $"{dialog.ViewModel.Url}|{dialog.ViewModel.WmsLayerName}");
@@ -157,7 +184,7 @@ namespace MapBoard.UI.Dialog
         /// <param name="e"></param>
         private async void AddWmtsButton_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new AddWmsLayerDialog(BaseLayerType.WmtsLayer);
+            var dialog = dialogFactory.Create<AddWmsLayerDialog>(BaseLayerType.WmtsLayer);
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
                 BaseLayerInfo layerInfo = new BaseLayerInfo(BaseLayerType.WmtsLayer, $"{dialog.ViewModel.Url}|{dialog.ViewModel.WmsLayerName}");
@@ -190,7 +217,7 @@ namespace MapBoard.UI.Dialog
             ViewModel.BeginBackup();
             try
             {
-                await Package.BackupAsync(Layers, Config.Instance.MaxBackupCount);
+                await Package.BackupAsync(Layers, ViewModel.Settings.MaxBackupCount, folderPaths);
             }
             catch (Exception ex)
             {
@@ -252,7 +279,7 @@ namespace MapBoard.UI.Dialog
             string path = dialog.GetPath(this);
             if (path != null)
             {
-                Config.Instance.Save(path);
+                ViewModel.Settings.Save(path);
             }
         }
 
@@ -271,7 +298,7 @@ namespace MapBoard.UI.Dialog
             {
                 try
                 {
-                    JsonConvert.PopulateObject(File.ReadAllText(path), Config.Instance);
+                    ViewModel.Settings.LoadFrom(path);
                     await CommonDialog.ShowOkDialogAsync("导入成功", "导入成功，部分配置重启应用后应用");
                 }
                 catch (Exception ex)
@@ -300,7 +327,7 @@ namespace MapBoard.UI.Dialog
         /// <param name="e"></param>
         private async void OpenBackupFolderButton_Click(object sender, RoutedEventArgs e)
         {
-            await IOUtility.TryOpenInShellAsync(FolderPaths.BackupPath);
+            await IOUtility.TryOpenInShellAsync(folderPaths.BackupPath);
         }
 
         /// <summary>
@@ -313,21 +340,21 @@ namespace MapBoard.UI.Dialog
             string appPath = FzLib.Application.ApplicationInfo.ProgramDirectoryPath;
             try
             {
-                if (File.Exists(Path.Combine(appPath, FolderPaths.ConfigHere)))
+                if (File.Exists(Path.Combine(appPath, DesktopFolderPaths.ConfigHere)))
                 {
-                    File.Delete(Path.Combine(appPath, FolderPaths.ConfigHere));
+                    File.Delete(Path.Combine(appPath, DesktopFolderPaths.ConfigHere));
                 }
-                if (File.Exists(Path.Combine(appPath, FolderPaths.ConfigUp)))
+                if (File.Exists(Path.Combine(appPath, DesktopFolderPaths.ConfigUp)))
                 {
-                    File.Delete(Path.Combine(appPath, FolderPaths.ConfigUp));
+                    File.Delete(Path.Combine(appPath, DesktopFolderPaths.ConfigUp));
                 }
                 if (rbtnHere.IsChecked.Value)
                 {
-                    await File.WriteAllTextAsync(Path.Combine(appPath, FolderPaths.ConfigHere), "");
+                    await File.WriteAllTextAsync(Path.Combine(appPath, DesktopFolderPaths.ConfigHere), "");
                 }
                 else if (rbtnUp.IsChecked.Value)
                 {
-                    await File.WriteAllTextAsync(Path.Combine(appPath, FolderPaths.ConfigUp), "");
+                    await File.WriteAllTextAsync(Path.Combine(appPath, DesktopFolderPaths.ConfigUp), "");
                 }
                 await CommonDialog.ShowOkDialogAsync("修改数据位置", "将在重启后生效");
             }
@@ -356,11 +383,11 @@ namespace MapBoard.UI.Dialog
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
             string appPath = FzLib.Application.ApplicationInfo.ProgramDirectoryPath;
-            if (File.Exists(Path.Combine(appPath, FolderPaths.ConfigHere)))
+            if (File.Exists(Path.Combine(appPath, DesktopFolderPaths.ConfigHere)))
             {
                 rbtnHere.IsChecked = true;
             }
-            else if (File.Exists(Path.Combine(appPath, FolderPaths.ConfigUp)))
+            else if (File.Exists(Path.Combine(appPath, DesktopFolderPaths.ConfigUp)))
             {
                 rbtnUp.IsChecked = true;
             }

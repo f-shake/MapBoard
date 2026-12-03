@@ -1,4 +1,6 @@
-﻿using MapBoard.Wpf.CommonDialog;
+using MapBoard.Presentation.Services;
+using MapBoard.UI.Services;
+using MapBoard.Wpf.CommonDialog;
 using System;
 using System.Threading.Tasks;
 
@@ -20,19 +22,24 @@ namespace MapBoard.UI
         protected bool programInitialized = false;
 
         /// <summary>
-        /// 配置
+        /// 应用设置。由 <see cref="CreateAndShowAsync{T}"/> 在创建后注入（B11.1 删除静态 Config 单例）。
         /// </summary>
-        public Config Config => Config.Instance;
+        public ISettingsService Settings { get; protected set; }
 
         /// <summary>
         /// 创建并且显示窗口。如果<see cref="SplashWindow"/>可见，则在后台进行初始化，然后再显示
         /// </summary>
         /// <typeparam name="T"></typeparam>
+        /// <param name="factory">创建窗口的工厂（窗口由容器构造，见 <see cref="WindowFactory"/>）。</param>
         /// <param name="beforeInitialize"></param>
         /// <returns></returns>
-        public static async Task<T> CreateAndShowAsync<T>(Action<T> beforeInitialize = null) where T : MainWindowBase, new()
+        public static async Task<T> CreateAndShowAsync<T>(Func<T> factory, Action<T> beforeInitialize = null) where T : MainWindowBase
         {
-            T win = new T();
+            if (factory == null)
+            {
+                throw new ArgumentNullException(nameof(factory));
+            }
+            T win = factory();
             if (SplashWindow.IsShowing)
             {
                 win.initialized = true;

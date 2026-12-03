@@ -1,6 +1,8 @@
+using MapBoard.IO;
 using MapBoard.Mapping;
 using MapBoard.Presentation.Services;
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -12,9 +14,19 @@ namespace MapBoard.UI.Services
     /// <remarks>
     /// 合并逻辑从 <c>SettingDialog.ImportCachesButton_Click</c> 原样搬来：按 <c>TileUrl</c> 去重，
     /// 每 100 条落一次盘；进度分母为 0 时不再计算比例（迁移前会得到 <c>NaN</c>）。
+    /// B11.1：数据库路径改由注入的目录集合给出，不再读 Core 的静态路径。
     /// </remarks>
     public sealed class TileCacheService : ITileCacheService
     {
+        private readonly IFolderPaths paths;
+
+        public TileCacheService(IFolderPaths paths)
+        {
+            this.paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        }
+
+        private string DatabasePath => Path.Combine(paths.CachePath, "tiles.db");
+
         /// <inheritdoc />
         public Task ClearAsync()
         {
@@ -30,7 +42,7 @@ namespace MapBoard.UI.Services
             }
             return Task.Run(() =>
             {
-                using var current = new TileCacheDbContext();
+                using var current = new TileCacheDbContext(DatabasePath);
                 using var imported = new TileCacheDbContext(path);
 
                 var currentUrls = current.Tiles.Select(p => p.TileUrl).ToHashSet();

@@ -26,16 +26,18 @@ namespace MapBoard.Mapping
         private readonly MainMapView view;
         private readonly EditorHelper editor;
         private readonly SelectionHelper selection;
+        private readonly ISettingsService settings;
         private bool disposed;
 
         /// <summary>
         /// 构造门面。桌面端只有 <see cref="MainMapView"/> 会建它，两个 helper 都非空。
         /// </summary>
-        public MapInteractionService(MainMapView view, EditorHelper editor, SelectionHelper selection)
+        public MapInteractionService(MainMapView view, EditorHelper editor, SelectionHelper selection, ISettingsService settings)
         {
             this.view = view ?? throw new ArgumentNullException(nameof(view));
             this.editor = editor;
             this.selection = selection;
+            this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
 
             if (editor != null)
             {
@@ -290,7 +292,7 @@ namespace MapBoard.Mapping
                 : GeometryEngine.Union(features.Select(p => p.Geometry))?.Extent;
             if (extent != null)
             {
-                await view.ZoomToGeometryAsync(extent);
+                await view.ZoomToGeometryAsync(extent, settings);
             }
         }
 
@@ -302,13 +304,13 @@ namespace MapBoard.Mapping
                 throw new ArgumentNullException(nameof(layer));
             }
             Envelope extent = await layer.QueryExtentAsync(new QueryParameters());
-            await view.ZoomToGeometryAsync(extent);
+            await view.ZoomToGeometryAsync(extent, settings);
         }
 
         /// <inheritdoc />
         public async Task ZoomToLastExtentAsync()
         {
-            await view.TryZoomToLastExtent();
+            await view.TryZoomToLastExtent(settings);
         }
 
         /// <inheritdoc />
@@ -319,7 +321,7 @@ namespace MapBoard.Mapping
             {
                 throw new ArgumentNullException(nameof(geometry));
             }
-            return view.ZoomToGeometryAsync(geometry);
+            return view.ZoomToGeometryAsync(geometry, settings);
         }
 
         /// <inheritdoc />

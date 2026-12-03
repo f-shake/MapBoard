@@ -20,6 +20,12 @@ namespace MapBoard.UI.Services
     /// </remarks>
     public sealed class DialogService : IDialogService
     {
+        private readonly ISettingsService settings;
+
+        public DialogService(ISettingsService settings)
+        {
+            this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        }
         public Task ShowInfoAsync(string title, string message = null)
         {
             return CommonDialog.ShowOkDialogAsync(title, message);
@@ -81,7 +87,7 @@ namespace MapBoard.UI.Services
 
         public Task ShowErrorsAsync(string title, ICollection<ItemsOperationError> errors)
         {
-            return ItemsOperaionErrorsDialog.TryShowErrorsAsync(title, errors);
+            return ItemsOperaionErrorsDialog.TryShowErrorsAsync(title, errors, settings);
         }
 
         /// <inheritdoc />

@@ -24,6 +24,11 @@ namespace MapBoard.Presentation.ViewModels.Panels
         private readonly IMapOverlayService overlay;
         private readonly IDialogService dialog;
         private readonly ILoggerAdapter logger;
+
+        /// <summary>
+        /// 可选的搜索引擎（B11.1：原来 XAML 里用 x:Static 直接取静态集合）。
+        /// </summary>
+        public IReadOnlyList<IRouteEngine> Engines => routeService.Engines;
         private readonly MapLayerCollection layers;
         private readonly Func<Location, MapPoint> toMapPoint;
 

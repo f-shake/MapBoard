@@ -16,12 +16,12 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class ExportLayerDialog : AddLayerDialogBase
     {
-        public ExportLayerDialog(MapLayerCollection layers, IMapLayerInfo layer, EsriLayerCollection esriLayers) : base()
+        public ExportLayerDialog(MapLayerCollection layers, IMapLayerInfo layer, EsriLayerCollection esriLayers, ISettingsService settings, ILoggerAdapter logger) : base()
         {
             Debug.Assert(layers != null);
-            ViewModel = new ExportLayerViewModel(layers, layer, AppServices.GetService<ILoggerAdapter>())
+            ViewModel = new ExportLayerViewModel(layers, layer, logger)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = settings,
             };
             InitializeComponent();
             DataContext = ViewModel;

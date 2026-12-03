@@ -18,15 +18,8 @@ namespace MapBoard.UI.Extension
     /// </summary>
     public partial class SearchPanel : ExtensionPanelBase
     {
-        private readonly IPoiSearchService poiService;
-        private readonly IDialogService dialog;
-        private readonly ILoggerAdapter logger;
-
         public SearchPanel()
         {
-            poiService = AppServices.GetRequiredService<IPoiSearchService>();
-            dialog = AppServices.GetRequiredService<IDialogService>();
-            logger = AppServices.GetService<ILoggerAdapter>();
             InitializeComponent();
         }
 
@@ -38,9 +31,9 @@ namespace MapBoard.UI.Extension
         /// <inheritdoc />
         protected override void OnViewInitialized()
         {
-            ViewModel = new SearchPanelViewModel(poiService, new OverlayService(MapView as IMapBoardGeoView), dialog, logger, SupportsMapPicking)
+            ViewModel = new SearchPanelViewModel(Services.PoiSearch, new OverlayService(MapView as IMapBoardGeoView), Services.Dialogs, Services.Logger, SupportsMapPicking)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = Services.Settings,
             };
             DataContext = ViewModel;
         }
@@ -79,7 +72,7 @@ namespace MapBoard.UI.Extension
                 // 原实现把“取视野 + 投影 + 搜索”整段包在 catch 里；搜索进了 VM 之后这段也要自己兜住，
                 // Debug 构建没有全局异常处理，漏出去就是未处理异常
                 App.Log.Error("搜索失败", ex);
-                await dialog.ShowErrorAsync(ex, "搜索失败");
+                await Services.Dialogs.ShowErrorAsync(ex, "搜索失败");
             }
             finally
             {

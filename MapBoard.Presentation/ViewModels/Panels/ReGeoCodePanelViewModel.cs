@@ -3,6 +3,7 @@ using MapBoard.Extension;
 using MapBoard.Presentation.Services;
 using MapBoard.Presentation.ViewModels.Common;
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace MapBoard.Presentation.ViewModels.Panels
@@ -16,6 +17,11 @@ namespace MapBoard.Presentation.ViewModels.Panels
         private readonly IMapOverlayService overlay;
         private readonly IDialogService dialog;
         private readonly ILoggerAdapter logger;
+
+        /// <summary>
+        /// 可选的搜索引擎（B11.1：原来 XAML 里用 x:Static 直接取静态集合）。
+        /// </summary>
+        public IReadOnlyList<IReGeoCodeEngine> Engines => reGeoService.Engines;
         private readonly Func<Location, MapPoint> toMapPoint;
 
         private Location point;

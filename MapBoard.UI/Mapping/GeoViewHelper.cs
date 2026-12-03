@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Rasters;
@@ -7,6 +7,7 @@ using Esri.ArcGISRuntime.UI.Controls;
 using FzLib.Programming;
 using MapBoard.Wpf.Dialog;
 using MapBoard.Model;
+using MapBoard.Presentation.Services;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -122,13 +123,13 @@ namespace MapBoard.Mapping
         /// <param name="cache"></param>
         /// <returns></returns>
         /// <exception cref="InvalidEnumArgumentException"></exception>
-        public static Layer GetLayer(BaseLayerInfo baseLayer, bool cache)
+        public static Layer GetLayer(BaseLayerInfo baseLayer, bool cache, ISettingsService settings)
         {
             var type = baseLayer.Type;
             var arg = baseLayer.Path;
             return type switch
             {
-                BaseLayerType.WebTiledLayer => AddTiledLayer(arg, cache),
+                BaseLayerType.WebTiledLayer => AddTiledLayer(arg, cache, settings),
                 BaseLayerType.RasterLayer => AddRasterLayer(arg),
                 BaseLayerType.ShapefileLayer => AddShapefileLayer(arg),
                 BaseLayerType.TpkLayer => AddTpkLayer(arg),
@@ -142,9 +143,9 @@ namespace MapBoard.Mapping
         /// 获取负值的水印边框
         /// </summary>
         /// <returns></returns>
-        public static Thickness GetMinusWatermarkThickness()
+        public static Thickness GetMinusWatermarkThickness(ISettingsService settings)
         {
-            if (!Config.Instance.HideWatermark)
+            if (!settings.HideWatermark)
             {
                 return new Thickness();
             }
@@ -155,9 +156,9 @@ namespace MapBoard.Mapping
         /// 获取正值的水印边框
         /// </summary>
         /// <returns></returns>
-        public static Thickness GetWatermarkThickness()
+        public static Thickness GetWatermarkThickness(ISettingsService settings)
         {
-            if (!Config.Instance.HideWatermark)
+            if (!settings.HideWatermark)
             {
                 return new Thickness();
             }
@@ -169,14 +170,14 @@ namespace MapBoard.Mapping
         /// </summary>
         /// <param name="map"></param>
         /// <returns></returns>
-        public static async Task<ItemsOperationErrorCollection> LoadBaseGeoViewAsync(this GeoView map, bool cache)
+        public static async Task<ItemsOperationErrorCollection> LoadBaseGeoViewAsync(this GeoView map, bool cache, ISettingsService settings)
         {
             ItemsOperationErrorCollection errors = new ItemsOperationErrorCollection();
             try
             {
                 Basemap basemap = new Basemap();
                 await basemap.LoadAsync();
-                if (Config.Instance.BaseLayers.Count == 0)
+                if (settings.BaseLayers.Count == 0)
                 {
                     //如果没有底图，一般是首次打开软件的时候，那么从默认瓦片底图的文件中读取第一条加载
                     try
@@ -184,7 +185,7 @@ namespace MapBoard.Mapping
                         var defaultBaseLayers = GetDefaultBaseLayers();
                         if (defaultBaseLayers.Any())
                         {
-                            Config.Instance.BaseLayers.Add(defaultBaseLayers.First());
+                            settings.BaseLayers.Add(defaultBaseLayers.First());
                         }
                     }
                     catch
@@ -192,7 +193,7 @@ namespace MapBoard.Mapping
                     }
                 }
                 //加载底图
-                var baseLayers = Config.Instance.BaseLayers.Where(p => p.Enable).Reverse();
+                var baseLayers = settings.BaseLayers.Where(p => p.Enable).Reverse();
                 foreach (var item in baseLayers)
                 {
                     Layer layer = null;
@@ -202,7 +203,7 @@ namespace MapBoard.Mapping
                         {
                             throw new IOException("找不到文件：" + item.Path);
                         }
-                        layer = GetLayer(item, cache);
+                        layer = GetLayer(item, cache, settings);
                         await layer.LoadAsync().TimeoutAfter(Parameters.LoadTimeout);
                         basemap.BaseLayers.Add(layer);
 
@@ -264,9 +265,9 @@ namespace MapBoard.Mapping
         /// 隐藏水印
         /// </summary>
         /// <param name="map"></param>
-        public static void SetHideWatermark(this GeoView map)
+        public static void SetHideWatermark(this GeoView map, ISettingsService settings)
         {
-            map.Margin = GetMinusWatermarkThickness();
+            map.Margin = GetMinusWatermarkThickness(settings);
         }
 
         /// <summary>
@@ -309,9 +310,9 @@ namespace MapBoard.Mapping
             return layer;
         }
 
-        private static ImageTiledLayer AddTiledLayer(string url, bool cache)
+        private static ImageTiledLayer AddTiledLayer(string url, bool cache, ISettingsService settings)
         {
-            XYZTiledLayer layer = XYZTiledLayer.Create(url, Config.Instance.HttpUserAgent, cache);
+            XYZTiledLayer layer = XYZTiledLayer.Create(url, settings.HttpUserAgent, cache);
             //WebTiledLayer layer = new WebTiledLayer(url.Replace("{x}", "{col}").Replace("{y}", "{row}").Replace("{z}", "{level}"));
             return layer;
         }
@@ -478,7 +479,7 @@ namespace MapBoard.Mapping
         /// <param name="geometry"></param>
         /// <param name="autoExtent"></param>
         /// <returns></returns>
-        public static async Task ZoomToGeometryAsync(this GeoView mapView, Geometry geometry, bool autoExtent = true)
+        public static async Task ZoomToGeometryAsync(this GeoView mapView, Geometry geometry, ISettingsService settings, bool autoExtent = true)
         {
             if (geometry is MapPoint || geometry is Multipoint m && m.Points.Count == 1 || geometry.Extent.Width == 0 || geometry.Extent.Height == 0)
             {
@@ -496,7 +497,7 @@ namespace MapBoard.Mapping
             }
             if (mapView is MapView mv)
             {
-                await mv.SetViewpointGeometryAsync(geometry, Config.Instance.HideWatermark && autoExtent ? Config.WatermarkHeight : 0);
+                await mv.SetViewpointGeometryAsync(geometry, settings.HideWatermark && autoExtent ? Config.WatermarkHeight : 0);
             }
             else
             {
@@ -508,7 +509,7 @@ namespace MapBoard.Mapping
         /// 缩放到记忆的位置
         /// </summary>
         /// <returns></returns>
-        public static async Task TryZoomToLastExtent<T>(this T mapView) where T : GeoView, IMapBoardGeoView
+        public static async Task TryZoomToLastExtent<T>(this T mapView, ISettingsService settings) where T : GeoView, IMapBoardGeoView
         {
             if (mapView.Layers.MapViewExtentJson != null)
             {
@@ -518,7 +519,7 @@ namespace MapBoard.Mapping
                     var point1 = new MapPoint(envelope.XMin, envelope.YMin);
                     var point2 = new MapPoint(envelope.XMax, envelope.YMax);
                     envelope = new Envelope(point1.RegularizeWebMercatorPoint(), point2.RegularizeWebMercatorPoint());
-                    await ZoomToGeometryAsync(mapView, envelope, false);
+                    await ZoomToGeometryAsync(mapView, envelope, settings, false);
                 }
                 catch
                 {

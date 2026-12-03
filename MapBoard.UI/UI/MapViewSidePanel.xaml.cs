@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Location;
 using Esri.ArcGISRuntime.UI;
 using Esri.ArcGISRuntime.UI.Controls;
@@ -67,24 +67,11 @@ namespace MapBoard.UI
         {
             InitializeComponent();
 
-            // UserControlBase 的构造函数已经把 DataContext 设成控件自身，这里必须覆盖成 ViewModel。
-            // 设置传两次是刻意的：构造参数给 VM 的计算用（MaxScale），基类的 init 属性给 XAML 绑
-            // {Binding Settings.ShowSideXxx} 用（ViewModelBase 的约定）。
-            ISettingsService settings = AppServices.GetRequiredService<ISettingsService>();
-            ViewModel = new SidePanelViewModel(settings, AppServices.GetService<ILoggerAdapter>())
-            {
-                Settings = settings,
-            };
-            DataContext = ViewModel;
-
             refreshTimer = new DispatcherTimer(DispatcherPriority.Normal)
             {
                 Interval = TimeSpan.FromMilliseconds(RefreshIntervalMilliseconds),
             };
             refreshTimer.Tick += RefreshTimer_Tick;
-
-            ViewModel.ScaleRequested += ViewModel_ScaleRequested;
-            ViewModel.AutoPanModeRequested += ViewModel_AutoPanModeRequested;
 
             Loaded += SidePanel_Loaded;
             Unloaded += SidePanel_Unloaded;
@@ -93,7 +80,12 @@ namespace MapBoard.UI
         /// <summary>
         /// 侧栏的状态。
         /// </summary>
-        public SidePanelViewModel ViewModel { get; }
+        public SidePanelViewModel ViewModel { get; private set; }
+
+        /// <summary>
+        /// 共享依赖集合（由宿主窗口 Initialize 转交，B11.1 起不再读静态服务）。
+        /// </summary>
+        private MapViewPanelServices services;
 
         /// <summary>
         /// 地图
@@ -104,10 +96,26 @@ namespace MapBoard.UI
         /// 初始化，根据设置显示指定内容
         /// </summary>
         /// <param name="mapView"></param>
-        public void Initialize(GeoView mapView)
+        /// <param name="panelServices">共享依赖集合（设置、日志、对话框工厂与扩展服务）。</param>
+        public void Initialize(GeoView mapView, MapViewPanelServices panelServices)
         {
+            services = panelServices ?? throw new ArgumentNullException(nameof(panelServices));
+            // 设置传两次是刻意的：构造参数给 VM 的计算用（MaxScale），基类的 init 属性给 XAML 绑
+            // {Binding Settings.ShowSideXxx} 用（ViewModelBase 的约定）。
+            ViewModel = new SidePanelViewModel(services.Settings, services.Logger)
+            {
+                Settings = services.Settings,
+            };
+            DataContext = ViewModel;
+            ViewModel.ScaleRequested += ViewModel_ScaleRequested;
+            ViewModel.AutoPanModeRequested += ViewModel_AutoPanModeRequested;
+
             MapView = mapView;
             AttachMapEvents();
+            baseLayers.Initialize(services.BaseLayers, services.Settings);
+            searchPanel.Services = services;
+            routePanel.Services = services;
+            reGeoCodePanel.Services = services;
             searchPanel.Initialize(mapView);
             routePanel.Initialize(mapView);
             reGeoCodePanel.Initialize(mapView);
@@ -535,7 +543,7 @@ namespace MapBoard.UI
                 }
             }
             int index = int.Parse((sender as FrameworkElement).Tag as string);
-            new SettingDialog(this.GetWindow(), (MapView as IMapBoardGeoView).Layers, index).ShowDialog();
+            services.DialogFactory.Create<SettingDialog>(this.GetWindow(), (MapView as IMapBoardGeoView).Layers, index).ShowDialog();
         }
 
         #endregion 底图

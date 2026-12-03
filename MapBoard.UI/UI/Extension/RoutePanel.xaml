@@ -38,7 +38,7 @@
                 HorizontalAlignment="Stretch"
                 ui:ControlHelper.Header="搜索引擎"
                 DisplayMemberPath="Name"
-                ItemsSource="{Binding Source={x:Static util:ExtensionUtility.RouteEngines}}"
+                ItemsSource="{Binding Engines}"
                 SelectedItem="{Binding SelectedRouteEngine}" />
             <ComboBox
                 x:Name="cbbType"

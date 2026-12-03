@@ -40,6 +40,7 @@ namespace MapBoard.Presentation.ViewModels.Caption
         private readonly IDialogService dialog;
         private readonly INotificationService notification;
         private readonly ILoadingService loading;
+        private readonly IFolderPaths folderPaths;
         private readonly ILoggerAdapter logger;
 
         private GeometryType? visibleDrawKind;
@@ -71,6 +72,7 @@ namespace MapBoard.Presentation.ViewModels.Caption
             IDialogService dialog,
             INotificationService notification,
             ILoadingService loading,
+            IFolderPaths folderPaths,
             ILoggerAdapter logger)
         {
             this.layers = layers ?? throw new ArgumentNullException(nameof(layers));
@@ -79,6 +81,7 @@ namespace MapBoard.Presentation.ViewModels.Caption
             this.dialog = dialog ?? throw new ArgumentNullException(nameof(dialog));
             this.notification = notification ?? throw new ArgumentNullException(nameof(notification));
             this.loading = loading ?? throw new ArgumentNullException(nameof(loading));
+            this.folderPaths = folderPaths ?? throw new ArgumentNullException(nameof(folderPaths));
             this.logger = logger;
 
             // 地图任务（就绪/绘制/选择）与选择集合的变化都从门面这一个事件来，
@@ -304,10 +307,10 @@ namespace MapBoard.Presentation.ViewModels.Caption
         {
             string path = which switch
             {
-                "1" => FolderPaths.DataPath,
+                "1" => folderPaths.DataPath,
                 "2" => mapFileService.ProgramDirectoryPath,
-                "3" => Path.GetDirectoryName(FolderPaths.ConfigPath),
-                "4" => FolderPaths.BackupPath,
+                "3" => Path.GetDirectoryName(folderPaths.ConfigPath),
+                "4" => folderPaths.BackupPath,
                 _ => throw new ArgumentOutOfRangeException(nameof(which), which, "未知的目录标识")
             };
             await mapFileService.OpenFolderAsync(path);
@@ -407,7 +410,7 @@ namespace MapBoard.Presentation.ViewModels.Caption
         /// </summary>
         protected virtual Task BackupOnExitAsync(int maxBackupCount)
         {
-            return Package.BackupAsync(layers, maxBackupCount);
+            return Package.BackupAsync(layers, maxBackupCount, folderPaths);
         }
 
         /// <summary>

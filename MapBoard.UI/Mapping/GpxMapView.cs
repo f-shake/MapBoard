@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Geometry;
+using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Symbology;
 using Esri.ArcGISRuntime.UI;
@@ -20,6 +20,7 @@ using System.Windows;
 using System.Windows.Input;
 using MapBoard.Model;
 using MapBoard.Mapping.Model;
+using MapBoard.Presentation.Services;
 using MapBoard.UI.Services;
 using System.Windows.Controls;
 using Point = System.Windows.Point;
@@ -76,19 +77,42 @@ namespace MapBoard.Mapping
         /// </summary>
         private TrackInfo selectedTrack = null;
 
+        /// <summary>
+        /// 地图视图注册表。由宿主窗口注入，用于登记/摘除（B11.1 起不再经静态服务定位）。
+        /// </summary>
+        public IMapViewRegistry MapViewRegistry { get; set; }
+
+        /// <summary>
+        /// 注入的设置（B11.1 起不再读静态单例）。注入时补一次水印边距——原来在构造函数里做，
+        /// 那时还拿不到设置。
+        /// </summary>
+        public ISettingsService Settings
+        {
+            get => settings;
+            set
+            {
+                settings = value;
+                if (value != null)
+                {
+                    this.SetHideWatermark(value);
+                }
+            }
+        }
+
+        private ISettingsService settings;
+
         public GpxMapView()
         {
             Loaded += ArcMapViewLoaded;
             Unloaded += GpxMapView_Unloaded;
             GeoViewTapped += MapViewTapped;
-            this.SetHideWatermark();
             var currentPositionOverlay = new GraphicsOverlay()
             {
 
             };
             currentPositionOverlay.Graphics.Add(pointGraphic);
             GraphicsOverlays.Add(currentPositionOverlay);
-            Overlay = new OverlayHelper(GraphicsOverlays, async p => await this.ZoomToGeometryAsync(p));
+            Overlay = new OverlayHelper(GraphicsOverlays, async p => await this.ZoomToGeometryAsync(p, Settings));
         }
 
         /// <summary>
@@ -274,9 +298,9 @@ namespace MapBoard.Mapping
             double lastZ = 0;
             foreach (var gpxPoint in points)
             {
-                if (Config.Instance.BasemapCoordinateSystem != CoordinateSystem.WGS84)
+                if (Settings.BasemapCoordinateSystem != CoordinateSystem.WGS84)
                 {
-                    var newP = CoordinateTransformation.Transformate(gpxPoint.ToMapPoint(), CoordinateSystem.WGS84, Config.Instance.BasemapCoordinateSystem);
+                    var newP = CoordinateTransformation.Transformate(gpxPoint.ToMapPoint(), CoordinateSystem.WGS84, Settings.BasemapCoordinateSystem);
                     gpxPoint.X = newP.X;
                     gpxPoint.Y = newP.Y;
                     gpxPoint.Z = newP.Z;
@@ -414,7 +438,7 @@ namespace MapBoard.Mapping
                 };
                 item.Click += (s, e) =>
                 {
-                    Clipboard.SetText(LocationMenuUtility.GetLocationClipboardString(location));
+                    Clipboard.SetText(LocationMenuUtility.GetLocationClipboardString(location, Settings));
                     SnakeBar.Show("已复制经纬度到剪贴板");
                 };
                 menu.Items.Add(item);
@@ -434,8 +458,8 @@ namespace MapBoard.Mapping
                 tracksSubscribed = true;
                 Tracks.CollectionChanged += TracksCollectionChanged;
             }
-            AppServices.GetService<IMapViewRegistry>()?.Register(this);
-            await this.LoadBaseGeoViewAsync(Config.Instance.EnableBasemapCache);
+            MapViewRegistry?.Register(this);
+            await this.LoadBaseGeoViewAsync(Settings.EnableBasemapCache, Settings);
         }
 
         /// <summary>
@@ -464,7 +488,7 @@ namespace MapBoard.Mapping
             }
             GeoViewTapped -= MapViewTapped;
             Loaded -= ArcMapViewLoaded;
-            AppServices.GetService<IMapViewRegistry>()?.Unregister(this);
+            MapViewRegistry?.Unregister(this);
         }
 
         private void GpxMapView_Unloaded(object sender, RoutedEventArgs e)

@@ -21,15 +21,8 @@ namespace MapBoard.UI.Extension
     /// </summary>
     public partial class RoutePanel : ExtensionPanelBase
     {
-        private readonly IRouteSearchService routeService;
-        private readonly IDialogService dialog;
-        private readonly ILoggerAdapter logger;
-
         public RoutePanel()
         {
-            routeService = AppServices.GetRequiredService<IRouteSearchService>();
-            dialog = AppServices.GetRequiredService<IDialogService>();
-            logger = AppServices.GetService<ILoggerAdapter>();
             InitializeComponent();
             Loaded += RoutePanel_Loaded;
             Unloaded += RoutePanel_Unloaded;
@@ -45,15 +38,15 @@ namespace MapBoard.UI.Extension
         {
             MapLayerCollection layers = (MapView as IMapBoardGeoView)?.Layers;
             ViewModel = new RoutePanelViewModel(
-                routeService,
+                Services.RouteSearch,
                 new OverlayService(MapView as IMapBoardGeoView),
-                dialog,
-                logger,
+                Services.Dialogs,
+                Services.Logger,
                 layers,
                 p => p.ToMapPoint(),
                 SupportsMapPicking)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = Services.Settings,
             };
             DataContext = ViewModel;
             SubscribeLocationDisplay();
@@ -122,9 +115,9 @@ namespace MapBoard.UI.Extension
         private async void ImportButton_Click(object sender, RoutedEventArgs e)
         {
             MapLayerCollection layers = (MapView as IMapBoardGeoView)?.Layers;
-            SelectLayerDialog selectDialog = new SelectLayerDialog(
+            SelectLayerDialog selectDialog = Services.DialogFactory.Create<SelectLayerDialog>(
                 layers,
-                p => p.CanEdit && p.GeometryType is GeometryType.Point or GeometryType.Multipoint or GeometryType.Polyline,
+                (MapLayerInfo p) => p.CanEdit && p.GeometryType is GeometryType.Point or GeometryType.Multipoint or GeometryType.Polyline,
                 false);
             if (await selectDialog.ShowAsync() == ContentDialogResult.Primary
                 && selectDialog.ViewModel.SelectedLayer is IMapLayerInfo layer)
@@ -139,14 +132,14 @@ namespace MapBoard.UI.Extension
             {
                 if (mapView.LocationDisplay.Location == null)
                 {
-                    _ = dialog.ShowErrorAsync("目前还未成功定位");
+                    _ = Services.Dialogs.ShowErrorAsync("目前还未成功定位");
                     return;
                 }
                 ViewModel.SetPointFromLocation(mapView.LocationDisplay.MapLocation, IsOrigin(sender));
             }
             else
             {
-                _ = dialog.ShowErrorAsync("不支持该地图");
+                _ = Services.Dialogs.ShowErrorAsync("不支持该地图");
             }
         }
 

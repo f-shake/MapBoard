@@ -13,9 +13,9 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class DefinitionExpressionDialog : LayerDialogBase
     {
-        private DefinitionExpressionDialog(Window owner, IMapLayerInfo layer, MainMapView arcMap) : base(owner, layer, arcMap)
+        public DefinitionExpressionDialog(Window owner, IMapLayerInfo layer, MainMapView arcMap, IDialogService dialogService) : base(owner, layer, arcMap)
         {
-            ViewModel = new DefinitionExpressionViewModel(layer, AppServices.GetRequiredService<IDialogService>());
+            ViewModel = new DefinitionExpressionViewModel(layer, dialogService);
             InitializeComponent();
             DataContext = ViewModel;
             Title = "筛选显示图形 - " + layer.Name;
@@ -29,9 +29,9 @@ namespace MapBoard.UI.Dialog
         /// <summary>
         /// 创建或跳转到指定图层的对话框。
         /// </summary>
-        public static DefinitionExpressionDialog Get(Window owner, IMapLayerInfo layer, MainMapView mapView)
+        public static DefinitionExpressionDialog Get(Window owner, IMapLayerInfo layer, MainMapView mapView, DialogFactory dialogFactory)
         {
-            return GetInstance(layer, () => new DefinitionExpressionDialog(owner, layer, mapView));
+            return GetInstance(layer, () => dialogFactory.Create<DefinitionExpressionDialog>(owner, layer, mapView));
         }
 
         private void ApplyButton_Click(object sender, RoutedEventArgs e)

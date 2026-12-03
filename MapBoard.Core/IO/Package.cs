@@ -24,15 +24,15 @@ namespace MapBoard.IO
         /// </summary>
         /// <param name="layers"></param>
         /// <param name="maxCount"></param>
-        /// <param name="copyOnly"></param>
+        /// <param name="paths">目录集合（备份目录、数据目录）</param>
         /// <returns></returns>
-        public static async Task BackupAsync(MapLayerCollection layers, int maxCount)
+        public static async Task BackupAsync(MapLayerCollection layers, int maxCount, IFolderPaths paths)
         {
-            await ExportMapAsync(Path.Combine(FolderPaths.BackupPath,
+            await ExportMapAsync(Path.Combine(paths.BackupPath,
                 DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".mbmpkg"),
                 layers, true);
 
-            var files = Directory.EnumerateFiles(FolderPaths.BackupPath).ToList();
+            var files = Directory.EnumerateFiles(paths.BackupPath).ToList();
             if (files.Count > maxCount)
             {
                 foreach (var file in files
@@ -213,12 +213,24 @@ namespace MapBoard.IO
         /// </summary>
         /// <param name="path">地图包路径</param>
         /// <param name="layers">当前图层集合</param>
+        /// <remarks>
+        /// 数据目录只从 <see cref="MapLayerCollection.FolderPaths"/> 取：本方法既要用它做
+        /// <c>layers.json</c> 快照，<c>layers.Save()</c> 落盘也会走同一个来源。B11.1 复核发现
+        /// 之前参数与图层集合各带一份路径，调用方传错就是“数据与配置分处两地”。
+        /// </remarks>
         public static async Task ImportMapAsync(string path, MapLayerCollection layers)
         {
+            if (layers == null)
+            {
+                throw new ArgumentNullException(nameof(layers));
+            }
+            IFolderPaths paths = layers.FolderPaths
+                ?? throw new InvalidOperationException("图层集合未注入目录集合，无法确定数据目录");
+
             using PackageInspection inspection = await PackageInspection.InspectMapPackageAsync(path);
 
             // 导入前的图层配置快照：回滚后要靠它重建内存中的图层
-            string layersFilePath = Path.Combine(FolderPaths.DataPath, MapLayerCollection.LayersFileName);
+            string layersFilePath = Path.Combine(paths.DataPath, MapLayerCollection.LayersFileName);
             string previousLayersSnapshot = Path.Combine(inspection.TempDirectory, "layers.previous.json");
             if (File.Exists(layersFilePath))
             {

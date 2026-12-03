@@ -16,14 +16,14 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class FeatureHistoryDialog : LayerDialogBase
     {
-        private FeatureHistoryDialog(Window owner, IMapLayerInfo layer, MainMapView arcMap) : base(owner, layer, arcMap)
+        public FeatureHistoryDialog(Window owner, IMapLayerInfo layer, MainMapView arcMap, IDialogService dialogService, ILoggerAdapter logger, ISettingsService settings) : base(owner, layer, arcMap)
         {
             ViewModel = new FeatureHistoryViewModel(
                 layer,
-                AppServices.GetRequiredService<IDialogService>(),
-                AppServices.GetService<ILoggerAdapter>())
+                dialogService,
+                logger)
             {
-                Settings = AppServices.GetRequiredService<ISettingsService>(),
+                Settings = settings,
             };
             // DataContext 要在 InitializeComponent 之前设好：本窗口继承自 WindowBase，构造函数里已经把
             // DataContext 指到了窗口自身，晚设一步的话 XAML 里的 {Binding Settings.Xxx} 会先对着窗口求解一次
@@ -42,9 +42,9 @@ namespace MapBoard.UI.Dialog
         /// <summary>
         /// 创建或打开图层对应的对话框。
         /// </summary>
-        public static FeatureHistoryDialog Get(Window owner, IMapLayerInfo layer, MainMapView mapView)
+        public static FeatureHistoryDialog Get(Window owner, IMapLayerInfo layer, MainMapView mapView, DialogFactory dialogFactory)
         {
-            return GetInstance(layer, () => new FeatureHistoryDialog(owner, layer, mapView));
+            return GetInstance(layer, () => dialogFactory.Create<FeatureHistoryDialog>(owner, layer, mapView));
         }
 
         /// <summary>

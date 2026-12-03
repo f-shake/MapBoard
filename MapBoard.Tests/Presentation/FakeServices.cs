@@ -82,9 +82,41 @@ namespace MapBoard.Tests.Presentation
 
         public int SaveCount { get; private set; }
 
+        /// <summary>
+        /// 最近一次导入的配置文件路径（B11.1 起 ISettingsService 提供导入/导出）。
+        /// </summary>
+        public string LastLoadedFrom { get; private set; }
+
+        /// <summary>
+        /// 最近一次导出到的配置文件路径。
+        /// </summary>
+        public string LastSavedTo { get; private set; }
+
+        public Exception LoadError { get; set; }
+
+        public event EventHandler ThemeChanged;
+
         public void Save()
         {
             SaveCount++;
+        }
+
+        public void Save(string path)
+        {
+            LastSavedTo = path;
+        }
+
+        public void LoadFrom(string path)
+        {
+            LastLoadedFrom = path;
+        }
+
+        /// <summary>
+        /// 模拟主题变化（`Config` 的同值重刷语义只能用事件模拟）。
+        /// </summary>
+        public void RaiseThemeChanged()
+        {
+            ThemeChanged?.Invoke(this, EventArgs.Empty);
         }
 
         public double[] CurrentBufferDistances => BufferDistances?.ToArray() ?? Array.Empty<double>();

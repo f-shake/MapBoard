@@ -24,13 +24,13 @@ namespace MapBoard.UI.Dialog
     /// </summary>
     public partial class AttributeTableDialog : LayerDialogBase
     {
-        private AttributeTableDialog(Window owner, IMapLayerInfo layer, MainMapView mapView) : base(owner, layer, mapView)
+        public AttributeTableDialog(Window owner, IMapLayerInfo layer, MainMapView mapView, IDialogService dialogService, ILoggerAdapter logger) : base(owner, layer, mapView)
         {
             ViewModel = new AttributeTableViewModel(
                 layer,
                 mapView.Interaction,
-                AppServices.GetRequiredService<IDialogService>(),
-                AppServices.GetService<ILoggerAdapter>());
+                dialogService,
+                logger);
             InitializeComponent();
             DataContext = ViewModel;
             Title = "属性表 - " + layer.Name;
@@ -47,9 +47,9 @@ namespace MapBoard.UI.Dialog
         /// <summary>
         /// 创建或获取指定图层的属性表对话框。
         /// </summary>
-        public static AttributeTableDialog Get(Window owner, IMapLayerInfo layer, MainMapView mapView)
+        public static AttributeTableDialog Get(Window owner, IMapLayerInfo layer, MainMapView mapView, DialogFactory dialogFactory)
         {
-            return GetInstance(layer, () => new AttributeTableDialog(owner, layer, mapView));
+            return GetInstance(layer, () => dialogFactory.Create<AttributeTableDialog>(owner, layer, mapView));
         }
 
         /// <summary>

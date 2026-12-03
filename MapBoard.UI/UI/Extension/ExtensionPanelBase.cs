@@ -1,6 +1,7 @@
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Controls;
 using MapBoard.Mapping;
+using MapBoard.UI.Services;
 using System;
 using System.Threading.Tasks;
 
@@ -57,6 +58,11 @@ namespace MapBoard.UI.Extension
         protected virtual void OnViewInitialized()
         {
         }
+
+        /// <summary>
+        /// 共享依赖集合（由宿主侧栏在 Initialize 之前转交，B11.1 起不再读静态服务）。
+        /// </summary>
+        public MapViewPanelServices Services { get; set; }
 
         /// <summary>
         /// 地图
