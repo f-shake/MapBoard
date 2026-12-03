@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
 
@@ -47,5 +47,8 @@ using System.Windows;
 // 可以指定所有值，也可以使用以下所示的 "*" 预置版本号和修订号
 // 方法是按如下所示使用“*”: :
 // [assembly: AssemblyVersion("1.0.*")]
-[assembly: AssemblyVersion("3.2.0.0")]
-[assembly: AssemblyFileVersion("3.2.0.0")]
+// 版本号来源：仓库根 Directory.Build.props 的 MapBoardReleaseVersion（B12 起统一为日期式）。
+// 该文件是手动 AssemblyInfo（GenerateAssemblyInfo=false），无法引用 MSBuild 属性，故保留字面量，
+// 由 MapBoard.Tests/ReleaseGuards/VersionConsistencyTests 守护与 Directory.Build.props 一致。
+[assembly: AssemblyVersion("2026.12.5.0")]
+[assembly: AssemblyFileVersion("2026.12.5.0")]

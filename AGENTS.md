@@ -12,19 +12,19 @@
 
 - 2018-11 立项（见 `日志.md`），2019-01-06 首个 git 提交，**单人维护**，master 共 652 个提交。
 - 2025-11 起停更；`origin/dev` 上留有一次 .NET 10 升级（2026-05，提交信息自述“未测试”），未合并。**2026-12 起以 dev 为基线在 `refactor/v2` 分支重构**，不再从 master 开发。
-- 分发：GitHub tag + NSIS 安装包 + 微软商店 MSIX。**无 CI、无遥测、无崩溃上报、无自动更新**。
-- `README.md` 里作者自述“屎山、无力重构、已转向 Avalonia”，那是项目状态的一手信息，不是客套。
+- 分发：GitHub tag + NSIS 安装包（自包含）。**MSIX / 微软商店渠道已于 2026-12（B12）按用户裁决移除**。**无 CI、无遥测、无崩溃上报、无自动更新**。
+- `README.md` 在 B12 已整篇重写（旧版“屎山、无力重构、已转向 Avalonia”的自述只留在 git 历史里）；当前 README 是项目状态的现行说明。
 
 ## 2. 现状快照（2026-12-01）
 
 | 项 | 事实 |
 |---|---|
 | 当前分支 | `refactor/v2`，从 `origin/dev @ 6359ac6`（2026-05-13）切出 |
-| master | `5f19ba1`（2025-11-14），保持不动；重构完成后由 B12 决定合并方式 |
+| master | `5f19ba1`（2025-11-14），保持不动；B12 已裁决**暂不合并**（用户自用） |
 | 远端 dev | 已包含 .NET 10 + NuGet 大升级（`68056d9` 修了 C# 14 的 `field` 构建错误） |
-| 最新 tag | `v20251002`（2025-10-02），2026 年的 dev 线没有 tag |
+| 最新 tag | `v20251002`（2025-10-02），2026 年的 dev 线没有 tag；B12 未打新 tag（用户裁决） |
 | CI / 仓库规范 | 无 `.github`；`global.json` 已在 B1 落地（锁 SDK `10.0.400`，`rollForward=latestPatch`） |
-| 版本号 | 五处不一致：UI AssemblyInfo `3.2.0.0`、UI.csproj `2.0.0.0`、MAUI `1.0`、MSIX `1.0.38.0`、NSIS `2023.7.25`（B12 统一） |
+| 版本号 | **B12 起单源**：根 `Directory.Build.props` 的 `MapBoardReleaseVersion`（当前 `2026.12.5`）与 `MapBoardVersionCode`（`20261205`）；UI AssemblyInfo、UI.csproj、MAUI.csproj、`installer.nsi` 由 `MapBoard.Tests/ReleaseGuards/VersionConsistencyTests` 守护一致（UI 的 `ApplicationVersion` 是 ClickOnce 属性、不参与程序集版本，实际版本在 `AssemblyInfo.cs`） |
 | 测试 | `MapBoard.Tests`（xUnit 2.9.3，**B5 起 net10.0-windows + UseWPF**（要测界面层类型），单线程）B0 新增；`MapBoard.UiTests`（FlaUI/UIA3，黑盒 UI 自动化）B0 后新增；`scripts/verify.ps1` 是唯一验收入口，`scripts/verify-ui.ps1` 是 UI 冒烟入口 |
 | 死分支 | `origin/maui_track_db`、`origin/persistent_track`（2024 年实验，已废弃） |
 
@@ -40,12 +40,12 @@
 | `MapBoard.Extension(.AMap)` | 0.5k | net10.0 | 扩展接口 + 高德实现；程序目录 `Extension.*.dll` 运行时反射加载 |
 | `MapBoard.Wpf` | 3.4k | net10.0-windows10.0.19041 | **B5 新增**：从 FzLib 内化的 WPF 界面层（窗口/控件基类、SnakeBar、CommonDialog 家族、转换器、主题、单实例与文件关联），程序集名 `MapBoard.Wpf`。只依赖 WPF + iNKORE + FzLib，不引用 `MapBoard.*` 业务工程 |
 | `MapBoard.Presentation` | 3.2k | net10.0 | **B6 新增**：共享层。`ViewModelBase` + 非地图服务接口 + 样板对话框 ViewModel。引用 Model+Core，**不引 WPF/MAUI**（有单测守着）；桌面端与安卓端共用。**B10 起 `MapBoard.MAUI` 也引用它**。**B11 之后**：安卓 12 个 VM（`ViewModels/Mobile/`）、`MobileViewModelBase` 与安卓契约（`IMobileSettingsService`/`ITrackService`/`ISafeAreaService`/`IMobileShell`/`IMobileStoragePaths`/`IMobileMapService`/`TrackLocationSnapshot` 等）都在这里；共享层仍禁止 MAUI/WPF 类型与服务解析 |
-| `MapBoard.Package` | — | — | MSIX / `.wapproj`，商店身份 `6510autodotua.598422FC001B6` |
+| `MapBoard.Package` | — | — | ~~MSIX / `.wapproj`~~ **B12 已删除**（用户裁决不再走商店渠道） |
 | ~~`libs/`~~ | — | — | **已在 B5 删除**（5 个闭源 DLL 全删，目录与 sln 里的 `libs` 解决方案文件夹一起去掉）。历史见下方“libs/ 的 5 个 DLL 去哪了” |
 | `Generation/` | — | — | 所有构建产物，被 `.gitignore` 忽略（`/Generation/`）。不在仓库里 |
 
-脚本：`build.ps1`（桌面端一键发布）、`build_apk.ps1`（安卓）、`installer.nsi`（NSIS 安装包）、`scripts\install-android-deps.ps1`（安卓工具链安装/自检）。
-注意 README 写的是 `.build.ps1`，实际文件是 `build.ps1`（无点）；`copyRuntimes.ps1` 已在 B1 删除（硬编码 200.4.0、全仓无引用，Esri 运行时由构建自动复制）。
+脚本：`build.ps1`（桌面端一键发布：4 个变体 + NSIS 安装包，安装包需要 NSIS 3.x 的 `makensis`，见 §4）、`build_apk.ps1`（安卓）、`installer.nsi`（NSIS 安装脚本，UTF-8 带 BOM + `Unicode true`）、`scripts\install-android-deps.ps1`（安卓工具链安装/自检）。
+构建脚本实际文件名是 `build.ps1`（无点；B12 起 README 已写对）；`copyRuntimes.ps1` 已在 B1 删除（硬编码 200.4.0、全仓无引用，Esri 运行时由构建自动复制）。
 
 ### libs/ 的 5 个 DLL 去哪了（**B5 已全部删除**）
 
@@ -92,11 +92,11 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0-windows�
 **验收脚本（B0 新增，唯一验收入口）**
 
 ```powershell
-.\scripts\verify.ps1                  # 自动发现并构建全部非 wapproj 工程 + 对比警告基线 + 检查工作区干净
+.\scripts\verify.ps1                  # 自动发现并构建全部可构建工程 + 对比警告基线 + 检查工作区干净
 .\scripts\verify.ps1 -UpdateBaseline  # 有意的警告增减时重写 scripts\verify-baseline.json
 ```
 
-- 不要直接构建 `地图画板.sln`（`MapBoard.Package` 是 wapproj，本机缺 19041 平台工具）。
+- 不直接构建 `地图画板.sln`（按工程单独构建更易定位失败；历史上含 wapproj，`MapBoard.Package` 已于 B12 删除）。
 - `MapBoard.MAUI` 在缺 `maui-android` workload 时显示“跳过”，属预期；`-IncludeAndroid` 可强制包含。
 - 警告基线只统计“属于该工程”的编译/MSBuild 警告，不计依赖工程重复输出、也不计 `NU*` 漏洞告警（漏洞依赖用 `dotnet list package --vulnerable` 单独跟踪）；所以它是个上限，增量构建更少不会误报。
 - 全量单测只在阶段四跑；开发中只跑相关测试文件。
@@ -136,11 +136,13 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0-windows�
 
 `ReleaseWithoutGDAL` 是 **MSBuild Configuration 名**，靠自动生成的 `RELEASEWITHOUTGDAL` 宏切掉 Gdb 相关代码——**改配置名会静默把 GDAL 带回来**。
 
-**安卓端（B1 起本机可构建）**：`build_apk.ps1` 用 `-f net10.0-android -r android-arm64`，需要 .NET 10 SDK + `maui-android` workload + `C:\Android\sdk` + JDK（实际路径是 `C:\Android\jdk\jdk-21.0.2`，**不是** `C:\Android\jdk`；B2 实测）。构建前必须设置 `ANDROID_HOME` 与 `JAVA_HOME`，否则报 XA5300：`$env:ANDROID_HOME='C:\Android\sdk'; $env:JAVA_HOME='C:\Android\jdk\jdk-21.0.2'`。日常构建验证用 `dotnet build MapBoard.MAUI -f net10.0-android -c Debug`。**手工装 APK 到设备时**（非 IDE 部署）必须加 `-p:AndroidFastDeploymentType=None -p:EmbedAssembliesIntoApk=true`，否则 Debug 包缺程序集，启动即 `SIGABRT: No assemblies found in .../.__override__ ... Assuming this is part of Fast Deployment`（B2 平板手测实测）。签名配置（keystore 路径、别名、口令）明文写在 `MapBoard.MAUI.csproj:289-292`（B12 处理）。**B10 起绑定诊断**：MAUI 的绑定失败只在 `Microsoft.Maui.RuntimeFeature.EnableDiagnostics` 开启时通过 `BindingDiagnostics.BindingFailed` 事件出来（默认关闭，且不经过 Trace），验证构建要加 `-p:EnableDiagnostics=true`；真机采集用 `scripts\collect-bindings-android.ps1`（无设备时会明确报错），要求 `ours=0`。
+**B12 起 `build.ps1` 末尾自动打安装包**：用 `WPF_Contained`（自包含，用户机无需装 .NET）作安装源，调 `makensis installer.nsi` 输出 `Generation/Publish/MapBoardSetup_2026.12.5_*.exe`；缺 `makensis` 时脚本明确报错。本机 `makensis` 在 `C:\Running\nsis\makensis.exe`（NSIS 3.10 由 7-Zip 解包，免安装、免提权）。安装包声明 `RequestExecutionLevel admin`，安装/卸载会弹 UAC；卸载保留 `%LocalAppData%\MapBoard` 用户数据。
+
+**安卓端（B1 起本机可构建）**：`build_apk.ps1` 用 `-f net10.0-android -r android-arm64`，需要 .NET 10 SDK + `maui-android` workload + `C:\Android\sdk` + JDK（实际路径是 `C:\Android\jdk\jdk-21.0.2`，**不是** `C:\Android\jdk`；B2 实测）。构建前必须设置 `ANDROID_HOME` 与 `JAVA_HOME`，否则报 XA5300：`$env:ANDROID_HOME='C:\Android\sdk'; $env:JAVA_HOME='C:\Android\jdk\jdk-21.0.2'`。日常构建验证用 `dotnet build MapBoard.MAUI -f net10.0-android -c Debug`。**手工装 APK 到设备时**（非 IDE 部署）必须加 `-p:AndroidFastDeploymentType=None -p:EmbedAssembliesIntoApk=true`，否则 Debug 包缺程序集，启动即 `SIGABRT: No assemblies found in .../.__override__ ... Assuming this is part of Fast Deployment`（B2 平板手测实测）。签名配置（keystore 路径、别名、口令）明文写在 `MapBoard.MAUI.csproj:258-261`（**B12 按用户裁决维持现状**，遗留项）。**B10 起绑定诊断**：MAUI 的绑定失败只在 `Microsoft.Maui.RuntimeFeature.EnableDiagnostics` 开启时通过 `BindingDiagnostics.BindingFailed` 事件出来（默认关闭，且不经过 Trace），验证构建要加 `-p:EnableDiagnostics=true`；真机采集用 `scripts\collect-bindings-android.ps1`（无设备时会明确报错），要求 `ours=0`。
 
 **安卓模拟器（B10.2 起本机可用）**：`C:\Android\sdk\emulator` + `system-images;android-36;google_apis;x86_64`，AVD `MapBoard_API36`（默认 headless 运行、WHPX 加速，无需提权；也可带窗口运行，窗口位置有时会落在屏幕外，可用 Win32 `MoveWindow` 挪回）。**模拟器上必须编 x86_64 包**（`-r android-x64`，并加 `-p:AndroidFastDeploymentType=None -p:EmbedAssembliesIntoApk=true`）；arm64 包在 x86_64 镜像上会卡在启动画面。状态栏/导航条观感用 `scripts\verify-android-uibar.ps1` 断言（多设备要 `-Serial`；失败保留截图；环境错误 exit 2 / 断言失败 1）。
 
-**MSIX**：需要 Windows 10.0.19041 平台工具（本机 Windows Kits 只有 26100），当前不可打包。
+**MSIX**：已移除（B12 按用户裁决不再走商店渠道，`MapBoard.Package` 工程与图标已删；本机 Windows Kits 只有 26100 也是当初无法打包的原因）。
 
 **运行时数据目录**：`%LocalAppData%\MapBoard\{config.json, Data, Backup, Logs, Cache, Record, Download}`。程序目录放 `CONFIG_HERE` 或上级目录放 `CONFIG_UP` 可切便携模式。日志 `Logs\MapBoard.log`，log4net 滚动保留 100 份。
 
@@ -191,10 +193,10 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0-windows�
 
 ## 7. 雷区清单（动手前扫一眼）
 
-1. **编码**：`installer.nsi` 是 GBK 不是 UTF-8；本机所有 `.ps1` 必须存 UTF-8 **带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 的 UTF-8）；`ColorPicker.xaml.cs` 里已有乱码字面量（`"ѡ����ɫ"`）。**B11 之后**全仓只剩 **2 个非 UTF-8 文件**：`ColorPicker.xaml.cs`、`installer.nsi`（B11 把 5 个 GBK 的 MAUI `*.xaml.cs` 转成了 UTF-8 无 BOM）。新建文件一律 UTF-8。
+1. **编码**：本机所有 `.ps1` 必须存 UTF-8 **带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 的 UTF-8）；`ColorPicker.xaml.cs` 里已有乱码字面量（`"ѡ����ɫ"`）。**B12 之后**全仓只剩 **1 个非 UTF-8 文件**：`ColorPicker.xaml.cs`（B12 把 `installer.nsi` 转成 UTF-8 带 BOM + `Unicode true`，`ReleaseHygieneTests` 守护）。新建文件一律 UTF-8。
 2. **GDAL**：安装路径必须全 ASCII（`FileGeodatabase.cs` 里直接抛错）；只在首次导入 FileGDB 时 `GdalBase.ConfigureAll()`，启动不注册。
 3. **端口**：单实例 IPC 固定 TCP 23456；安卓内置 FTP 服务固定 2222（桌面“一键导出到 FTP”的默认端口在 B2 统一为 2222）。
-4. **密钥**：APK 签名口令明文入库，`keys\key.keystore` 也在仓库里。重构时轮换，不要继续扩散。
+4. **密钥**：APK 签名口令明文入库，`MapBoard.MAUI/keys/key.keystore` 也在仓库里。**B12 按用户裁决维持现状**（个人自用；登记为遗留项，等真要对外发布 APK 时再做移出/改口令/历史处理）。
 5. **构建产物**：只进 `Generation/`（已 gitignore）；别把 `bin/`、`obj/` 提交进来。
 6. **跨端**：改 `MapBoard.Core` 时记住它同时被安卓端引用，且安卓上不走 GDAL 路径。
 7. **界面层已内化（B5）**：`libs/` 已删除，**11 个对话框**（8 个 XAML 根为 `commondialog:CommonDialog`，另 3 个经 `AddLayerDialogBase` 间接继承）现在的基类是 `MapBoard.Wpf.CommonDialog.CommonDialog`（`MapBoard.Wpf` 工程，基于 iNKORE 的 `ContentDialog`）。要改对话框外观/行为，改这个工程，不要再去找 DLL。**`SimpleStackPanel` 不在 iNKORE 的 Modern 里**，它在 `iNKORE.UI.WPF` 程序集、xmlns 是 `http://schemas.inkore.net/lib/ui/wpf`，XAML 里用 `ikw:` 前缀（`ui:` 那个 URI 找不到它，会报 MC3074）。
@@ -219,7 +221,7 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0-windows�
 - 撤销历史：保留应用级 Histories，不持久化，最多 20 条，撤销操作不再写入历史（B2）。
 - 本轮不做性能专项；只修台账里属正确性/生命周期的缺陷，并保证不退化。
 - 测试：`MapBoard.Tests`（xUnit，B5 起 net10.0-windows + UseWPF，单线程），按底账清单补全；`MapBoard.UiTests`（FlaUI/UIA3）覆盖窗口层冒烟，地图渲染与拖拽交互仍靠手测。
-- 流程：每批一次完整五阶段 + 独立 commit，提交标题 `B<N>: ...`；不打每批 tag、不 push（发布 tag 由 B12 打）。
+- 流程：每批一次完整五阶段 + 独立 commit，提交标题 `B<N>: ...`；不打每批 tag、不 push（发布 tag 在真发布时再打，B12 决议暂不打）。
 
 ## 9. 实测记录
 
@@ -261,21 +263,21 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，net10.0-windows�
 
 - **2026-12-02（B9）**：MVVM 迁移（面板与主窗口）+ Fody 清零。最后 6 个视图迁 VM（设置页、底图面板、图层列表、图层设置、侧栏、主窗口），`SplashWindow`/`App` 不迁；**全仓 Fody 清零**；`Config` 搬到 `Presentation` 并实现 `ISettingsService`，XAML 24 处 `x:Static Config.Instance` 清零；新增 `INavigator`/`IMapFileService`/`IBaseLayerService`/`ITileCacheService`；修 D25/D29/D36/D47/D63/D74 与 D75/D76（D29 改用 `MapBoard.Wpf.Imaging.BitmapSourceHelper`）；规模 96 个改动条目，单测 395→508。开发委托 7 个子代理，合并/编译/测试由主代理独占；人工手测留阶段四。详见 [checklists/B9.md](docs/refactor/checklists/B9.md)。
 
-- **2026-12-02（B10）**：安卓共享层接入、Popup 重写与绑定诊断。**依赖升级**：`CommunityToolkit.Maui` 14.1.0 → 16.0.0、`Microsoft.Maui.Controls(.Compatibility)` 10.0.51 → 10.0.110（与本机 workload 清单同版，不动 workload）。**Config 改名**：MAUI 的 `MapBoard.Config` → `MobileConfig`（34 处调用 + `SettingPopup.xaml` 的 `x:DataType`），JSON 键名与默认值不变，避免与共享层 `Config` 的 CS0436；`MapBoard.MAUI` 加 `ProjectReference` 到 `MapBoard.Presentation`。**PopupMenu 重写**：共享层新增 `IPopupMenuService`/`PopupMenuItem`/`PopupMenuRequest`/`PopupMenuPlacement` 与 `BindingFailureClassifier`；MAUI 侧 `MauiPopupMenuService` 用 v2 的 `Margin` + `H/V=Start` 把菜单锚到触发控件（下方放不下上翻、左右/上下钳制，默认 `Padding=15` 用 `0.01` 哨兵绕开），去掉 `ListView`/`TextCell` 与 `GetVisualTreeDescendants` 反查；`PopupExtension` 改捕获 `PopupNotFoundException`/`PopupBlockedException`；4 处同步 `ShowPopup` 改 `ShowPopupAsync`；列表行菜单按裁决锚定整个列表控件。**绑定诊断**：MAUI 的绑定失败只经 `BindingDiagnostics.BindingFailed`（开关默认关、不走 Trace），`BindingFailureCollector` 在 `CreateMauiApp` 第一行挂接（先钉 `Parameters.AppType=MAUI`），开关未开时写 `diagnostics=off`；验证构建加 `-p:EnableDiagnostics=true`；新增 `scripts/collect-bindings-android.ps1`（无设备时明确报错，真机断言 `ours=0`）。**缺陷**：D22（`TrackService.Stop()` 不再空 catch，写 `Logs/track-errors.log` 并触发 `ExceptionThrown`；`UpdateGpx` 的 catch+throw 补日志）、D51 正式登记并修复。**D21 早已随 B2 删除 GeoShare 销号，本批未再动**。验证：MAUI Debug 0 错误（79 警告）、Release（带诊断）0 错误（80 警告）；新增 29 条单测（定位 13 + 分类 16）；**全量单测 551 通过 / 0 失败 / 0 跳过**；`verify.ps1 -SkipGitCheck -IncludeAndroid` 10/10 通过（MAUI 126 警告，基线 148）。**真机安装、深色主题截图、绑定计数 0** 因本机无设备（`adb devices` 为空）按用户裁决留到阶段二末尾/设备到位，`checklists/B10.md` 人工项全部 ⏳。**2026-12-02 设备到位后补测**：Debug APK 安装启动正常，`startup`/`sleep` 两次汇总均 `ours=0 external=0 unknown=0`；主菜单锚定在底部工具栏上方、深色无白框、点外关闭正常；期间修掉菜单卡片被 `ScrollView` 拉满导致的底部空白。**阶段四端到端（2026-12-02）**：最新 Debug 包装真机，启动/菜单锚定/深色/设置弹窗/图层面板/切后台均正常，`startup` 与 `sleep` 汇总均为 `ours=0`，`collect-bindings-android.ps1` 通过。**安卓细节（暂缓，暂名 B10.1、暂不排期）**：状态栏透明（D78）、列表行级菜单锚定、XAML Popup 深色浅边框与弹窗视觉统一（D79）留待后续处理。
-
+- **2026-12-02（B10）**：安卓接入共享层（MAUI `Config` 改名 `MobileConfig`、`PopupMenu` 按 v2 API 重写、绑定失败采集走 `BindingDiagnostics.BindingFailed` + `-p:EnableDiagnostics=true`），修 D22/D51；真机启动/菜单/深色与绑定 `ours=0` 通过。详见 [checklists/B10.md](docs/refactor/checklists/B10.md)。
 - **2026-12-02（B10.1）**：安卓原生界面外壳、列表控件迁移与稳定性。菜单换 `Android.Widget.PopupMenu`（带标题走 Material 列表对话框）、进度提示换原生不可取消对话框、四个表单弹窗改由 `NativeDialogHost` 承载；5 个 XAML Popup 与共享层菜单契约/定位算法及 17 条单测全删。6 个 `ListView` + 1 个 `TableView` 换 `CollectionView`，图层面板改 `IsGrouped` 原生分组（规则下沉 `LayerGrouping`）。页面与各 Layout 加 `SafeAreaEdges="None"`（当时漏了 `MapPage` 里包地图的那层，B10.2 补上）。修 5 条必修崩溃 + 退出方式（`ExitApp`）+ 崩溃日志 60 秒节流 + GPX 列表刷新。验证：MAUI 0 错误、19 条单测与 21 条分类器全绿、真机截图；全量单测与 `verify.ps1` 留阶段四；属性表横向滚动（D83）未做。详见 [checklists/B10.1.md](docs/refactor/checklists/B10.1.md)。
 
 - **2026-12-03（B10.2）**：安卓状态栏与 edge-to-edge 收尾。探针（页面染洋红、窗口染青、栏色染绿，一次构建）判定色带来自页面背景：`MapPage.xaml` 里包 `MainMapView` 的 Grid 漏写 `SafeAreaEdges="None"`，MAUI 10 按默认 `Container` 补了 136px 顶部内边距、把地图顶下去。修复为该 Grid 显式 `None`，地图从 y=0 铺到状态栏后（未降级成自绘色块）。新增 `scripts/verify-android-uibar.ps1`（平移前后对比状态栏区域：正向 97.8% / 负向对照 0.0%）与 `MauiSafeAreaTests`（11 条 XAML 结构守卫，含容器清单一致性）。模拟器（API 36 / x86_64）实测深/浅主题、竖/横屏、横屏左侧 136px 挖孔、底栏逐像素无回归；复查又修掉侧栏顶部双倍留白（D84，304px→168px）并用 98 MB 真实地图包（11 图层）冒烟；真机目视 ⏳。D78 销号。
 
-- **2026-12-03（B11.1）**：桌面静态访问点清零 + D86。**三类静态访问点删除**：`AppServices`（63 处改为构造注入/宿主转交/`WindowFactory`/`DialogFactory`）、`Config.Instance`（改 `Config.Load(configPath)` + `ISettingsService` 注入；`ExtensionUtility` 改 DI 单例 `ExtensionService`）、`FolderPaths`（新增 `IFolderPaths` 与桌面/安卓实现，Core 门面显式路径注入，瓦片缓存改 `TileCacheDbContextPool.Initialize`）。XAML 子视图经 `MapViewPanelServices`/`Initialize` 转交依赖；`Settings`/`IMapViewRegistry` 由宿主属性注入。**D86**：紧凑 GPX 元数据改用 `MoveToContent + LocalName + XElement 子树`，同修紧凑子元素、`creator`、自闭合 `<metadata/>`、`<author><name>`；`GpxMetadataLoaderTests` 13 条；安卓轨迹列表补“无 `<time>` 时保留文件时间”的回退；D87/D88 登记。新增 `DesktopStaticStateTests` 整词守卫（三类 token = 0）。阶段二自测：双端构建 0 错 0 警；`verify.ps1 -SkipGitCheck -IncludeAndroid` 10/10（MAUI 36 警告，基线 148）；定向单测 346 与新增 34 条全绿。**阶段三复核**：3 个只读子代理 17 条发现全部处理，修掉 2 处阻断启动/文件关联的回归（`MapFileService` 构造漏参、第二实例 `.gpx` 转发空引用）。**阶段四验证**：全量单测 818 通过、`verify.ps1` 10/10、`verify-ui` 13/13、五步冒烟与桌面三档路径/设置页重启、安卓绑定 `ours=0`/紧凑 GPX/设置持久化端到端均通过；阶段四发现并修掉设置页 `ProgressBar.Value` 双向绑定到只读属性导致打开即崩（D89）。详见 [B11.1 计划](docs/refactor/2026-12-B11.1-plan.md) 与 [checklist](docs/refactor/checklists/B11.1.md)。
+- **2026-12-03（B11.1）**：桌面三类静态访问点清零（`AppServices`/`Config.Instance`/`FolderPaths` 全删，改构造注入、`Config.Load` 与 `IFolderPaths`，新增 `DesktopStaticStateTests` 整词守卫）；修 D86（紧凑 GPX 元数据）并登记 D87/D88；阶段四修 D89（设置页只读属性双向绑定崩溃）。全量单测 818、`verify.ps1` 10/10、`verify-ui` 13/13、桌面与安卓端到端通过。详见 [B11.1 计划](docs/refactor/2026-12-B11.1-plan.md) 与 [checklist](docs/refactor/checklists/B11.1.md)。
+- **2026-12-03（B12）**：发布收尾。版本号统一为 `2026.12.5`（根 `Directory.Build.props` 单源，`VersionConsistencyTests` 守护 4 处）；`installer.nsi` 重写（UTF-8/BOM、安装源 `WPF_Contained`、`RequestExecutionLevel admin`、完成页 `.exe`、VC++ 检测、lzma）由 `build.ps1` 出安装包（解包校验与解包产物启动冒烟通过；**安装/卸载实机测试用户裁决跳过，2026-12-03**）；**移除 MSIX**（`MapBoard.Package` 工程、54 个文件、sln 条目删除）；删除过期 `操作说明文档.docx`；README 重写 + [依赖漏洞审计](docs/refactor/2026-12-dependency-audit.md)。**用户裁决不做**：不合并 dev/master、不打 tag、keystore 与明文口令维持现状、不建 CHANGELOG。详见 [B12 计划](docs/refactor/2026-12-B12-plan.md) 与 [checklist](docs/refactor/checklists/B12.md)。**阶段四（2026-12-03）**：全量单测 843 通过、`verify.ps1` 10/10、`verify-ui` 13/13、`build.ps1 -NoPause` 完整发布链通过（四变体 + 安装包 128.4 MB、FileVersion=2026.12.5）、解包产物与三个变体启动冒烟 exit 0；安装/卸载实测用户裁决跳过。
 
 ## 10. 工作约定与文档
 
-- 分支：`refactor/v2` 上按批次重构（每批独立 commit、标题 `B<N>: ...`）；历史惯例是 `dev` 开发 → PR 合并 `master`，本轮结束由 B12 决定合并方式。提交信息中文，描述“改了什么/为什么”。
+- 分支：`refactor/v2` 上按批次重构（每批独立 commit、标题 `B<N>: ...`）；历史惯例是 `dev` 开发 → PR 合并 `master`，**B12 已裁决暂不合并到 dev/master、不打发布 tag**。提交信息中文，描述“改了什么/为什么”。
 - 注释、文档、提交用中文；中文引号用 “”，不用直角引号。
 - **测试代码的标识符用英文**（方法名、变量名、字段名、类名）；注释、断言消息与测试数据里的中文字面量不受影响。B1 起统一按这个口径。**已清理（B8）**：`PackageInspectionTests`、`LayerCollectionTests` 里遗留的 6 个中文方法名已改为英文，全仓测试标识符无中文。
 - `.editorconfig` 目前只关了两个诊断（CS0168、CA1416），没有代码风格约束；不要在没有约定的情况下大规模引入格式化提交。
-- 文档索引：`README.md`（简介 + 作者自述的现状）、`日志.md`（2018–2025 的开发日记，307 个日期，**不是 changelog**）、`操作说明文档.docx`（用户手册，严重滞后，别当功能清单）、`docs/refactor/`（本轮重构规划与底账）、`docs/refactor/checklists/`（每批手测清单）。
+- 文档索引：`README.md`（简介、运行环境、构建/发布与现状）、`日志.md`（2018–2025 的开发日记，307 个日期，**不是 changelog**）、`docs/refactor/`（本轮重构规划、底账与 [依赖漏洞审计](docs/refactor/2026-12-dependency-audit.md)）、`docs/refactor/checklists/`（每批手测清单）。过期手册 `操作说明文档.docx` 已在 B12 删除。
 - 脚本索引：`scripts\verify.ps1`（验收唯一入口，`-SkipAndroid` 可跳过安卓、`-UpdateBaseline` 重建警告基线、`-IncludeUi` 追加 UI 冒烟）、`scripts\verify-ui.ps1`（UI 自动化冒烟，独立跑）、`scripts\verify-smoke.ps1`（五步冒烟自动化）、`scripts\prepare-testenv.ps1` / `scripts\restore-testdata.ps1`（手测副本）、`scripts\measure-baseline.ps1`（性能基线）、`scripts\collect-bindings.ps1`（桌面绑定错误基数）、`scripts\collect-bindings-android.ps1`（安卓真机绑定失败汇总，要求 ours=0）、`scripts\verify-android-uibar.ps1`（安卓状态栏/导航条像素断言，无设备时明确报错；其 adb 辅助函数与 `collect-bindings-android.ps1` 有重复，后续批次统一、以新版为准）、`scripts\install-android-deps.ps1`（安卓工具链）。本机所有 `.ps1` 必须存成 **UTF-8 带 BOM**（PowerShell 5.1 会按 GBK 解码无 BOM 文件）。
 - 本文件随事实更新：改了构建方式、分支策略、数据格式，请同步改这里并留下日期。
 

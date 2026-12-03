@@ -1,11 +1,13 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <OutputType>WinExe</OutputType>
     <AssemblyName>MapBoard</AssemblyName>
     <MapFileExtensions>true</MapFileExtensions>
     <ApplicationRevision>0</ApplicationRevision>
-    <ApplicationVersion>2.0.0.0</ApplicationVersion>
+    <!-- ClickOnce 属性，不参与程序集版本（本工程 GenerateAssemblyInfo=false）；实际版本由 Properties/AssemblyInfo.cs 决定，
+         这里只保留与 Directory.Build.props 的对齐，一致性由 MapBoard.Tests/ReleaseGuards/VersionConsistencyTests 守护。 -->
+    <ApplicationVersion>$(MapBoardReleaseVersion).0</ApplicationVersion>
     <UseRidGraph>true</UseRidGraph> <!--.NET8下，若不加这个，发布时报错：无法识别指定的 RuntimeIdentifier“win10-x64”。https://github.com/dotnet/maui/issues/17330-->
     <UseApplicationTrust>false</UseApplicationTrust>
     <PublishWizardCompleted>true</PublishWizardCompleted>

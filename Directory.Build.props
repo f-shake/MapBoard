@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- 发布版本号单源（B12）。日期式：与历史 tag（v20251002…）和 NSIS 旧版本号风格一致。
+         四段补 .0 满足 AssemblyVersion / ApplicationVersion 的格式要求；APK versionCode 必须单调递增。 -->
+    <MapBoardReleaseVersion>2026.12.5</MapBoardReleaseVersion>
+    <MapBoardVersionCode>20261205</MapBoardVersionCode>
+  </PropertyGroup>
+</Project>

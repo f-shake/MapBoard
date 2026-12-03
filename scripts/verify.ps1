@@ -4,8 +4,8 @@
 
 .DESCRIPTION
     B0 起本脚本是验收/闸门判定的唯一入口（见 docs/refactor/2026-12-refactor-plan.md §3.6）。
-    - 自动发现仓库内所有非 wapproj 的 .csproj，不手工维护阶段清单；不存在的工程自然不会被发现。
-    - 每个工程单独 `dotnet build -c Debug`；禁止直接构建 地图画板.sln（wapproj 需要 19041 平台工具，本机只有 26100）。
+    - 自动发现仓库内所有可构建的 .csproj，不手工维护阶段清单；不存在的工程自然不会被发现。
+    - 每个工程单独 `dotnet build -c Debug`；不直接构建 地图画板.sln（历史原因是含 wapproj 时本机缺 19041 平台工具，该工程已于 B12 删除，但按工程单独构建仍更易定位失败）。
     - MapBoard.MAUI 在缺 maui-android workload 时默认跳过并列入报告；-IncludeAndroid 强制包含。
     - MapBoard.MAUI 只构建 net10.0-android 单目标：工程在 Windows 上会自动追加
       net10.0-windows10.0.22621.0，那个目标需要 maui-windows 工作负载，本轮不装（只做安卓）。
