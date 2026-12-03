@@ -120,6 +120,10 @@ namespace MapBoard.Views
             // MAUI 10 会把页面的系统栏内边距加回来（Android 上 SafeAreaEdges 在导航宿主里不生效，
             // 见 dotnet/maui#34472），所以 MainActivity 在平台层把页面内边距清零、页面从 y=0 开始。
             // 因此这里按真正的安全区给控件补留白——只补一次。
+            //
+            // 注意：这些容器在 XAML 里必须显式写 SafeAreaEdges="None"。MAUI 10 会按默认 Container
+            // 给 Layout 自动补系统栏内边距；漏写时这里的 SafeArea.Top 就成了第二次留白，侧栏顶部会
+            // 多出一个状态栏高度（B10.2 实测：标题 top=304px，其中 136px 是 MAUI 自动补的）。
             var padding = new Thickness(PanelPaddingBase, SafeArea.Top + PanelPaddingBase, PanelPaddingBase, PanelPaddingBase);
             foreach (var container in safeAreaContainers)
             {

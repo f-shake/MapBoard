@@ -24,7 +24,8 @@
                 BackgroundColor="{DynamicResource Primary}"
                 HorizontalOptions="Fill"
                 IsVisible="False"
-                VerticalOptions="Start">
+                VerticalOptions="Start"
+                SafeAreaEdges="None">
                 <v:TrackingBar x:Name="tbar" />
             </Grid>
 
@@ -32,7 +33,8 @@
                 x:Name="cSearch"
                 HorizontalOptions="Fill"
                 IsVisible="False"
-                VerticalOptions="Start">
+                VerticalOptions="Start"
+                SafeAreaEdges="None">
                 <v:SearchResultBar
                     x:Name="sbar"
                     BackgroundColor="Transparent" />
@@ -42,7 +44,8 @@
                 x:Name="cEdit"
                 HorizontalOptions="Fill"
                 IsVisible="False"
-                VerticalOptions="Start">
+                VerticalOptions="Start"
+                SafeAreaEdges="None">
                 <v:EditBar
                     x:Name="ebar"
                     BackgroundColor="Transparent" />
@@ -53,7 +56,8 @@
                 BackgroundColor="{AppThemeBinding Light={DynamicResource Gray200},
                                                   Dark={DynamicResource Gray900}}"
                 HorizontalOptions="Start"
-                RowDefinitions="Auto,8,*">
+                RowDefinitions="Auto,8,*"
+                SafeAreaEdges="None">
                 <Label
                     Margin="8,8,0,0"
                     FontAttributes="Bold"
@@ -69,7 +73,8 @@
                 BackgroundColor="{AppThemeBinding Light={DynamicResource Gray200},
                                                   Dark={DynamicResource Gray900}}"
                 HorizontalOptions="Start"
-                RowDefinitions="Auto,8,*">
+                RowDefinitions="Auto,8,*"
+                SafeAreaEdges="None">
                 <Label
                     Margin="8,8,0,0"
                     FontAttributes="Bold"
@@ -85,7 +90,8 @@
                 BackgroundColor="{AppThemeBinding Light={DynamicResource Gray200},
                                                   Dark={DynamicResource Gray900}}"
                 HorizontalOptions="Start"
-                RowDefinitions="Auto,8,*">
+                RowDefinitions="Auto,8,*"
+                SafeAreaEdges="None">
                 <HorizontalStackLayout Margin="8,8,0,0">
                     <Label
                         FontAttributes="Bold"
@@ -112,7 +118,8 @@
                 BackgroundColor="{AppThemeBinding Light={DynamicResource Gray200},
                                                   Dark={DynamicResource Gray900}}"
                 HorizontalOptions="Start"
-                RowDefinitions="Auto,8,*">
+                RowDefinitions="Auto,8,*"
+                SafeAreaEdges="None">
                 <Label
                     Margin="8,8,0,0"
                     FontAttributes="Bold"
@@ -128,7 +135,8 @@
                 BackgroundColor="{AppThemeBinding Light={DynamicResource Gray200},
                                                   Dark={DynamicResource Gray900}}"
                 HorizontalOptions="Start"
-                RowDefinitions="Auto,8,*">
+                RowDefinitions="Auto,8,*"
+                SafeAreaEdges="None">
                 <HorizontalStackLayout Margin="8,8,0,0">
                     <Label
                         FontAttributes="Bold"

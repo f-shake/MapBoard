@@ -13,8 +13,14 @@
     <Grid
         x:Name="grdMain"
         SafeAreaEdges="None">
-        <!--  地图  -->
-        <Grid IsClippedToBounds="True">
+        <!--
+            地图 ：
+            这层 Grid 必须显式写 SafeAreaEdges="None"。MAUI 10 对默认 Container 的 Layout 会自动
+            补系统栏内边距，漏写时它会给地图加上状态栏高度的顶部内边距，地图整体下移、页面背景
+            在状态栏区域露出一条色带（B10.2 实测 136px）。页面根 Grid、地图行 Grid、本页根 Grid
+            已各自写过一次，这一层是当时漏掉的那处。
+        -->
+        <Grid IsClippedToBounds="True" SafeAreaEdges="None">
             <map:MainMapView x:Name="map" />
         </Grid>
         <!--  罗盘与比例尺的留白要避开系统栏，由 code-behind 按 SafeArea 计算  -->
