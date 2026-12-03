@@ -21,7 +21,7 @@ using Esri.ArcGISRuntime.Mapping.Popups;
 using System.Text;
 using MapBoard.Views;
 using System.Reflection;
-using MapBoard.Models;
+using MapBoard.Presentation.Services;
 using MapBoard.Services;
 
 namespace MapBoard.Mapping
@@ -34,12 +34,7 @@ namespace MapBoard.Mapping
         /// <summary>
         /// 画板当前任务
         /// </summary>
-        private static Models.MapViewStatus currentStatus = Models.MapViewStatus.Ready;
-
-        /// <summary>
-        /// 所有<see cref="MainMapView"/>实例
-        /// </summary>
-        private static List<MainMapView> instances = new List<MainMapView>();
+        private MapViewStatus currentStatus = MapViewStatus.Ready;
 
         private readonly RuntimeImage closeImage = new RuntimeImage(
             Convert.FromBase64String("iVBORw0KGgoAAAANSUhEU" +
@@ -59,11 +54,6 @@ namespace MapBoard.Mapping
 
         public MainMapView()
         {
-            if (instances.Count > 1)
-            {
-                throw new Exception("该类仅支持单例");
-            }
-            instances.Add(this);
             Layers = new MapLayerCollection();
             Editor = new EditHelper(this);
             IsAttributionTextVisible = false;
@@ -71,9 +61,9 @@ namespace MapBoard.Mapping
 
             InteractionOptions = new MapViewInteractionOptions()
             {
-                IsRotateEnabled = MobileConfig.Instance.CanRotate,
+                IsRotateEnabled = CompositionRoot.Get<IMobileSettingsService>().CanRotate,
             };
-            MobileConfig.Instance.PropertyChanged += Config_PropertyChanged;
+            CompositionRoot.Get<IMobileSettingsService>().PropertyChanged += Config_PropertyChanged;
 
             //启动时恢复到原来的视角，并定时保存
             Loaded += MainMapView_Loaded;
@@ -91,13 +81,6 @@ namespace MapBoard.Mapping
 
         public event EventHandler SelectedFeatureChanged;
 
-        public static MainMapView Current => instances[0];
-
-        /// <summary>
-        /// 所有<see cref="MainMapView"/>实例
-        /// </summary>
-        public static IReadOnlyList<MainMapView> Instances => instances.AsReadOnly();
-
         /// <summary>
         /// 底图加载错误
         /// </summary>
@@ -106,7 +89,7 @@ namespace MapBoard.Mapping
         /// <summary>
         /// 画板当前任务
         /// </summary>
-        public Models.MapViewStatus CurrentStatus
+        public MapViewStatus CurrentStatus
         {
             get => currentStatus;
             set
@@ -194,7 +177,7 @@ namespace MapBoard.Mapping
                 {
                     await MainThread.InvokeOnMainThreadAsync(() =>
                     {
-                        MainPage.Current.DisplayAlert("位置源错误", e.Message, "关闭");
+                        _ = CompositionRoot.Get<MapBoard.Presentation.Services.IDialogService>().ShowInfoAsync("位置源错误", e.Message);
                     });
                 };
             }
@@ -218,8 +201,8 @@ namespace MapBoard.Mapping
         /// <returns></returns>
         public async Task LoadAsync()
         {
-            BaseMapLoadErrors = await MapViewHelper.LoadBaseGeoViewAsync(this, MobileConfig.Instance.EnableBasemapCache);
-            Map.MaxScale = MobileConfig.Instance.MaxScale;
+            BaseMapLoadErrors = await MapViewHelper.LoadBaseGeoViewAsync(this, CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().EnableBasemapCache);
+            Map.MaxScale = CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().MaxScale;
             Map.OperationalLayers.Clear();
             await Layers.LoadAsync(Map.OperationalLayers);
             CurrentStatus = MapViewStatus.Ready;
@@ -324,7 +307,7 @@ namespace MapBoard.Mapping
             switch (e.PropertyName)
             {
                 case nameof(MobileConfig.CanRotate):
-                    InteractionOptions.IsRotateEnabled = MobileConfig.Instance.CanRotate;
+                    InteractionOptions.IsRotateEnabled = CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().CanRotate;
                     break;
             }
         }
@@ -346,7 +329,7 @@ namespace MapBoard.Mapping
             }
             catch (Exception ex)
             {
-                await MainPage.Current.DisplayAlert("选取失败", ex.Message, "确定");
+                await CompositionRoot.Get<MapBoard.Presentation.Services.IDialogService>().ShowInfoAsync("选取失败", ex.Message);
             }
         }
 

@@ -1,10 +1,9 @@
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Editing;
 using MapBoard.Mapping;
-using MapBoard.Models;
+using MapBoard.Model;
 using MapBoard.Services.Menus;
 using MapBoard.Util;
-using MapBoard.ViewModels;
 using MapBoard.Views.Dialogs;
 
 namespace MapBoard.Views;
@@ -12,6 +11,21 @@ namespace MapBoard.Views;
 public partial class EditBar : ContentView, ISidePanel
 {
     private bool requestNewPart = false;
+
+    /// <summary>
+    /// 地图控件，由主页面注入。编辑器相关的操作全部走它，不再使用静态入口。
+    /// </summary>
+    public MainMapView MapView { get; set; }
+
+    /// <summary>
+    /// 原生菜单服务，由主页面注入（行菜单要锚定控件）。
+    /// </summary>
+    public IMenuService MenuService { get; set; }
+
+    /// <summary>
+    /// 弹窗服务，由主页面注入（保存失败提示走它，不再直接调页面）。
+    /// </summary>
+    public MapBoard.Presentation.Services.IDialogService Dialogs { get; set; }
 
     public EditBar()
     {
@@ -35,7 +49,7 @@ public partial class EditBar : ContentView, ISidePanel
 
     private async void AttributeTableButton_Click(object sender, EventArgs e)
     {
-        var editor = MainMapView.Current.Editor;
+        var editor = MapView.Editor;
         var type = editor.Status == EditorStatus.Creating
             ? AttributeListView.AttributeTableType.Create
             : AttributeListView.AttributeTableType.Edit;
@@ -44,33 +58,33 @@ public partial class EditBar : ContentView, ISidePanel
 
     private void CancelEdit_Click(object sender, EventArgs e)
     {
-        MainMapView.Current.Editor.Cancel();
+        MapView.Editor.Cancel();
     }
 
     private void CancelSelectionButton_Click(object sender, EventArgs e)
     {
-        MainMapView.Current.ClearSelection();
+        MapView.ClearSelection();
     }
 
     private void ContentView_Loaded(object sender, EventArgs e)
     {
-        MainMapView.Current.GeometryEditor.PropertyChanged += GeometryEditor_PropertyChanged;
-        MainMapView.Current.SelectedFeatureChanged += MapView_SelectedFeatureChanged;
+        MapView.GeometryEditor.PropertyChanged += GeometryEditor_PropertyChanged;
+        MapView.SelectedFeatureChanged += MapView_SelectedFeatureChanged;
     }
 
     private void DeleteButton_Click(object sender, EventArgs e)
     {
-        MainMapView.Current.DeleteSelectedFeatureAsync();
+        MapView.DeleteSelectedFeatureAsync();
     }
 
     private void DeleteVertexButton_Click(object sender, EventArgs e)
     {
-        MainMapView.Current.GeometryEditor.DeleteSelectedElement();
+        MapView.GeometryEditor.DeleteSelectedElement();
     }
 
     private void EditButton_Click(object sender, EventArgs e)
     {
-        MainMapView.Current.Editor.StartEditSelection();
+        MapView.Editor.StartEditSelection();
     }
 
     private void GeometryEditor_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -188,14 +202,14 @@ public partial class EditBar : ContentView, ISidePanel
     private void MapView_SelectedFeatureChanged(object sender, EventArgs e)
     {
         UpdateButtonsVisible();
-        if (MainMapView.Current.SelectedFeature != null)
+        if (MapView.SelectedFeature != null)
         {
-            HandleMeasuring(MainMapView.Current.SelectedFeature.Geometry);
+            HandleMeasuring(MapView.SelectedFeature.Geometry);
         }
     }
     private async void PartButton_Click(object sender, EventArgs e)
     {
-        var editor = MainMapView.Current.GeometryEditor;
+        var editor = MapView.GeometryEditor;
         var items = new PopupMenuItem[] {
             new PopupMenuItem("新增部分"),
             new PopupMenuItem("删除当前部分")
@@ -203,7 +217,7 @@ public partial class EditBar : ContentView, ISidePanel
                 IsEnabled = (editor.Geometry as Multipart).Parts.Count > 1
             }
         };
-        var result = await MenuService.Instance.ShowMenuAsync(sender as View, items);
+        var result = await MenuService.ShowMenuAsync(sender as View, items);
         if (result == 0)
         {
             requestNewPart = true;
@@ -247,29 +261,29 @@ public partial class EditBar : ContentView, ISidePanel
 
     private void RedoButton_Click(object sender, EventArgs e)
     {
-        MainMapView.Current.GeometryEditor.Redo();
+        MapView.GeometryEditor.Redo();
     }
 
     private async void SaveEdit_Click(object sender, EventArgs e)
     {
         try
         {
-            await MainMapView.Current.Editor.SaveAsync();
+            await MapView.Editor.SaveAsync();
         }
         catch (Exception ex)
         {
-            await MainPage.Current.DisplayAlert("无法保存", ex.Message, "确定");
+            _ = Dialogs.ShowInfoAsync("无法保存", ex.Message);
         }
     }
 
     private void UndoButton_Click(object sender, EventArgs e)
     {
-        MainMapView.Current.GeometryEditor.Undo();
+        MapView.GeometryEditor.Undo();
     }
 
     private void UpdateButtonsVisible()
     {
-        var map = MainMapView.Current;
+        var map = MapView;
         var editor = map.Editor;
         stkSelection.IsVisible = map.CurrentStatus == MapViewStatus.Select;
         stkEdition.IsVisible = map.CurrentStatus == MapViewStatus.Draw;
@@ -296,6 +310,6 @@ public partial class EditBar : ContentView, ISidePanel
 
     private async void ViewTableButton_Click(object sender, EventArgs e)
     {
-        await AttributeListView.ShowAsync(MainMapView.Current.SelectedFeature, AttributeListView.AttributeTableType.View);
+        await AttributeListView.ShowAsync(MapView.SelectedFeature, AttributeListView.AttributeTableType.View);
     }
 }

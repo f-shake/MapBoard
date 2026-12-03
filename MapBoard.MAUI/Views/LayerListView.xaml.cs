@@ -1,30 +1,20 @@
 using MapBoard.Mapping;
 using MapBoard.Mapping.Model;
+using MapBoard.Presentation.ViewModels.Mobile;
 using MapBoard.Services.Menus;
-using MapBoard.ViewModels;
 using MapBoard.Views.Dialogs;
 using System.Collections.Specialized;
+using System.Linq;
 
 namespace MapBoard.Views;
 
 public partial class LayerListView : ContentView, ISidePanel
 {
-    private readonly LayerViewViewModel viewModel = new LayerViewViewModel();
-    private bool isLoaded = false;
+    private bool isLoaded;
 
     public LayerListView()
     {
         InitializeComponent();
-        BindingContext = viewModel;
-        // Ãæ°å¿ÉÄÜÔÚÍ¼²ã¼ÓÔØÍê³ÉÇ°¾ÍÏÔÊ¾£ºÏÈ°´ÅäÖÃ¾ö¶¨ÏÔÊ¾ÄÄÒ»·İÁĞ±í£¬±ÜÃâÁ½·İÁĞ±íÍ¬Ê±¿É¼û£¨D7£©
-        if (MobileConfig.Instance.GroupLayers)
-        {
-            rbtnByGroup.IsChecked = true;
-        }
-        else
-        {
-            rbtnByLevel.IsChecked = true;
-        }
     }
 
     public SwipeDirection Direction => SwipeDirection.Left;
@@ -33,12 +23,38 @@ public partial class LayerListView : ContentView, ISidePanel
 
     public bool Standalone => false;
 
+    /// <summary>
+    /// åœ°å›¾æ§ä»¶ã€‚XAML é‡Œå£°æ˜çš„å­è§†å›¾ä¸èƒ½æ„é€ æ³¨å…¥ï¼Œç”± <see cref="MainPage"/> åˆ›å»ºåèµ‹å€¼ã€‚
+    /// </summary>
+    public MainMapView MapView { get; set; }
+
+    /// <summary>
+    /// åŸç”Ÿèœå•æœåŠ¡ã€‚èœå•è¦å¹³å°æ§ä»¶åšé”šç‚¹ï¼Œå…±äº«å±‚æ²¡æœ‰è¿™ä¸ªå¥‘çº¦ï¼Œæ‰€ä»¥ç”±çˆ¶è§†å›¾æ³¨å…¥ã€‚
+    /// </summary>
+    public IMenuService MenuService { get; set; }
+
+    private LayerViewModel ViewModel => BindingContext as LayerViewModel;
+
+    protected override void OnBindingContextChanged()
+    {
+        base.OnBindingContextChanged();
+
+        // é¢æ¿å¯èƒ½åœ¨å›¾å±‚åŠ è½½å®Œæˆå‰å°±æ˜¾ç¤ºï¼šå…ˆæŒ‰é…ç½®å†³å®šæ˜¾ç¤ºå“ªä¸€ä»½åˆ—è¡¨ï¼Œé¿å…ä¸¤ä»½åˆ—è¡¨åŒæ—¶å¯è§ï¼ˆD7ï¼‰
+        if (BindingContext is LayerViewModel viewModel)
+        {
+            rbtnByGroup.IsChecked = viewModel.GroupLayers;
+            rbtnByLevel.IsChecked = !viewModel.GroupLayers;
+        }
+    }
+
     public void OnPanelClosed()
     {
     }
 
     public void OnPanelOpening()
     {
+        // é¢æ¿æ‰“å¼€æ—¶å†å…œä¸€æ¬¡ï¼šåœ°å›¾å¯èƒ½æ¯”è§†å›¾çš„ Loaded æ›´æ™šå°±ç»ª
+        TryAttachLayers();
     }
 
     private void ContentView_Loaded(object sender, EventArgs e)
@@ -47,23 +63,48 @@ public partial class LayerListView : ContentView, ISidePanel
         {
             return;
         }
+
         isLoaded = true;
-        MainMapView.Current.MapLoaded += MapView_MapLoaded;
-        MainMapView.Current.Layers.CollectionChanged += Layers_CollectionChanged;
-        MapView_MapLoaded(sender, e);
+        if (MapView == null)
+        {
+            return;
+        }
+
+        MapView.MapLoaded += MapView_MapLoaded;
+        MapView.Layers.CollectionChanged += Layers_CollectionChanged;
+        TryAttachLayers();
     }
 
-    private void Layers_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
+    /// <summary>
+    /// æŠŠè§†å›¾çš„å›¾å±‚é›†åˆæ¥åˆ° ViewModel ä¸Šã€‚åœ°å›¾å¯èƒ½æ™šäºè§†å›¾åˆ›å»ºï¼Œæ‰€ä»¥å¤šä¸ªæ—¶æœºéƒ½ä¼šè°ƒã€‚
+    /// </summary>
+    private void TryAttachLayers()
     {
-        if (!MainMapView.Current.Layers.IsBatchLoading)
+        LayerViewModel viewModel = ViewModel;
+        if (viewModel == null || MapView?.Layers == null)
         {
-            viewModel.Update();
+            return;
+        }
+
+        if (viewModel.Layers != MapView.Layers)
+        {
+            viewModel.Layers = MapView.Layers;
         }
     }
 
     private void MapView_MapLoaded(object sender, EventArgs e)
     {
-        viewModel.Layers = MainMapView.Current.Layers;
+        TryAttachLayers();
+    }
+
+    private void Layers_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
+    {
+        LayerViewModel viewModel = ViewModel;
+        if (viewModel?.Layers == null || viewModel.Layers.IsBatchLoading)
+        {
+            return;
+        }
+
         viewModel.Update();
     }
 
@@ -74,36 +115,34 @@ public partial class LayerListView : ContentView, ISidePanel
             return;
         }
 
-        PopupMenuItem[] items =
-        [
-            new PopupMenuItem("²éÑ¯ÒªËØ"),
-            new PopupMenuItem("ÊôĞÔ±í"),
-            new PopupMenuItem("ÅäÖÃÑùÊ½"),
-            new PopupMenuItem("É¾³ı"),
-        ];
-        // ÃªµãÓÃÁĞ±í¿Ø¼ş±¾Éí£º²Ëµ¥Ìù×ÅÕû¸öÁĞ±íµ¯³ö£¬ÓëÔ­ÏÈ ListView ĞĞ²Ëµ¥µÄĞĞÎªÒ»ÖÂ
+        LayerViewModel viewModel = ViewModel;
+        if (viewModel == null || MenuService == null)
+        {
+            return;
+        }
+
+        PopupMenuItem[] items = viewModel.LayerMenuItems
+            .Select(p => new PopupMenuItem(p))
+            .ToArray();
+        // é”šç‚¹ç”¨åˆ—è¡¨æ§ä»¶æœ¬èº«ï¼šèœå•è´´ç€æ•´ä¸ªåˆ—è¡¨å¼¹å‡ºï¼Œä¸åŸå…ˆ ListView è¡Œèœå•çš„è¡Œä¸ºä¸€è‡´
         var anchor = lvwGroups.IsVisible ? lvwGroups : lvwLayers;
-        var result = await MenuService.Instance.ShowMenuAsync(anchor, items, "Í¼²ãÑ¡Ïî");
+        int result = await MenuService.ShowMenuAsync(anchor, items, viewModel.LayerMenuTitle);
         switch (result)
         {
             case 0:
-                MainPage.Current.CloseAllPanel();
+                viewModel.CloseAllPanels();
                 await LayerQueryView.ShowAsync(layer);
                 break;
             case 1:
-                MainPage.Current.CloseAllPanel();
+                viewModel.CloseAllPanels();
                 await AttributeTableView.ShowAsync(layer);
                 break;
             case 2:
-                MainPage.Current.CloseAllPanel();
+                viewModel.CloseAllPanels();
                 await LayerStyleView.ShowAsync(layer);
                 break;
             case 3:
-                if (await MainPage.Current.DisplayAlert("ÒÆ³ıÍ¼²ã", "ÊÇ·ñÒÆ³ıÑ¡ÔñµÄÍ¼²ã£¿", "È·¶¨", "È¡Ïû"))
-                {
-                    await MainMapView.Current.Layers.RemoveAsync(layer);
-                    MainMapView.Current.Layers.Save();
-                }
+                await viewModel.RemoveLayerAsync(layer);
                 break;
             default:
                 break;
@@ -116,17 +155,20 @@ public partial class LayerListView : ContentView, ISidePanel
         {
             return;
         }
-        // ÈıÌ¬µÄ´¦Àí£ºÈ«¿É¼ûÊ±µã»÷Òş²ØÕû×é£»È«Òş²Ø»ò²¿·Ö¿É¼ûÊ±µã»÷ÏÔÊ¾Õû×é
+        // ä¸‰æ€çš„å¤„ç†ï¼šå…¨å¯è§æ—¶ç‚¹å‡»éšè—æ•´ç»„ï¼›å…¨éšè—æˆ–éƒ¨åˆ†å¯è§æ—¶ç‚¹å‡»æ˜¾ç¤ºæ•´ç»„
         group.SetAllVisible(group.Visible != true);
     }
 
     private void UpdateListType(bool group)
     {
-        // Á½·İÁĞ±í¸÷×Ô¹Ì¶¨ IsGrouped Óë ItemsSource£¬ÕâÀïÖ»ÇĞ»»¿É¼ûĞÔ£º
-        // ÔËĞĞÊ±Í¬Ê±¸Ä IsGrouped/ItemsSource »áÈÃ MAUI ÖØ½¨·Ö×éÊÊÅäÆ÷£¬ÈİÒ×¶ª×éÍ·»òÅ×Òì³££¨dotnet/maui#17864£©
+        // ä¸¤ä»½åˆ—è¡¨å„è‡ªå›ºå®š IsGrouped ä¸ ItemsSourceï¼Œè¿™é‡Œåªåˆ‡æ¢å¯è§æ€§ï¼š
+        // è¿è¡Œæ—¶åŒæ—¶æ”¹ IsGrouped/ItemsSource ä¼šè®© MAUI é‡å»ºåˆ†ç»„é€‚é…å™¨ï¼Œå®¹æ˜“ä¸¢ç»„å¤´æˆ–æŠ›å¼‚å¸¸ï¼ˆdotnet/maui#17864ï¼‰
         lvwGroups.IsVisible = group;
         lvwLayers.IsVisible = !group;
-        MobileConfig.Instance.GroupLayers = group;
+        if (ViewModel != null)
+        {
+            ViewModel.GroupLayers = group;
+        }
     }
 
     private void ViewTypeRadioButton_CheckChanged(object sender, CheckedChangedEventArgs e)

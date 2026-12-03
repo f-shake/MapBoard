@@ -92,7 +92,7 @@
                 HorizontalOptions="Start"
                 RowDefinitions="Auto,8,*"
                 SafeAreaEdges="None">
-                <HorizontalStackLayout Margin="8,8,0,0">
+                <HorizontalStackLayout Margin="8,8,0,0" SafeAreaEdges="None">
                     <Label
                         FontAttributes="Bold"
                         FontSize="Title"
@@ -137,7 +137,7 @@
                 HorizontalOptions="Start"
                 RowDefinitions="Auto,8,*"
                 SafeAreaEdges="None">
-                <HorizontalStackLayout Margin="8,8,0,0">
+                <HorizontalStackLayout Margin="8,8,0,0" SafeAreaEdges="None">
                     <Label
                         FontAttributes="Bold"
                         FontSize="Title"
@@ -176,8 +176,8 @@
                 x:Name="grdBottom"
                 Padding="0,4"
                 ColumnDefinitions="*,*,*,*,*,*,*"
-                HeightRequest="40">
-                <Grid.Resources>
+                HeightRequest="40" SafeAreaEdges="None">
+                <Grid.Resources SafeAreaEdges="None">
                     <Style
                         BasedOn="{StaticResource DefaultImageButtonStyle}"
                         TargetType="{x:Type ImageButton}">

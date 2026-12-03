@@ -1,4 +1,4 @@
-﻿using Android.Content;
+using Android.Content;
 using Android.Hardware;
 using Android.Locations;
 using Android.OS;
@@ -140,12 +140,12 @@ namespace MapBoard.Platforms.Android
                 try
                 {
                     locationManager.RequestLocationUpdates(LocationManager.GpsProvider,
-                        MobileConfig.Instance.TrackMinTimeSpan * 1000,
-                        MobileConfig.Instance.TrackMinDistance,
+                        MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().TrackMinTimeSpan * 1000,
+                        MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().TrackMinDistance,
                         locationListener);
                     locationManager.RequestLocationUpdates(LocationManager.FusedProvider,
-                        MobileConfig.Instance.TrackMinTimeSpan * 1000,
-                        MobileConfig.Instance.TrackMinDistance,
+                        MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().TrackMinTimeSpan * 1000,
+                        MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().TrackMinDistance,
                         locationListener);
                     locationManager.RegisterGnssStatusCallback(gnssListener, null);
                     sensorManager.RegisterListener(sensorListener,

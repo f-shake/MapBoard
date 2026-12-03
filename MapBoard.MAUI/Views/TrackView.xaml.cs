@@ -1,41 +1,32 @@
-#if ANDROID
-using Android.Content;
-using Android.App;
-using MapBoard.Platforms.Android;
-using Application = Android.App.Application;
-#endif
-using CommunityToolkit.Maui.Alerts;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
-using MapBoard.IO;
 using MapBoard.IO.Formats.Gps;
 using MapBoard.Mapping;
-using MapBoard.Models;
-using MapBoard.Services;
+using MapBoard.Mapping.Model;
+using MapBoard.Model;
+using MapBoard.Presentation.ViewModels.Mobile;
 using MapBoard.Services.Menus;
 using MapBoard.Util;
-using MapBoard.ViewModels;
 using System.Diagnostics;
 using System.Linq;
 
 namespace MapBoard.Views;
 
-public partial class TrackView : ContentView, ISidePanel
+/// <summary>
+/// è½¨è¿¹é¢æ¿ã€‚
+/// </summary>
+/// <remarks>
+/// B11 èµ·ä¸šåŠ¡çŠ¶æ€ä¸å‘½ä»¤éƒ½åœ¨ <see cref="TrackViewModel"/>ï¼›è¿™é‡Œåªç•™æ§ä»¶äº‹ä»¶è½¬å‘ã€åŸç”Ÿèœå•å®¿ä¸»ã€
+/// åœ°å›¾æ§ä»¶ä¸Šçš„åŠ¨ä½œï¼ˆå åŠ  GPXã€è½¬æ¢ä¸ºå›¾å±‚ã€æ¸…é™¤å åŠ ï¼‰ä»¥åŠé¢æ¿ç”Ÿå‘½å‘¨æœŸã€‚
+/// åœ°å›¾æ§ä»¶ç”±çˆ¶è§†å›¾æ³¨å…¥åˆ° <see cref="MapView"/>ï¼Œä¸å†é€šè¿‡é™æ€å®ä¾‹å…¥å£å–ã€‚
+/// </remarks>
+public partial class TrackView : ContentView, ISidePanel, ITrackMapHost
 {
-    private static readonly string DeletedGpxDir = Path.Combine(FolderPaths.TrackPath, "deleted");
+    private TrackViewModel attachedViewModel;
 
     public TrackView()
     {
         InitializeComponent();
-        BindingContext = new TrackViewViewModel();
-
-        //¹ì¼£¼ÇÂ¼ÓĞÒì³££¬ÔÚ´Ë´¦´¦Àí
-        TrackService.ExceptionThrown += TrackService_ExceptionThrown;
-
-        //´¦ÀíTrackService.Current·¢Éú¸Ä±ä£¬¼´¹ì¼£¼ÇÂ¼µÄ¿ªÊ¼ºÍÍ£Ö¹ÊÂ¼ş
-        TrackService.CurrentChanged += TrackService_StaticPropertyChanged;
-
-        //¹ì¼£¼ÇÂ¼½áÊø¡¢GPX±£´æºó£¬¸üĞÂGPXÎÄ¼şÁĞ±í
-        TrackService.GpxSaved += TrackService_GpxSaved;
     }
 
     public SwipeDirection Direction => SwipeDirection.Left;
@@ -44,341 +35,180 @@ public partial class TrackView : ContentView, ISidePanel
 
     public bool Standalone => false;
 
-    private TrackViewViewModel ViewModel => (TrackViewViewModel)BindingContext;
+    /// <summary>
+    /// åœ°å›¾æ§ä»¶ã€‚XAML é‡Œå£°æ˜çš„å­è§†å›¾ä¸èƒ½æ„é€ æ³¨å…¥ï¼Œç”± <see cref="MainPage"/> åˆ›å»ºåèµ‹å€¼ã€‚
+    /// </summary>
+    public MainMapView MapView { get; set; }
+
+    /// <summary>
+    /// åŸç”Ÿèœå•æœåŠ¡ã€‚èœå•è¦å¹³å°æ§ä»¶åšé”šç‚¹ï¼Œå…±äº«å±‚æ²¡æœ‰è¿™ä¸ªå¥‘çº¦ï¼Œæ‰€ä»¥ç”±çˆ¶è§†å›¾æ³¨å…¥ã€‚
+    /// </summary>
+    public IMenuService MenuService { get; set; }
+
+    private TrackViewModel ViewModel => BindingContext as TrackViewModel;
 
     public async void OnPanelOpened()
     {
-        //Ã¿´Î´ò¿ª¶¼Ç¿ÖÆ°´µ±Ç°¼ÇÂ¼×´Ì¬ÖØËãÒ»´Î£¬±ÜÃâ¿¨ÔÚ¡°¼ÇÂ¼ÖĞ¡±°ÑÁĞ±íÕû¿é²ØÆğÀ´
-        UpdateRunningState();
-        await RefreshGpxFilesAsync(false);
+        TrackViewModel viewModel = ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+
+        try
+        {
+            await viewModel.OnPanelOpenedAsync();
+        }
+        catch (Exception ex)
+        {
+            //é¢æ¿æ‰“å¼€å±äºäº‹ä»¶è¾¹ç•Œï¼šå¤±è´¥ä¸èƒ½æŠŠè¿›ç¨‹å¸¦å´©ï¼Œç•Œé¢ç…§å¸¸å¯ç”¨
+            Debug.WriteLine($"æ‰“å¼€è½¨è¿¹é¢æ¿æ—¶åˆ·æ–°åˆ—è¡¨å¤±è´¥ï¼š{ex}");
+        }
+    }
+
+    protected override void OnBindingContextChanged()
+    {
+        base.OnBindingContextChanged();
+
+        if (attachedViewModel != null)
+        {
+            attachedViewModel.MapHost = null;
+        }
+
+        attachedViewModel = BindingContext as TrackViewModel;
+        if (attachedViewModel != null)
+        {
+            attachedViewModel.MapHost = this;
+        }
     }
 
     private void ContentPage_Loaded(object sender, EventArgs e)
     {
-        UpdateRunningState();
+        ViewModel?.RefreshRunningState();
     }
 
-    private async void RefreshGpxFiles_Tapped(object sender, TappedEventArgs e)
+    private async void LoadOtherGpx_Tapped(object sender, TappedEventArgs e)
     {
-        await RefreshGpxFilesAsync(true);
-    }
-
-    private async Task RefreshGpxFilesAsync(bool showFailureToast)
-    {
-        await ViewModel.LoadGpxFilesAsync();
-        UpdateRunningState();
-        if (showFailureToast && !string.IsNullOrEmpty(ViewModel.Status))
+        try
         {
-            await Toast.Make(ViewModel.Status).Show();
+            PickOptions options = new PickOptions()
+            {
+                PickerTitle = "é€‰å–GPXè½¨è¿¹æ–‡ä»¶",
+                FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>()
+                {
+                    [DevicePlatform.Android] = ["application/gpx", "application/gpx+xml", "application/octet-stream"],
+                    [DevicePlatform.WinUI] = ["*.gpx"]
+                })
+            };
+            var file = (await FilePicker.Default.PickAsync(options))?.FullPath;
+            if (file != null && attachedViewModel != null)
+            {
+                await attachedViewModel.OpenGpxFileCommand.ExecuteAsync(file);
+            }
+        }
+        catch (Exception ex)
+        {
+            //æ–‡ä»¶é€‰æ‹©å±äºå¹³å°è°ƒç”¨ï¼›å¤±è´¥æ—¶æ— æ³•èµ° VM çš„æç¤ºé€šé“ï¼Œè®°æ—¥å¿—å³å¯
+            Debug.WriteLine($"é€‰æ‹©GPXè½¨è¿¹æ–‡ä»¶å¤±è´¥ï¼š{ex}");
         }
     }
 
     private async void GpxRow_Tapped(object sender, TappedEventArgs e)
     {
-        var file = e.Parameter as GpxAndFileInfo
-            ?? (sender as BindableObject)?.BindingContext as GpxAndFileInfo;
-        if (file == null)
+        TrackViewModel viewModel = ViewModel;
+        GpxFileItem file = e.Parameter as GpxFileItem
+            ?? (sender as BindableObject)?.BindingContext as GpxFileItem;
+        if (viewModel == null || file == null)
         {
             return;
         }
 
-        PopupMenuItem[] items = ["¼ÓÔØ", "·ÖÏí", "É¾³ı", "É¾³ı±¾Ìõ¼°¸üÔçµÄ¹ì¼£"];
-        var result = await MenuService.Instance.ShowMenuAsync(clvGpxList, items, "¹ì¼£");
-        if (result < 0)
-        {
-            return;
-        }
-
-        switch (result)
-        {
-            case 0:
-                await LoadGpxAsync(file.File.FullName);
-                break;
-            case 1:
-                await Share.Default.RequestAsync(new ShareFileRequest("·ÖÏí¹ì¼£", new ShareFile(file.File.FullName)));
-                break;
-            case 2:
-                if (await MainPage.Current.DisplayAlert("É¾³ı¹ì¼£", $"ÊÇ·ñÒªÉ¾³ı{file.File.Name}£¿", "ÊÇ", "·ñ"))
-                {
-                    await DeleteGpxFilesAsync([file]);
-                }
-                break;
-            case 3:
-                var gpxs = ViewModel.GpxFiles.Where(p => p.File.Time <= file.File.Time).ToList();
-                if (await MainPage.Current.DisplayAlert("É¾³ı¹ì¼£", $"ÊÇ·ñÒªÉ¾³ı{gpxs.Count}¸ö¹ì¼££¿", "ÊÇ", "·ñ"))
-                {
-                    await DeleteGpxFilesAsync(gpxs);
-                }
-                break;
-        }
-    }
-
-    private async Task DeleteGpxFilesAsync(IReadOnlyList<GpxAndFileInfo> files)
-    {
-        var missingCount = 0;
-        var failedCount = 0;
         try
         {
-            if (!Directory.Exists(DeletedGpxDir))
+            if (MenuService == null)
             {
-                Directory.CreateDirectory(DeletedGpxDir);
+                return;
             }
 
-            foreach (var gpx in files)
+            PopupMenuItem[] items = ["åŠ è½½", "åˆ†äº«", "åˆ é™¤", "åˆ é™¤æœ¬æ¡åŠæ›´æ—©çš„è½¨è¿¹"];
+            var result = await MenuService.ShowMenuAsync(clvGpxList, items, "è½¨è¿¹");
+            if (result < 0)
             {
-                var source = gpx.File.FullName;
-                if (!File.Exists(source))
-                {
-                    missingCount++;
-                    continue;
-                }
+                return;
+            }
 
-                try
-                {
-                    var target = Path.Combine(DeletedGpxDir, Path.GetFileName(source));
-                    File.Move(source, target, true);
-                }
-                catch (Exception ex)
-                {
-                    failedCount++;
-                    Debug.WriteLine($"É¾³ı¹ì¼£ÎÄ¼şÊ§°Ü£º{source}£»{ex}");
-                }
+            switch (result)
+            {
+                case 0:
+                    await viewModel.LoadGpxFileCommand.ExecuteAsync(file);
+                    break;
+                case 1:
+                    //åˆ†äº«æ˜¯å¹³å°èƒ½åŠ›ï¼ŒViewModel åªè´Ÿè´£åˆ—è¡¨ä¸æ–‡ä»¶çŠ¶æ€
+                    await Share.Default.RequestAsync(new ShareFileRequest("åˆ†äº«è½¨è¿¹", new ShareFile(file.FilePath)));
+                    break;
+                case 2:
+                    await viewModel.DeleteGpxFileCommand.ExecuteAsync(file);
+                    break;
+                case 3:
+                    await viewModel.DeleteGpxFilesBeforeCommand.ExecuteAsync(file);
+                    break;
             }
         }
         catch (Exception ex)
         {
-            failedCount++;
-            Debug.WriteLine($"×¼±¸¹ì¼£É¾³ıÄ¿Â¼Ê§°Ü£º{DeletedGpxDir}£»{ex}");
-        }
-        finally
-        {
-            //ÎŞÂÛ³É¹¦Óë·ñ¶¼Ë¢ĞÂÁĞ±í£¬±ÜÃâ°ÑÒÑ¾­ÒÆ×ßµÄÌõÄ¿ÁôÔÚ½çÃæÉÏ
-            await RefreshGpxFilesAsync(false);
-        }
-
-        if (missingCount > 0 && failedCount == 0)
-        {
-            await Toast.Make("ÎÄ¼şÒÑ²»´æÔÚ£¬ÁĞ±íÒÑË¢ĞÂ").Show();
-        }
-        else if (failedCount > 0)
-        {
-            await Toast.Make($"{failedCount} ¸ö¹ì¼£ÎÄ¼şÉ¾³ıÊ§°Ü£¬ÁĞ±íÒÑË¢ĞÂ").Show();
+            Debug.WriteLine($"å¤„ç†è½¨è¿¹åˆ—è¡¨é¡¹æ“ä½œå¤±è´¥ï¼š{ex}");
         }
     }
 
-    private async Task ConvertToLayerAsync(string path)
+    Task ITrackMapHost.LoadOverlayAsync(GpxDocument gpx)
     {
-        var handle = ProgressPopup.Show("ÕıÔÚ×ªÎªÍ¼²ã");
-        try
-        {
-            MainPage.Current.ClosePanel<TrackView>();
-
-            var layer = await LayerUtility.CreateLayerAsync(GeometryType.Polyline, MainMapView.Current.Layers, Path.GetFileNameWithoutExtension(path));
-            layer.Renderer.DefaultSymbol = new Model.SymbolInfo()
-            {
-                OutlineWidth = 6,
-                LineColor = System.Drawing.Color.FromArgb(0x54, 0xA5, 0xF6)
-            };
-            layer.ApplyStyle();
-
-            GpxDocument gpx = await GpxSerializer.FromFileAsync(path);
-            var points = gpx.GetPoints();
-            var line = new Polyline(points.Select(p => p.ToXYMapPoint()));
-            var feature = layer.CreateFeature(null, line);
-            await layer.AddFeatureAsync(feature, Mapping.Model.FeaturesChangedSource.Initialize);
-            var extent = await layer.QueryExtentAsync(new Esri.ArcGISRuntime.Data.QueryParameters());
-            await MainMapView.Current.ZoomToGeometryAsync(extent);
-        }
-        catch (Exception ex)
-        {
-            await MainPage.Current.DisplayAlert("×ª»»Ê§°Ü", ex.Message, "È·¶¨");
-        }
-        finally
-        {
-            handle.Close();
-        }
+        MainMapView mapView = RequireMapView();
+        TrackOverlayHelper overlay = mapView.TrackOverlay
+            ?? throw new InvalidOperationException("åœ°å›¾å°šæœªåŠ è½½å®Œæˆ");
+        return LoadOverlayCoreAsync(mapView, overlay, gpx);
     }
 
-    private async Task LoadOverlayGpxAsync(string path)
+    Task ITrackMapHost.ConvertToLayerAsync(string gpxPath)
     {
-        var handle = ProgressPopup.Show("ÕıÔÚ¼ÓÔØ¹ì¼£");
-        try
-        {
-            GpxDocument gpx = await GpxSerializer.FromFileAsync(path);
-
-            var overlay = MainMapView.Current.TrackOverlay;
-            var extent = await overlay.LoadColoredGpxAsync(gpx);
-            MainPage.Current.ClosePanel<TrackView>();
-            await MainMapView.Current.ZoomToGeometryAsync(extent);
-        }
-        catch (Exception ex)
-        {
-            await MainPage.Current.DisplayAlert("¼ÓÔØÊ§°Ü", ex.Message, "È·¶¨");
-        }
-        finally
-        {
-            handle.Close();
-        }
+        return ConvertToLayerCoreAsync(RequireMapView(), gpxPath);
     }
 
-    private async void ResumeButton_Clicked(object sender, EventArgs e)
+    void ITrackMapHost.ClearOverlay()
     {
-        var gpxs = ViewModel.GpxFiles;
-        if (!gpxs.Any())
-        {
-            await MainPage.Current.DisplayAlert("ÎŞ·¨¼ÌĞø", "²»´æÔÚÏÖÓĞµÄ¹ì¼£", "È·¶¨");
-            return;
-        }
-
-        var handle = ProgressPopup.Show("ÕıÔÚ¼ÓÔØ¹ì¼£");
-        StartTrack(gpxs[0].File.FullName, handle);
+        //åœ°å›¾è¿˜æ²¡åŠ è½½å®Œæ—¶è½¨è¿¹å åŠ å±‚å°šæœªåˆ›å»ºï¼Œè¿™é‡Œåˆ¤ç©ºï¼Œé¿å…ç‚¹â€œç§»é™¤è½¨è¿¹â€æ—¶ç›´æ¥ç©ºå¼•ç”¨
+        MapView?.TrackOverlay?.Clear();
     }
 
-    private void StartTrack(string resume = null, ProgressPopup popup = null)
+    private async Task LoadOverlayCoreAsync(MainMapView mapView, TrackOverlayHelper overlay, GpxDocument gpx)
     {
-        if (resume != null)
-        {
-            TrackService.ResumeGpx = resume;
-            TrackService.BeforeLoop = () => popup?.Close();
-        }
-#if ANDROID
-        (Platform.CurrentActivity as MainActivity).StartTrackService();
-#else
-        throw new NotImplementedException();
-#endif
-        MainPage.Current.ClosePanel<TrackView>();
+        Envelope extent = await overlay.LoadColoredGpxAsync(gpx);
+        await mapView.ZoomToGeometryAsync(extent);
     }
 
-    private async void StartTrackButton_Click(object sender, EventArgs e)
+    private async Task ConvertToLayerCoreAsync(MainMapView mapView, string gpxPath)
     {
-        try
+        var layer = await LayerUtility.CreateLayerAsync(
+            GeometryType.Polyline,
+            mapView.Layers,
+            Path.GetFileNameWithoutExtension(gpxPath));
+        layer.Renderer.DefaultSymbol = new SymbolInfo()
         {
-            StartTrack();
-            UpdateRunningState();
-        }
-        catch (Exception ex)
-        {
-            await MainPage.Current.DisplayAlert("¿ªÊ¼¼ÇÂ¼¹ì¼£Ê§°Ü", ex.Message, "È·¶¨");
-        }
-    }
-
-    private void StopButton_Clicked(object sender, EventArgs e)
-    {
-        StopTrack();
-        UpdateRunningState();
-    }
-
-    private void StopTrack()
-    {
-#if ANDROID
-        (Platform.CurrentActivity as MainActivity).StopTrackService();
-#else
-        throw new NotImplementedException();
-#endif
-    }
-
-    private async void LoadOtherGpx_Tapped(object sender, TappedEventArgs e)
-    {
-        PickOptions options = new PickOptions()
-        {
-            PickerTitle = "Ñ¡È¡GPX¹ì¼£ÎÄ¼ş",
-            FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>()
-            {
-                [DevicePlatform.Android] = ["application/gpx", "application/gpx+xml", "application/octet-stream"],
-                [DevicePlatform.WinUI] = ["*.gpx"]
-            })
+            OutlineWidth = 6,
+            LineColor = System.Drawing.Color.FromArgb(0x54, 0xA5, 0xF6)
         };
-        var file = (await FilePicker.Default.PickAsync(options))?.FullPath;
-        if (file != null)
-        {
-            await LoadGpxAsync(file);
-        }
+        layer.ApplyStyle();
+
+        GpxDocument gpx = await GpxSerializer.FromFileAsync(gpxPath);
+        var points = gpx.GetPoints();
+        var line = new Polyline(points.Select(p => p.ToXYMapPoint()));
+        var feature = layer.CreateFeature(null, line);
+        await layer.AddFeatureAsync(feature, FeaturesChangedSource.Initialize);
+        var extent = await layer.QueryExtentAsync(new QueryParameters());
+        await mapView.ZoomToGeometryAsync(extent);
     }
 
-    private async Task LoadGpxAsync(string file)
+    private MainMapView RequireMapView()
     {
-        string[] actions = ["×÷ÎªÁÙÊ±¹ì¼£´ò¿ª", "×ª»»ÎªÍ¼²ã"];
-        var result = await MainPage.Current.DisplayActionSheet("´ò¿ª¹ì¼£", "È¡Ïû", null, actions);
-        int index = Array.IndexOf(actions, result);
-        switch (index)
-        {
-            case 0:
-                await LoadOverlayGpxAsync(file);
-                break;
-            case 1:
-                await ConvertToLayerAsync(file);
-                break;
-        }
-    }
-
-    private void ClearLoadedTracks_Tapped(object sender, TappedEventArgs e)
-    {
-        //µØÍ¼»¹Ã»¼ÓÔØÍêÊ±¹ì¼£Í¼²ãÉĞÎ´´´½¨£¬ÕâÀïÅĞ¿Õ£¬±ÜÃâµã¡°ÒÆ³ı¹ì¼£¡±Ê±Ö±½Ó¿ÕÒıÓÃ
-        MainMapView.Current?.TrackOverlay?.Clear();
-        MainPage.Current.ClosePanel<TrackView>();
-    }
-
-    private void TrackService_ExceptionThrown(object sender, ThreadExceptionEventArgs e)
-    {
-        MainThread.BeginInvokeOnMainThread(() =>
-        {
-            if (MainPage.Current.IsVisible)
-            {
-                MainPage.Current.DisplayAlert("¹ì¼£¼ÇÂ¼Ê§°Ü", e.Exception.Message, "È·¶¨");
-            }
-        });
-    }
-
-    private async void TrackService_GpxSaved(object sender, TrackService.GpxSavedEventArgs e)
-    {
-        var gpxs = ViewModel.GpxFiles;
-        if (gpxs.Count > 0 && gpxs[0].File.FullName == e.FilePath)
-        {
-            gpxs[0] = new GpxAndFileInfo(e.FilePath);
-        }
-        else
-        {
-            gpxs.Insert(0, new GpxAndFileInfo(e.FilePath));
-        }
-
-        try
-        {
-            await gpxs[0].LoadGpxAsync();
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"¶ÁÈ¡ĞÂ±£´æµÄ¹ì¼£ÎÄ¼şÊ§°Ü£º{e.FilePath}£»{ex}");
-        }
-
-        if (TrackService.Current == null)
-        {
-            await LoadOverlayGpxAsync(e.FilePath);
-        }
-    }
-
-    private void TrackService_StaticPropertyChanged(object sender, EventArgs e)
-    {
-        MainThread.InvokeOnMainThreadAsync(UpdateRunningState);
-        if (TrackService.Current == null)
-        {
-            TrackService.BeforeLoop = null;
-        }
-    }
-
-    private void UpdateRunningState()
-    {
-        bool running = TrackService.Current != null;
-        btnStart.IsVisible = !running;
-        btnStop.IsVisible = running;
-        btnResume.IsVisible = !running;
-        btnResume.IsEnabled = ViewModel.GpxFiles.Count > 0;
-
-        grdDetail.IsVisible = running;
-        clvGpxList.IsVisible = !running;
-        lblRecordingHint.IsVisible = running;
-
-        lblRefresh.IsVisible = !running;
-        lblLoadGpx.IsVisible = !running;
-        lblClearGpx.IsVisible = !running;
+        return MapView ?? throw new InvalidOperationException("åœ°å›¾å°šæœªåŠ è½½å®Œæˆ");
     }
 }

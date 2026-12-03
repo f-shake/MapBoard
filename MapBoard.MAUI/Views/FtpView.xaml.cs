@@ -1,29 +1,29 @@
-using CommunityToolkit.Maui.Alerts;
 using MapBoard.IO;
+using MapBoard.Presentation.ViewModels.Mobile;
 using MapBoard.Services;
-using MapBoard.ViewModels;
+using System;
 using System.Diagnostics;
-using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace MapBoard.Views;
 
 public partial class FtpView : ContentView, ISidePanel
 {
-    FtpService ftpService;
+    private FtpService ftpService;
 
     public FtpView()
     {
-        BindingContext = new FtpViewViewModel();
         InitializeComponent();
 #if WINDOWS
         btnFtp.IsVisible = false;
-            btnOpenDir.IsVisible = true;
-            grdFtpInfo.IsVisible = false;
+        btnOpenDir.IsVisible = true;
+        grdFtpInfo.IsVisible = false;
 #endif
 
 #if !ANDROID
-    lblSaveGpx.IsVisible=false;
+        lblSaveGpx.IsVisible = false;
 #endif
     }
 
@@ -33,14 +33,12 @@ public partial class FtpView : ContentView, ISidePanel
 
     public bool Standalone => false;
 
+    private FtpViewModel ViewModel => BindingContext as FtpViewModel;
+
     public void OnPanelOpened()
     {
-        var ip = FtpService.GetIpAddress();
-        if (ip == null || !ip.Any())
-        {
-            ip = null;
-        }
-        (BindingContext as FtpViewViewModel).IP = ip == null ? "δ֪" : string.Join(Environment.NewLine, ip);
+        // 地址属于平台信息（网卡/热点切换后会变），所以每次打开都重新取一次交给 ViewModel 显示
+        ViewModel?.SetIpAddresses(FtpService.GetIpAddress());
     }
 
     private string GetSelectedDir()
@@ -86,54 +84,80 @@ public partial class FtpView : ContentView, ISidePanel
 
     private async void StartStopFtpButton_Clicked(object sender, EventArgs e)
     {
-        if ((BindingContext as FtpViewViewModel).IsOn)
+        FtpViewModel viewModel = ViewModel;
+        if (viewModel == null)
         {
-            stkFtpDirs.IsEnabled = true;
-            (sender as Button).Text = "��FTP";
-            await ftpService.StopServerAsync();
-            ftpService = null;
+            return;
         }
-        else
-        {
-            stkFtpDirs.IsEnabled = false;
-            string dir = GetSelectedDir();
-            ftpService = new FtpService(dir);
-            await ftpService.StartServerAsync();
-            (sender as Button).Text = "�ر�FTP";
-        }
-        (BindingContext as FtpViewViewModel).IsOn = !(BindingContext as FtpViewViewModel).IsOn;
+
+        // FTP 服务器本身是平台服务，生命周期留在视图；ViewModel 只决定“现在该开还是该关”和文案
+        await viewModel.ToggleAsync(StartFtpAsync, StopFtpAsync);
     }
 
-    private async void TapGestureRecognizer_Tapped(object sender, TappedEventArgs e)
+    private async Task StartFtpAsync()
     {
-        var handle = ProgressPopup.Show("���ڱ���");
-#if ANDROID
+        string dir = GetSelectedDir();
+        ftpService = new FtpService(dir);
         try
         {
-            var root = Android.OS.Environment.GetExternalStoragePublicDirectory(Android.OS.Environment.DirectoryDownloads);
-            root = new Java.IO.File(root, AppInfo.Name);
-            root.Mkdir();
-
-            await Task.Run(() =>
-            {
-                var gpxFiles = Directory.EnumerateFiles(FolderPaths.TrackPath, "*.gpx").ToList();
-                foreach (var name in gpxFiles)
-                {
-                    var dist = Path.Combine(root.Path, Path.GetFileName(name));
-                    File.Copy(name, dist, true);
-                    File.SetLastWriteTime(dist, File.GetLastWriteTime(name));
-                }
-            });
-            await Toast.Make("�ѱ��浽" + root.Path,CommunityToolkit.Maui.Core.ToastDuration.Long).Show();
+            await ftpService.StartServerAsync();
         }
-        catch (Exception ex)
+        catch
         {
-            await MainPage.Current.DisplayAlert("����ʧ��", ex.Message, "ȷ��");
+            // 启动失败时不能留下一个“看起来开着”的服务对象，否则下一次点击会走停止分支
+            ftpService = null;
+            throw;
+        }
+    }
+
+    private async Task StopFtpAsync()
+    {
+        if (ftpService == null)
+        {
+            return;
         }
 
-#else
-        throw new NotSupportedException();
-#endif
-        handle.Close();
+        await ftpService.StopServerAsync();
+        ftpService = null;
     }
+
+    private async void SaveTracksToDownloads_Tapped(object sender, TappedEventArgs e)
+    {
+#if ANDROID
+        FtpViewModel viewModel = ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+
+        await viewModel.SaveTracksToDownloadsAsync(SaveTracksToDownloadsAsync);
+#else
+        await Task.CompletedTask;
+#endif
+    }
+
+#if ANDROID
+    /// <summary>
+    /// 把轨迹目录里的 GPX 复制到系统下载目录，返回目标目录用于提示。
+    /// </summary>
+    private async Task<string> SaveTracksToDownloadsAsync()
+    {
+        var root = Android.OS.Environment.GetExternalStoragePublicDirectory(Android.OS.Environment.DirectoryDownloads);
+        root = new Java.IO.File(root, AppInfo.Name);
+        root.Mkdir();
+
+        await Task.Run(() =>
+        {
+            var gpxFiles = Directory.EnumerateFiles(FolderPaths.TrackPath, "*.gpx").ToList();
+            foreach (string name in gpxFiles)
+            {
+                string dist = Path.Combine(root.Path, Path.GetFileName(name));
+                File.Copy(name, dist, true);
+                File.SetLastWriteTime(dist, File.GetLastWriteTime(name));
+            }
+        });
+
+        return root.Path;
+    }
+#endif
 }

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="utf-8" ?>
 <ContentView
     x:Class="MapBoard.Views.Dialogs.AttributeListView"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -6,13 +6,13 @@
     xmlns:local="clr-namespace:MapBoard.Views.Dialogs"
     xmlns:m="clr-namespace:MapBoard;assembly=MapBoard.Core"
     xmlns:mm="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
-    xmlns:vm="clr-namespace:MapBoard.ViewModels"
-    x:DataType="vm:AttributeListViewModel">
-    <ContentView.Resources>
+    xmlns:vm="clr-namespace:MapBoard.Presentation.ViewModels.Mobile;assembly=MapBoard.Presentation"
+    x:DataType="vm:AttributeListViewModel" SafeAreaEdges="None">
+    <ContentView.Resources SafeAreaEdges="None">
         <local:DateOnlyToDateTimeConverter x:Key="DateOnlyConverter" />
     </ContentView.Resources>
 
-    <Grid Padding="8" RowDefinitions="Auto">
+    <Grid Padding="8" RowDefinitions="Auto" SafeAreaEdges="None">
         <CollectionView
             x:Name="AttributeCollectionView"
             ItemsSource="{Binding Attributes.Attributes}"
@@ -23,14 +23,14 @@
                     <Grid
                         Padding="0,2"
                         ColumnDefinitions="0.4*,*"
-                        ColumnSpacing="12">
+                        ColumnSpacing="12" SafeAreaEdges="None">
                         <Label
                             Grid.Column="0"
                             LineBreakMode="TailTruncation"
                             MaxLines="1"
                             Text="{Binding DisplayName}"
                             VerticalOptions="Center" />
-                        <Grid Grid.Column="1">
+                        <Grid Grid.Column="1" SafeAreaEdges="None">
                             <!--  按字段类型只显示一个编辑器；用可见性切换，不再替换 ContentView.Content（D 清单 C7）  -->
                             <Entry
                                 IsVisible="False"

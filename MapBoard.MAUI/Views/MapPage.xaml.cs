@@ -2,6 +2,7 @@ using CommunityToolkit.Maui.Alerts;
 using Esri.ArcGISRuntime.UI;
 using MapBoard.Mapping;
 using MapBoard.Presentation.Models;
+using MapBoard.Presentation.Services;
 using MapBoard.Services;
 using MapBoard.Services.Menus;
 using PopupMenuItem = MapBoard.Services.Menus.PopupMenuItem;
@@ -13,23 +14,58 @@ namespace MapBoard.Views
 {
     public partial class MapPage : ContentView
     {
+        private ISafeAreaService safeArea;
+
+        private IMenuService menuService;
+
         public MapPage()
         {
             InitializeComponent();
-            ApplySafeAreaMargins();
             HandleLongPress();
+            // Activity 重建时会先 Unloaded 再 Loaded：卸载时退订，重新加载时挂回并重算留白
+            Loaded += MapPage_Loaded;
+            Unloaded += MapPage_Unloaded;
         }
 
-        private void ContentPage_Loaded(object sender, EventArgs e)
+        private void MapPage_Loaded(object sender, EventArgs e)
         {
-            SafeArea.Changed -= SafeArea_Changed;
-            SafeArea.Changed += SafeArea_Changed;
+            if (safeArea != null)
+            {
+                safeArea.Changed -= SafeArea_Changed;
+                safeArea.Changed += SafeArea_Changed;
+            }
             ApplySafeAreaMargins();
         }
 
-        private void ContentPage_Unloaded(object sender, EventArgs e)
+        private void MapPage_Unloaded(object sender, EventArgs e)
         {
-            SafeArea.Changed -= SafeArea_Changed;
+            if (safeArea != null)
+            {
+                safeArea.Changed -= SafeArea_Changed;
+            }
+        }
+
+        /// <summary>
+        /// 地图控件本身。父页面把它注入给需要地图的子视图，也是 <see cref="IMapViewAccessor"/> 的来源。
+        /// </summary>
+        public MainMapView MapView => map;
+
+        /// <summary>
+        /// 由父页面注入：安全区与菜单服务。
+        /// </summary>
+        public void Initialize(ISafeAreaService safeAreaService, IMenuService menu)
+        {
+            if (safeArea != null)
+            {
+                safeArea.Changed -= SafeArea_Changed;
+            }
+            safeArea = safeAreaService;
+            menuService = menu;
+            if (safeArea != null)
+            {
+                safeArea.Changed += SafeArea_Changed;
+            }
+            ApplySafeAreaMargins();
         }
 
         private void SafeArea_Changed(object sender, SafeAreaInsets e)
@@ -42,8 +78,12 @@ namespace MapBoard.Views
         /// </summary>
         private void ApplySafeAreaMargins()
         {
-            compass.Margin = new Thickness(0, SafeArea.Top + 8, 8, 0);
-            scaleLine.Margin = new Thickness(8, 0, 0, SafeArea.Bottom + 8);
+            SafeAreaInsets insets = safeArea?.Insets ?? SafeAreaInsets.Zero;
+            // 罗盘靠右、比例尺靠左，各自只让开自己那一侧；挖孔可能转到右/左，四边都按当前值算
+            compass.Margin = new Thickness(0, insets.Top + 8, insets.Right + 8, 0);
+            scaleLine.Margin = new Thickness(insets.Left + 8, 0, 0, insets.Bottom + 8);
+            // 右侧按钮栈原来固定 72 的底边距（给底栏让位），挖孔/导航条也要叠加
+            grdSide.Margin = new Thickness(8, 0, 8 + insets.Right, 72 + insets.Bottom);
         }
 
         private void HandleLongPress()
@@ -61,17 +101,15 @@ namespace MapBoard.Views
                 {
                     if (view == btnZoomIn)
                     {
-                        var map = MainMapView.Current;
                         await map.SetViewpointScaleAsync(map.MapScale / 10);
                     }
                     else if (view == btnZoomOut)
                     {
-                        var map = MainMapView.Current;
                         await map.SetViewpointScaleAsync(map.MapScale * 10);
                     }
                     else if (view == btnLocate && map.LocationDisplay != null)
                     {
-                        var index = await MenuService.Instance.ShowMenuAsync(btnLocate,
+                        var index = await menuService.ShowMenuAsync(btnLocate,
                                    [
                                     new PopupMenuItem("定位"),
                                     new PopupMenuItem("导航"),
@@ -114,13 +152,11 @@ namespace MapBoard.Views
 
         private async void ZoomInButton_Click(object sender, EventArgs e)
         {
-            var map = MainMapView.Current;
             await map.SetViewpointScaleAsync(map.MapScale / 3);
         }
 
         private async void ZoomOutButton_Click(object sender, EventArgs e)
         {
-            var map = MainMapView.Current;
             await map.SetViewpointScaleAsync(map.MapScale * 3);
         }
     }

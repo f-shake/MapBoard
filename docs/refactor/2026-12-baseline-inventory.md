@@ -1,4 +1,4 @@
-﻿# MapBoard 重构底账（2026-12 盘点）
+# MapBoard 重构底账（2026-12 盘点）
 
 > 用途：让计划里的“修问题 / 删功能 / MVVM 覆盖 / 泄漏清理”有可勾销的清单，不再是数字摘要。
 > 来源：2026-12-01 对 `origin/dev @ 6359ac6` 的只读审计（6 个子代理 + 人工复核），每条带文件与行号。
@@ -119,6 +119,14 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 > - **D83（已知限制）**：属性表列宽按“对话框宽 − 选择列 64 − 间距”在字段间均分，字段很多时列会变窄，没有横向滚动（横向滚动需要外层的横向 `ScrollView`，会破坏纵向虚拟化，本批按“不嵌滚动”取舍）。
 
 > **B10 新登记（2026-12-02）**：**D78** 安卓状态栏透明在 Android 15 / targetSdk 35+ 失效：`FLAG_LAYOUT_NO_LIMITS` + `Window.SetStatusBarColor(Transparent)` 被系统忽略，页面内容被排在状态栏下方，露出窗口黑底。真机对照确认**不是 B10 引入**（2026-05-06 安装的旧版同样表现），**暂缓**（后续安卓细节批，暂名 B10.1，暂不排期）：改用 `WindowCompat.SetDecorFitsSystemWindows(window,false)` + insets 控制器，并核对侧栏 `SidePanelPadding` 是否与系统栏重复。**D79** 阶段四真机发现：`SettingPopup` 等 XAML Popup 在深色主题下仍有一圈浅色边框（默认 `PopupOptions.Shape` 描边/容器背景），菜单已修但 XAML 弹窗未统一——**暂缓**（安卓细节批，暂名 B10.1，暂不排期）。**D51** 已在本批正式登记并修复（见 P3 表）；D59 的 30 处 `DisplayAlert`、38 处 `async void`、119 处静态单例仍留 B11。
+
+> **B11 处置（2026-12-03）：**
+> - **D59（安卓弹窗/提示的投机写法）已收口。** 8 个手写 INPC ViewModel 迁入 `MapBoard.Presentation/ViewModels/Mobile/`（新增页面/标签/对话框共 12 个 VM）；`MainPage.Current`（35 处）与 `MainMapView.Current`（73 处）改为 `IMobileShell`/`IMapViewAccessor` 注入，`MainMapView.instances`/`currentStatus`、`MobileConfig.Instance`、`TrackService.Current`/**静态事件**、`MenuService.Instance`、`NativeBusyIndicator.Instance`、`SafeArea` 静态类、`App.Services`、`ProgressPopup` 静态门面全部删除；`DisplayAlert` 28 处与 `DisplayActionSheet` 3 处归零，改走 `IDialogService`（新增 `ShowActionSheetAsync`）。`MauiProgram` 从 0 注册变为全量 DI（14 个服务 + 7 个 VM + `MainPage`）。
+> - **D83（属性表无横向滚动）——已修（采用 Q12A 兜底方案）**：列宽设下限 120dp；表头与表体放进同一个二维滚动容器（外层横向、内层纵向的 `ScrollView`），两轴共用一份内容，列天然对齐、不需要手写滚动同步。模拟器实测表头与各行列坐标一致（uiautomator bounds 验证）。**取舍**：表格在代码里按当前页行构造，行不再虚拟化；分页默认 50 条（上限 1000），此取舍按 Q12B 的预案记录在 [checklists/B11.md](checklists/B11.md)。
+> - **D85（横屏挖孔靠隐式内边距）——已修**：`Platforms/Android/SafeAreaService` 同时读 `SystemBars()` 与 `DisplayCutout()` 并取每侧最大值；所有 MAUI XAML 的布局元素显式 `SafeAreaEdges="None"`（不再让 MAUI 自动补半份）；`ApplySafeArea` 改成四边各补一次，并加屏幕圆角左右余量 8dp。
+> - **B11.1（新登记，待排期）**：桌面侧静态访问点未清（`AppServices` 63 处、`Config.Instance` 54 处、`FolderPaths` 52 处）。B11 只清安卓侧，桌面清理排为独立批次 B11.1（见总规划）。
+> - **D86（B11 发现，未修）**：`GpxSerializer.LoadMetadatasFromFileAsync` 对“紧凑”GPX（`<gpx><metadata>` 之间无空白）会漏读 `<metadata>`：`ReadStartElement("gpx")` 后直接 `ReadAsync`，判断不到 metadata 分支。影响轨迹列表里外部紧凑 GPX 的名称/时间。属 Core 既有缺陷，不在 B11 范围；已由子代理用 XmlReader 探针确认，留给后续批次（建议 B11.1 或 B12 前）。
+> - **已知例外**：MAUI 由 XAML/框架实例化的对象（地图控件、原生对话框宿主、平台服务回调）拿不到构造注入，统一经 `MapBoard.MAUI/Services/CompositionRoot`（每次读框架的 `IPlatformApplication.Current.Services`，不保存静态字段）解析；这是 MAUI 的硬边界，共享层禁止出现服务解析。
 
 > **B10.2 处置（2026-12-03）：D78 已销号。** 探针实验（一次构建同时把页面根 Grid 染洋红、`windowBackground` 染青、`SetStatusBarColor` 染绿）判定色带来源是**页面背景**——`MapPage.xaml` 里包裹 `MainMapView` 的 Grid 漏写 `SafeAreaEdges="None"`，MAUI 10 按默认 `Container` 给它补了 136px 顶部内边距，地图整体被顶到状态栏下方。补上该属性后地图从 y=0 起铺到状态栏后（模拟器 API 36 实测：深/浅主题、竖/横屏、横屏左侧 136px 挖孔、面板单次留白、底栏逐像素均通过；新增像素断言脚本正向 97.8% / 负向对照 0.0%）。**此前“targetSdk 35+ 系统直接绘制黑色状态栏”的判断不成立**——那条色带一直是应用自己的页面背景。真机目视 ⏳（本批按用户裁决只用模拟器验收）。**D84（阶段二复查新登记，已修）**：8 个面板/浮条容器（`cTrack`/`cSearch`/`cEdit`/`track`/`ftp`/`layer`/`baseLayer`/`import`）漏写 `SafeAreaEdges="None"`，MAUI 10 自动补一次系统栏内边距、`ApplySafeArea` 又补一次，侧栏顶部双倍留白（实测「图层」标题 `top=304px`，应为 168px）；补上 `None` 后复测 168px，并加结构化 XAML 守卫（复核后扩为 11 条，含容器清单一致性）。**D85（阶段三复核新登记，已知限制）**：横屏左侧 136px 挖孔下，侧栏内容实测未进入挖孔带（标题/列表行 x=157），但让开来自 MAUI 给内层 Layout 的自动 Container 内边距，不是 `ApplySafeArea`——`SafeAreaService` 只读 `SystemBars()`（不含 `DisplayCutout`）、`ApplySafeArea` 也不用 `Left/Right`。属脆弱点，本批不展开：要把内层 Layout 也改 `None` 并显式补左右安全区，需单独评估。**未来批次的坑**：当前横屏左让开依赖这些内层 Layout 保持默认 `Container`；若以后为消双倍留白把它们也改成 `None`，必须同时补左右安全区（且 `SafeAreaService` 要把 `DisplayCutout` inset 读进来），否则横屏挖孔会遮挡内容。
 

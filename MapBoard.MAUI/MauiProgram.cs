@@ -1,11 +1,13 @@
 using CommunityToolkit.Maui;
 using Esri.ArcGISRuntime.Maui;
 using Esri.ArcGISRuntime.Toolkit.Maui;
-using FubarDev.FtpServer;
-using FubarDev.FtpServer.FileSystem.DotNet;
 using MapBoard.Diagnostics;
 using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Mobile;
 using MapBoard.Services;
+using MapBoard.Services.Menus;
+using MapBoard.Views;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.LifecycleEvents;
 using System.Diagnostics;
@@ -43,12 +45,59 @@ namespace MapBoard
                 .UseArcGISRuntime()
                 .UseArcGISToolkit();
 
+            RegisterServices(builder.Services);
+
             // 菜单已经在 B10.1 换成 Android 原生控件，不再需要 DI 里的 IPopupMenuService
 #if DEBUG
             builder.Logging.AddDebug();
 #endif
             RegisterTileImageConverter();
             return builder.Build();
+        }
+
+        /// <summary>
+        /// 组合根：服务与 ViewModel 全部按单例/瞬态注册，页面与视图只通过构造注入或父视图赋值拿依赖。
+        /// </summary>
+        private static void RegisterServices(IServiceCollection services)
+        {
+            // 设置：同一个 MobileConfig 实例既是配置对象也是共享契约的实现
+            MobileConfig config = MobileConfig.Load();
+            services.AddSingleton(config);
+            services.AddSingleton<IMobileSettingsService>(config);
+
+            services.AddSingleton<IMobileStoragePaths, MobileStoragePaths>();
+            services.AddSingleton<IMapViewAccessor, MapViewAccessor>();
+            services.AddSingleton<ISafeAreaService, SafeAreaService>();
+
+            services.AddSingleton<IDialogService, DialogService>();
+            services.AddSingleton<INotificationService, NotificationService>();
+            services.AddSingleton<NativeBusyIndicator>();
+            services.AddSingleton<LoadingService>();
+            services.AddSingleton<ILoadingService>(p => p.GetRequiredService<LoadingService>());
+            services.AddSingleton<INavigator, Navigator>();
+
+            services.AddSingleton<MobileShellService>();
+            services.AddSingleton<IMobileShell>(p => p.GetRequiredService<MobileShellService>());
+
+            services.AddSingleton<MobileMapService>();
+            services.AddSingleton<IMobileMapService>(p => p.GetRequiredService<MobileMapService>());
+
+            services.AddSingleton<TrackServiceAdapter>();
+            services.AddSingleton<ITrackService>(p => p.GetRequiredService<TrackServiceAdapter>());
+
+            // 原生菜单：视图注入 IMenuService，锚定控件仍由视图传入
+            services.AddSingleton<NativeMenuService>();
+            services.AddSingleton<IMenuService>(p => p.GetRequiredService<NativeMenuService>());
+
+            // 页面与页面级 ViewModel
+            services.AddSingleton<MainPage>();
+            services.AddSingleton<MainPageViewModel>();
+            services.AddSingleton<BaseLayerViewModel>();
+            services.AddSingleton<FtpViewModel>();
+            services.AddSingleton<ImportViewModel>();
+            services.AddSingleton<LayerViewModel>();
+            services.AddSingleton<TrackingBarViewModel>();
+            services.AddSingleton<TrackViewModel>();
         }
 
         /// <summary>

@@ -1,8 +1,9 @@
-﻿using Android.Content;
+using Android.Content;
 using Android.Locations;
 using Android.OS;
 using Android.Runtime;
 using MapBoard.Model;
+using MapBoard.Presentation.Services;
 using MapBoard.Services;
 using Debug = System.Diagnostics.Debug;
 using Location = Android.Locations.Location;
@@ -14,17 +15,22 @@ public class TrackServiceAndroidImpl : TrackService
     private readonly AndroidTrackLocationListener androidListener;
     private readonly GnssStatusCallback gnssStatusCallback;
     private readonly LocationManager manager;
-    public TrackServiceAndroidImpl(Context context)
+    private readonly IMobileSettingsService settings;
+
+    public TrackServiceAndroidImpl(Context context, IMapViewAccessor mapViewAccessor, IMobileSettingsService settings)
+        : base(mapViewAccessor, settings)
     {
+        this.settings = settings;
         manager = context.GetSystemService(Context.LocationService) as LocationManager;
         gnssStatusCallback = new GnssStatusCallback(this);
         androidListener = new AndroidTrackLocationListener(this);
     }
+
     protected override void BeginListening()
     {
         manager.RequestLocationUpdates(LocationManager.GpsProvider,
-            MobileConfig.Instance.TrackMinTimeSpan * 1000,
-            MobileConfig.Instance.TrackMinDistance,
+            settings.TrackMinTimeSpan * 1000,
+            settings.TrackMinDistance,
             androidListener);
         manager.RegisterGnssStatusCallback(gnssStatusCallback, null);
     }

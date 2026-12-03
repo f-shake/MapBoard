@@ -16,5 +16,10 @@ namespace MapBoard.Services.Menus
         /// <param name="items">菜单项，顺序即显示顺序。</param>
         /// <param name="title">非空时改用带标题的对话框列表。</param>
         Task<int> ShowMenuAsync(MauiView anchor, IReadOnlyList<PopupMenuItem> items, string title = null);
+
+        /// <summary>
+        /// 收起还开着的原生菜单与列表对话框。Activity 销毁时调用，避免 WindowLeaked。
+        /// </summary>
+        void DismissAll();
     }
 }

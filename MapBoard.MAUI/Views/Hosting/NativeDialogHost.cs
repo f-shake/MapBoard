@@ -243,7 +243,7 @@ namespace MapBoard.Views.Hosting
                 //否则底部分页栏会被压在导航条下面。
                 //注意两点：① 不能给 DecorView 加 padding —— 那样会改变对话框窗口的测量，普通弹窗会被撑宽并裁掉左侧内容（真机复现过）；
                 //② 必须把窗口贴顶（Dialog 默认是 CENTER），否则减掉的高度会被上下均分，底部仍会被导航条压住一半、顶部还多出一条空带。
-                var bottomInset = global::MapBoard.Services.SafeArea.Bottom;
+                var bottomInset = MapBoard.Services.CompositionRoot.Get<global::MapBoard.Presentation.Services.ISafeAreaService>().Insets.Bottom;
                 var availableHeightPx = GetWindowHeightPx(activity);
                 var heightPx = (int)(availableHeightPx - (bottomInset * density));
 

@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Maui.Alerts;
+using CommunityToolkit.Maui.Alerts;
 using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Maui;
@@ -29,8 +29,8 @@ namespace MapBoard.Mapping
         {
             Editor.Tool = status switch
             {
-                EditorStatus.Editing or EditorStatus.Creating => MobileConfig.Instance.UseReticleInDraw ? new ReticleVertexTool() : new VertexTool(),
-                EditorStatus.Measuring => MobileConfig.Instance.UseReticleInMeasure ? new ReticleVertexTool() : new VertexTool(),
+                EditorStatus.Editing or EditorStatus.Creating => MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().UseReticleInDraw ? new ReticleVertexTool() : new VertexTool(),
+                EditorStatus.Measuring => MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().UseReticleInMeasure ? new ReticleVertexTool() : new VertexTool(),
                 _ => throw new ArgumentException(nameof(status)),
             };
             Status = status;

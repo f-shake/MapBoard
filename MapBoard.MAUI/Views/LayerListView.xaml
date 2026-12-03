@@ -4,18 +4,18 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:mmm="clr-namespace:MapBoard.Mapping.Model;assembly=MapBoard.Core"
-    xmlns:vm="clr-namespace:MapBoard.ViewModels"
-    x:DataType="{x:Type vm:LayerViewViewModel}"
-    Loaded="ContentView_Loaded">
-    <ContentView.Resources>
+    xmlns:vm="clr-namespace:MapBoard.Presentation.ViewModels.Mobile;assembly=MapBoard.Presentation"
+    x:DataType="{x:Type vm:LayerViewModel}"
+    Loaded="ContentView_Loaded" SafeAreaEdges="None">
+    <ContentView.Resources SafeAreaEdges="None">
         <!--  按分组与按层序共用同一份行模板：图层名 + 可见开关，整行点击弹出行菜单  -->
         <DataTemplate
             x:Key="LayerListDataTemplate"
             x:DataType="{x:Type mmm:MapLayerInfo}">
             <Grid
                 Padding="8"
-                ColumnDefinitions="*,8,Auto">
-                <Grid.GestureRecognizers>
+                ColumnDefinitions="*,8,Auto" SafeAreaEdges="None">
+                <Grid.GestureRecognizers SafeAreaEdges="None">
                     <TapGestureRecognizer Tapped="LayerRow_Tapped" />
                 </Grid.GestureRecognizers>
                 <Label
@@ -32,10 +32,10 @@
     </ContentView.Resources>
     <Grid
         Margin="0"
-        RowDefinitions="Auto,8,*">
+        RowDefinitions="Auto,8,*" SafeAreaEdges="None">
         <HorizontalStackLayout
             IsClippedToBounds="True"
-            Spacing="16">
+            Spacing="16" SafeAreaEdges="None">
             <RadioButton
                 x:Name="rbtnByLevel"
                 CheckedChanged="ViewTypeRadioButton_CheckChanged"
@@ -61,8 +61,8 @@
                 <DataTemplate x:DataType="{x:Type vm:LayerGroupList}">
                     <Grid
                         Padding="8,10,8,4"
-                        ColumnDefinitions="*,Auto">
-                        <Grid.GestureRecognizers>
+                        ColumnDefinitions="*,Auto" SafeAreaEdges="None">
+                        <Grid.GestureRecognizers SafeAreaEdges="None">
                             <TapGestureRecognizer Tapped="GroupHeader_Tapped" />
                         </Grid.GestureRecognizers>
                         <Label

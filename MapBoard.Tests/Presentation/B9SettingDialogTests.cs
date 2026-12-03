@@ -1,4 +1,4 @@
-﻿using MapBoard.Model;
+using MapBoard.Model;
 using MapBoard.Presentation.Services;
 using MapBoard.Presentation.ViewModels.Dialogs;
 using MapBoard.Presentation.ViewModels.Panels;
@@ -244,9 +244,17 @@ namespace MapBoard.Tests.Presentation
     {
         public int RestartCount { get; private set; }
 
+        public int ExitCount { get; private set; }
+
         public Task RestartMainWindowAsync()
         {
             RestartCount++;
+            return Task.CompletedTask;
+        }
+
+        public Task ExitAsync()
+        {
+            ExitCount++;
             return Task.CompletedTask;
         }
     }

@@ -70,7 +70,7 @@ namespace MapBoard.Tests.Presentation
                 "MapBoard.Wpf",
                 "GeometryEditor",
                 "new MapPoint(",
-                "MapView",
+                "MainMapView",
                 // B7：交互门面把平台控件挡在实现侧，共享层出现这些类型就说明边界破了
                 "GraphicsOverlay",
                 "GeoView",

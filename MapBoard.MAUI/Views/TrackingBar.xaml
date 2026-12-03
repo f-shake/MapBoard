@@ -3,14 +3,11 @@
     x:Class="MapBoard.Views.TrackingBar"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-    xmlns:c="clr-namespace:MapBoard.Converters"
-    xmlns:vm="clr-namespace:MapBoard.ViewModels"
-    x:DataType="{x:Type vm:TrackViewViewModel}">
+    xmlns:vm="clr-namespace:MapBoard.Presentation.ViewModels.Mobile;assembly=MapBoard.Presentation"
+    x:DataType="{x:Type vm:TrackingBarViewModel}" SafeAreaEdges="None">
 
-    <ContentView.Resources>
+    <ContentView.Resources SafeAreaEdges="None">
         <ResourceDictionary>
-            <c:TrackDetailConverter x:Key="TrackDetailConverter" />
-
             <Style
                 x:Key="WhiteLabel"
                 TargetType="Label">
@@ -22,7 +19,7 @@
     <VerticalStackLayout
         x:Name="mainLayout"
         Margin="4"
-        Spacing="8">
+        Spacing="8" SafeAreaEdges="None">
         <Label
             Grid.ColumnSpan="99"
             FontAttributes="Bold"
@@ -37,14 +34,11 @@
             Style="{StaticResource WhiteLabel}">
             <Label.FormattedText>
                 <FormattedString>
-                    <Span Text="{Binding TrackService.Duration, Converter={StaticResource TrackDetailConverter}, ConverterParameter=1}" />
-
+                    <Span Text="{Binding DurationText}" />
                     <Span Text="   " />
-                    <Span Text="{Binding TrackService.TotalDistance, Converter={StaticResource TrackDetailConverter}, ConverterParameter=2}" />
-
+                    <Span Text="{Binding DistanceText}" />
                     <Span Text="   " />
-                    <Span Text="{Binding TrackService.LastLocation, Converter={StaticResource TrackDetailConverter}, ConverterParameter=5}" />
-
+                    <Span Text="{Binding StatusText}" />
                 </FormattedString>
             </Label.FormattedText>
         </Label>

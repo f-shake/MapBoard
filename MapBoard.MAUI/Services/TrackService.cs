@@ -8,6 +8,7 @@ using MapBoard.IO;
 using MapBoard.IO.Formats.Gps;
 using MapBoard.Mapping;
 using MapBoard.Model;
+using MapBoard.Presentation.Services;
 using MapBoard.Util;
 using System;
 using System.Collections.Generic;
@@ -44,7 +45,10 @@ namespace MapBoard.Services
     public abstract class TrackService : INotifyPropertyChanged
     {
 
-        private static TrackService current;
+        private readonly IMapViewAccessor mapViewAccessor;
+
+        private readonly IMobileSettingsService settings;
+
         private bool canUpdate = false;
         private GnssStatusInfo gnssStatus;
         private GpxDocument gpx = new GpxDocument();
@@ -62,46 +66,61 @@ namespace MapBoard.Services
         private double totalDistance;
         private DateTime updateTime = DateTime.Now;
 
-
-
-        public TrackService()
+        protected TrackService(IMapViewAccessor mapViewAccessor, IMobileSettingsService settings)
         {
+            this.mapViewAccessor = mapViewAccessor ?? throw new ArgumentNullException(nameof(mapViewAccessor));
+            this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
             //服务可能在地图加载完成之前就连接（例如 Activity 重建后立刻 BindService），
-            //此时轨迹图层还不存在，跳过清理即可；Start() 里还会再清理一次。
+            //此时轨迹图层还不存在，跳过清理即可；StartAsync() 里还会再清理一次。
             TrackOverlay?.Clear();
         }
 
-        public static event EventHandler CurrentChanged;
+        /// <summary>
+        /// 开始/停止记录时触发。
+        /// </summary>
+        public event EventHandler RunningChanged;
 
-        public static event ThreadExceptionEventHandler ExceptionThrown;
+        /// <summary>
+        /// 记录过程中出现无法就地处理的异常（保存失败等）。
+        /// </summary>
+        public event EventHandler<Exception> Faulted;
 
-        public static event EventHandler<GpxSavedEventArgs> GpxSaved;
+        /// <summary>
+        /// 一条轨迹保存完成。
+        /// </summary>
+        public event EventHandler<GpxSavedEventArgs> GpxSaved;
 
         public event PropertyChangedEventHandler PropertyChanged;
 
-        public static Action BeforeLoop { get; set; } = null;
+        /// <summary>
+        /// 当前是否正在记录。
+        /// </summary>
+        public bool IsRunning => running;
 
         /// <summary>
-        /// 当前实例
+        /// 最近一个定位点的速度（米每秒）；没有定位或未知时为 null。
         /// </summary>
-        public static TrackService Current
-        {
-            get => current;
-            set
+        public double? CurrentSpeed => LastLocation?.Speed;
+
+        /// <summary>
+        /// 最近一个定位点的快照（界面要显示的值）。
+        /// </summary>
+        public TrackLocationSnapshot CurrentLocation => LastLocation == null
+            ? null
+            : new TrackLocationSnapshot
             {
-                if (current == null && value == null || current != null && value != null)
-                {
-                    throw new ArgumentException("设置Current时，若当前为null，必须提供值；若当前非null，必须设置为null");
-                }
-                current = value;
-                CurrentChanged?.Invoke(null, EventArgs.Empty);
-            }
-        }
+                Latitude = LastLocation.Latitude,
+                Longitude = LastLocation.Longitude,
+                Altitude = LastLocation.Altitude,
+                Accuracy = LastLocation.Accuracy,
+                Speed = LastLocation.Speed,
+                Course = LastLocation.Course,
+            };
 
         /// <summary>
-        /// 设置恢复记录的轨迹文件，当调用Start方法时，若该值非null，则会读取该文件然后继续记录
+        /// 设置恢复记录的轨迹文件，当调用 StartAsync 时，若该值非null，则会读取该文件然后继续记录
         /// </summary>
-        public static string ResumeGpx { get; set; } = null;
+        public string ResumeGpx { get; set; }
         public TimeSpan Duration => UpdateTime - StartTime;
 
         /// <summary>
@@ -160,14 +179,13 @@ namespace MapBoard.Services
         /// 轨迹绘制图层。地图加载完成前为 null（服务可能先于地图连接），每次使用时现取；
         /// 地图就绪后由既有的 MainMapView.LoadAsync 创建，后续定位点自然开始绘制。
         /// </summary>
-        private TrackOverlayHelper TrackOverlay
-            => MainMapView.Instances.Count == 0 ? null : MainMapView.Current.TrackOverlay;
+        private TrackOverlayHelper TrackOverlay => mapViewAccessor.Active?.TrackOverlay;
 
         protected abstract void BeginListening();
 
         protected abstract void EndListening();
 
-        public async void Start()
+        public async Task StartAsync()
         {
 
             if (running)
@@ -175,7 +193,7 @@ namespace MapBoard.Services
                 throw new Exception("单个实例不可多次开始记录轨迹");
             }
             running = true;
-            Current = this;
+            RunningChanged?.Invoke(this, EventArgs.Empty);
 
             try
             {
@@ -216,9 +234,8 @@ namespace MapBoard.Services
             catch (Exception ex)
             {
                 Stop();
-                ExceptionThrown?.Invoke(this, new ThreadExceptionEventArgs(ex));
+                Faulted?.Invoke(this, ex);
             }
-            BeforeLoop?.Invoke();
         }
 
         public void Stop()
@@ -228,7 +245,7 @@ namespace MapBoard.Services
                 return;
             }
             running = false;
-            Current = null;
+            RunningChanged?.Invoke(this, EventArgs.Empty);
             try
             {
                 EndListening();
@@ -242,7 +259,7 @@ namespace MapBoard.Services
                 // D22：以前这里空 catch，保存失败时用户以为轨迹已保存。
                 // 现在写日志并复用既有的失败提示通道（TrackView 订阅后弹「轨迹记录失败」）。
                 MauiLog.Write("track-errors.log", $"轨迹保存失败：{GetGpxFilePath(false)}；{ex}");
-                ExceptionThrown?.Invoke(this, new ThreadExceptionEventArgs(ex));
+                Faulted?.Invoke(this, ex);
             }
         }
 
@@ -265,7 +282,7 @@ namespace MapBoard.Services
                 LastLocation = location;
             }
             var distance = Location.CalculateDistance(location, lastRecordLocation, DistanceUnits.Kilometers) * 1000;
-            if (PointsCount == 0 || distance > MobileConfig.Instance.TrackMinDistance)
+            if (PointsCount == 0 || distance > settings.TrackMinDistance)
             {
                 TotalDistance += distance;
                 //地图还没加载完成时没有轨迹图层，先只记录；地图就绪后再画
@@ -344,16 +361,5 @@ namespace MapBoard.Services
                 throw;
             }
         }
-
-        public class GpxSavedEventArgs : EventArgs
-        {
-            public GpxSavedEventArgs(string path)
-            {
-                FilePath = path;
-            }
-            public string FilePath { get; init; }
-        }
     }
-
-
 }

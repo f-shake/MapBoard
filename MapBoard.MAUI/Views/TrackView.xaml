@@ -3,32 +3,28 @@
     x:Class="MapBoard.Views.TrackView"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-    xmlns:c="clr-namespace:MapBoard.Converters"
-    xmlns:m="clr-namespace:MapBoard.Models"
-    xmlns:vm="clr-namespace:MapBoard.ViewModels"
-    x:DataType="{x:Type vm:TrackViewViewModel}"
-    Loaded="ContentPage_Loaded">
-    <ContentView.Resources>
-        <c:TrackDetailConverter x:Key="TrackDetailConverter" />
-    </ContentView.Resources>
-    <Grid RowDefinitions="Auto,*,Auto,Auto,Auto">
+    xmlns:vm="clr-namespace:MapBoard.Presentation.ViewModels.Mobile;assembly=MapBoard.Presentation"
+    x:DataType="{x:Type vm:TrackViewModel}"
+    Loaded="ContentPage_Loaded" SafeAreaEdges="None">
+    <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" SafeAreaEdges="None">
         <Label
             Margin="8,8,8,0"
             LineBreakMode="WordWrap"
             Text="{Binding Status}" />
 
-        <Grid Grid.Row="1" Margin="0,4,0,4">
+        <Grid Grid.Row="1" Margin="0,4,0,4" SafeAreaEdges="None">
             <CollectionView
                 x:Name="clvGpxList"
+                IsVisible="{Binding IsNotRunning}"
                 ItemsSource="{Binding GpxFiles}"
                 SelectionMode="None">
                 <CollectionView.ItemTemplate>
-                    <DataTemplate x:DataType="m:GpxAndFileInfo">
+                    <DataTemplate x:DataType="vm:GpxFileItem">
                         <Grid
                             Padding="8,6"
                             ColumnDefinitions="*,Auto"
-                            RowDefinitions="Auto,Auto">
-                            <Grid.GestureRecognizers>
+                            RowDefinitions="Auto,Auto" SafeAreaEdges="None">
+                            <Grid.GestureRecognizers SafeAreaEdges="None">
                                 <TapGestureRecognizer
                                     CommandParameter="{Binding .}"
                                     Tapped="GpxRow_Tapped" />
@@ -60,7 +56,7 @@
             <Label
                 x:Name="lblRecordingHint"
                 Margin="8,16,8,0"
-                IsVisible="False"
+                IsVisible="{Binding IsRunning}"
                 Text="正在记录，结束后显示轨迹列表"
                 VerticalOptions="Start" />
         </Grid>
@@ -70,10 +66,10 @@
             Grid.Row="2"
             ColumnDefinitions="Auto,24,Auto"
             HorizontalOptions="Center"
-            IsVisible="False"
+            IsVisible="{Binding IsRunning}"
             RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
-            VerticalOptions="Center">
-            <Grid.Resources>
+            VerticalOptions="Center" SafeAreaEdges="None">
+            <Grid.Resources SafeAreaEdges="None">
                 <Style
                     x:Key="KeyLabel"
                     TargetType="{x:Type Label}">
@@ -125,71 +121,74 @@
             <Label
                 Grid.Row="0"
                 Grid.Column="2"
-                Text="{Binding TrackService.StartTime, Converter={StaticResource TrackDetailConverter}, ConverterParameter=0}" />
+                Text="{Binding StartTimeText}" />
             <Label
                 Grid.Row="1"
                 Grid.Column="2"
-                Text="{Binding TrackService.Duration, Converter={StaticResource TrackDetailConverter}, ConverterParameter=1}" />
+                Text="{Binding DurationText}" />
             <Label
                 Grid.Row="2"
                 Grid.Column="2"
-                Text="{Binding TrackService.PointsCount}" />
+                Text="{Binding PointsCount}" />
             <Label
                 Grid.Row="3"
                 Grid.Column="2"
-                Text="{Binding TrackService.TotalDistance, Converter={StaticResource TrackDetailConverter}, ConverterParameter=2}" />
+                Text="{Binding DistanceText}" />
             <Label
                 Grid.Row="4"
                 Grid.Column="2"
-                Text="{Binding TrackService.LastLocation, Converter={StaticResource TrackDetailConverter}, ConverterParameter=3}" />
+                Text="{Binding LocationText}" />
             <Label
                 Grid.Row="5"
                 Grid.Column="2"
-                Text="{Binding TrackService.LastLocation, Converter={StaticResource TrackDetailConverter}, ConverterParameter=4}" />
+                Text="{Binding AltitudeText}" />
             <Label
                 Grid.Row="6"
                 Grid.Column="2"
-                Text="{Binding TrackService.LastLocation, Converter={StaticResource TrackDetailConverter}, ConverterParameter=5}" />
+                Text="{Binding SpeedText}" />
             <Label
                 Grid.Row="7"
                 Grid.Column="2"
-                Text="{Binding TrackService.LastLocation, Converter={StaticResource TrackDetailConverter}, ConverterParameter=6}" />
+                Text="{Binding CourseText}" />
             <Label
                 Grid.Row="8"
                 Grid.Column="2"
-                Text="{Binding TrackService.LastLocation, Converter={StaticResource TrackDetailConverter}, ConverterParameter=7}" />
+                Text="{Binding AccuracyText}" />
             <Label
                 Grid.Row="9"
                 Grid.Column="2"
-                Text="{Binding TrackService.GnssStatus, Converter={StaticResource TrackDetailConverter}, ConverterParameter=8}" />
+                Text="{Binding GnssStatusText}" />
         </Grid>
 
         <!--  动作按钮铺满面板宽度：居中排布会让左右留出大片空白，和面板里其它控件也对不起  -->
         <Grid
             Grid.Row="3"
             Margin="8,8,8,4"
-            ColumnDefinitions="*,8,*">
+            ColumnDefinitions="*,8,*" SafeAreaEdges="None">
             <Button
                 x:Name="btnResume"
                 Grid.Column="0"
                 BackgroundColor="Orange"
-                Clicked="ResumeButton_Clicked"
+                Command="{Binding ResumeCommand}"
                 HorizontalOptions="Fill"
+                IsEnabled="{Binding CanResume}"
+                IsVisible="{Binding IsNotRunning}"
                 Text="继续上次" />
             <Button
                 x:Name="btnStart"
                 Grid.Column="2"
-                Clicked="StartTrackButton_Click"
+                Command="{Binding StartCommand}"
                 HorizontalOptions="Fill"
+                IsVisible="{Binding IsNotRunning}"
                 Text="开始记录" />
             <Button
                 x:Name="btnStop"
                 Grid.Column="0"
                 Grid.ColumnSpan="3"
                 BackgroundColor="Red"
-                Clicked="StopButton_Clicked"
+                Command="{Binding StopCommand}"
                 HorizontalOptions="Fill"
-                IsVisible="False"
+                IsVisible="{Binding IsRunning}"
                 Text="停止/暂停" />
         </Grid>
 
@@ -197,19 +196,21 @@
             Grid.Row="4"
             Margin="8"
             HorizontalOptions="Center"
-            Spacing="24">
+            Spacing="24" SafeAreaEdges="None">
             <Label
                 x:Name="lblRefresh"
                 HorizontalOptions="Center"
+                IsVisible="{Binding IsNotRunning}"
                 Style="{StaticResource LinkedLabelStyle}"
                 Text="刷新">
                 <Label.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="RefreshGpxFiles_Tapped" />
+                    <TapGestureRecognizer Command="{Binding RefreshCommand}" />
                 </Label.GestureRecognizers>
             </Label>
             <Label
                 x:Name="lblLoadGpx"
                 HorizontalOptions="Center"
+                IsVisible="{Binding IsNotRunning}"
                 Style="{StaticResource LinkedLabelStyle}"
                 Text="加载GPX">
                 <Label.GestureRecognizers>
@@ -219,10 +220,11 @@
             <Label
                 x:Name="lblClearGpx"
                 HorizontalOptions="Center"
+                IsVisible="{Binding IsNotRunning}"
                 Style="{StaticResource LinkedLabelStyle}"
                 Text="移除轨迹">
                 <Label.GestureRecognizers>
-                    <TapGestureRecognizer Tapped="ClearLoadedTracks_Tapped" />
+                    <TapGestureRecognizer Command="{Binding ClearOverlayCommand}" />
                 </Label.GestureRecognizers>
             </Label>
         </HorizontalStackLayout>

@@ -1,49 +1,17 @@
-using Esri.ArcGISRuntime.Data;
-using Esri.ArcGISRuntime.Geometry;
-using Esri.ArcGISRuntime.Mapping;
-using Esri.ArcGISRuntime.Rasters;
-using Esri.ArcGISRuntime.Maui;
-using MapBoard.Mapping;
-using MapBoard.Model;
-using System.ComponentModel;
-using System.Drawing;
-using System.Runtime.InteropServices;
-using Newtonsoft.Json.Linq;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Drawing.Imaging;
-using System.IO;
-using System.Linq;
-using System.Reflection;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
-using Map = Esri.ArcGISRuntime.Mapping.Map;
-using Esri.ArcGISRuntime.UI;
-using static MapBoard.Util.GeometryUtility;
-using FubarDev.FtpServer.FileSystem.DotNet;
-using FubarDev.FtpServer;
-using MapBoard.Services;
-using MapBoard.Views;
-using static Microsoft.Maui.ApplicationModel.Permissions;
-using Microsoft.Maui.Controls.Shapes;
-using MapBoard.Mapping.Model;
-using System.Xml.Linq;
 using MapBoard.IO;
-using CommunityToolkit.Maui.Alerts;
-using MapBoard.Diagnostics;
-using MapBoard.Models;
+using MapBoard.Model;
+using MapBoard.Mapping;
+using MapBoard.Mapping.Model;
+using MapBoard.Presentation.Models;
+using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Mobile;
+using MapBoard.Services;
 using MapBoard.Services.Menus;
 using MapBoard.Views.Dialogs;
-using SafeAreaInsets = MapBoard.Presentation.Models.SafeAreaInsets;
-using System.Collections.ObjectModel;
-using CommunityToolkit.Maui.Animations;
-
-
-
-#if ANDROID
-using MapBoard.Platforms.Android;
-#endif
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace MapBoard.Views
 {
@@ -52,7 +20,12 @@ namespace MapBoard.Views
         public const int AnimationDurationMs = 250;
 
         /// <summary>
-        /// 侧栏与浮条的基础内边距，安全区顶部在此基础上叠加。
+        /// 启动编排只跑一次：Activity 重建会再次触发 Loaded。
+        /// </summary>
+        private bool initializeStarted;
+
+        /// <summary>
+        /// 侧栏与浮条的基础内边距，安全区四边在此基础上叠加。
         /// </summary>
         private const double PanelPaddingBase = 4;
 
@@ -66,24 +39,90 @@ namespace MapBoard.Views
         /// </summary>
         private const double BottomBarButtonWidth = 60;
 
+        /// <summary>
+        /// 屏幕圆角的额外左右余量（dp）。
+        /// </summary>
+        /// <remarks>
+        /// 圆角不属于系统栏 inset，取不到数值；B10.1 遗留项要求给左右再留一点余量，
+        /// 让贴边的侧栏在圆角屏幕上不被裁到。取 8dp 是保守值，正方形屏幕上只是多一点边距。
+        /// </remarks>
+        private const double ScreenCornerMargin = 8;
+
+        private readonly MainPageViewModel viewModel;
+
+        private readonly MobileShellService shell;
+
+        private readonly ISafeAreaService safeArea;
+
+        private readonly IMapViewAccessor mapViewAccessor;
+
+        private readonly IMenuService menuService;
+
+        private readonly IDialogService dialogs;
+
+        private readonly INotificationService notifications;
+
+        private readonly IMobileSettingsService settings;
+
+        private readonly ITrackService trackService;
+
         private SidePanelInfo[] sidePanels;
         private readonly Microsoft.Maui.Controls.Grid[] safeAreaContainers;
         private readonly bool isTabletLayout;
 
         private Dictionary<Type, SidePanelInfo> type2SidePanels;
-        public MainPage()
+
+        /// <summary>
+        /// 主页面。页面由容器解析，依赖全部构造注入；XAML 里的子视图无参构造，由这里注入 VM 与地图/菜单服务。
+        /// </summary>
+        public MainPage(
+            MainPageViewModel viewModel,
+            MobileShellService shell,
+            ISafeAreaService safeArea,
+            IMapViewAccessor mapViewAccessor,
+            IMenuService menuService,
+            IDialogService dialogs,
+            INotificationService notifications,
+            IMobileSettingsService settings,
+            ITrackService trackServiceArg,
+            BaseLayerViewModel baseLayerViewModel,
+            FtpViewModel ftpViewModel,
+            ImportViewModel importViewModel,
+            LayerViewModel layerViewModel,
+            TrackingBarViewModel trackingBarViewModel,
+            TrackViewModel trackViewModel)
         {
-            if (Current != null)
-            {
-                throw new Exception("仅允许一个实例");
-            }
-            Current = this;
+            this.viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+            this.shell = shell ?? throw new ArgumentNullException(nameof(shell));
+            this.safeArea = safeArea ?? throw new ArgumentNullException(nameof(safeArea));
+            this.mapViewAccessor = mapViewAccessor ?? throw new ArgumentNullException(nameof(mapViewAccessor));
+            this.menuService = menuService ?? throw new ArgumentNullException(nameof(menuService));
+            this.dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
+            this.notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
+            this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            this.trackService = trackServiceArg ?? throw new ArgumentNullException(nameof(trackServiceArg));
+
             InitializeComponent();
+
+            // 面板表必须先建好：地图视图一登记就会触发状态变化，状态变化可能马上要求开关浮条
             InitializeSidePanels();
+
+            // 页面服务挂到页面外壳上，ViewModel 通过 IMobileShell 开关侧栏、申请权限
+            shell.Attach(this);
+
+            // 地图视图登记到访问点，供平台层（轨迹服务、退出保存、Activity）取用
+            mapViewAccessor.Set(map.MapView);
+            map.Initialize(safeArea, menuService);
+            map.MapView.MapLoaded += Current_MapLoaded;
+
+            // 先给子视图各自的 VM，最后再给页面设 BindingContext：
+            // 否则子视图会短暂继承“页面 VM”，那些属性在页面 VM 上不存在，绑定失败会被记进启动窗口。
+            InjectChildViews(baseLayerViewModel, ftpViewModel, importViewModel, layerViewModel, trackingBarViewModel, trackViewModel);
+            BindingContext = this.viewModel;
 
             //所有侧栏与浮条的容器都由安全区统一给内边距，不再共用一个会被状态栏改写的资源
             safeAreaContainers = [cTrack, cSearch, cEdit, track, ftp, layer, baseLayer, import];
-            SafeArea.Changed += SafeArea_Changed;
+            SubscribeServices();
             Unloaded += MainPage_Unloaded;
 
             //大屏设备，底部操作栏在右下角悬浮
@@ -94,9 +133,47 @@ namespace MapBoard.Views
             }
             ApplySafeArea();
 
-            TrackService.CurrentChanged += TrackService_CurrentChanged;
+            map.MapView.GeoViewTapped += (s, e) => CloseAllPanel();
 
             TileCacheDbContext.InitializeAsync().Wait();
+        }
+
+        /// <summary>
+        /// 把 ViewModel 与地图/菜单服务注入 XAML 里声明的子视图。
+        /// </summary>
+        private void InjectChildViews(
+            BaseLayerViewModel baseLayerViewModel,
+            FtpViewModel ftpViewModel,
+            ImportViewModel importViewModel,
+            LayerViewModel layerViewModel,
+            TrackingBarViewModel trackingBarViewModel,
+            TrackViewModel trackViewModel)
+        {
+            MainMapView mapView = map.MapView;
+
+            baseLayerView.BindingContext = baseLayerViewModel;
+            baseLayerView.MapView = mapView;
+
+            ftpView.BindingContext = ftpViewModel;
+
+            importView.BindingContext = importViewModel;
+            importView.MapView = mapView;
+
+            layerView.BindingContext = layerViewModel;
+            layerView.MapView = mapView;
+            layerView.MenuService = menuService;
+
+            tbar.BindingContext = trackingBarViewModel;
+
+            trackView.BindingContext = trackViewModel;
+            trackView.MapView = mapView;
+            trackView.MenuService = menuService;
+
+            ebar.MapView = mapView;
+            ebar.Dialogs = dialogs;
+            ebar.MenuService = menuService;
+
+            sbar.MapView = mapView;
         }
 
         /// <summary>
@@ -109,22 +186,27 @@ namespace MapBoard.Views
             bdBottom.HorizontalOptions = LayoutOptions.End;
             bdBottom.VerticalOptions = LayoutOptions.End;
             bdBottom.WidthRequest = (bdBottom.Content as Microsoft.Maui.Controls.Grid).Children.Count * BottomBarButtonWidth;
-            bdBottom.StrokeShape = new RoundRectangle() { CornerRadius = new CornerRadius(8), Shadow = null };
+            bdBottom.StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle() { CornerRadius = new CornerRadius(8), Shadow = null };
         }
 
         /// <summary>
-        /// 按当前安全区刷新侧栏留白与底部工具栏边距，旋转、分屏后由 <see cref="SafeArea.Changed"/> 触发。
+        /// 按当前安全区刷新侧栏留白与底部工具栏边距，旋转、分屏后由 <see cref="ISafeAreaService.Changed"/> 触发。
         /// </summary>
+        /// <remarks>
+        /// 四边都由这里显式补：B10.2 只补了上/下/右，横屏挖孔的左侧是靠 MAUI 给内层 Layout 自动加的内边距让开的（D85），
+        /// B11 把挖孔也读进安全区后，这里按四边各补一次，不再依赖隐式行为。
+        /// </remarks>
         private void ApplySafeArea()
         {
-            // MAUI 10 会把页面的系统栏内边距加回来（Android 上 SafeAreaEdges 在导航宿主里不生效，
-            // 见 dotnet/maui#34472），所以 MainActivity 在平台层把页面内边距清零、页面从 y=0 开始。
-            // 因此这里按真正的安全区给控件补留白——只补一次。
-            //
-            // 注意：这些容器在 XAML 里必须显式写 SafeAreaEdges="None"。MAUI 10 会按默认 Container
-            // 给 Layout 自动补系统栏内边距；漏写时这里的 SafeArea.Top 就成了第二次留白，侧栏顶部会
-            // 多出一个状态栏高度（B10.2 实测：标题 top=304px，其中 136px 是 MAUI 自动补的）。
-            var padding = new Thickness(PanelPaddingBase, SafeArea.Top + PanelPaddingBase, PanelPaddingBase, PanelPaddingBase);
+            SafeAreaInsets insets = safeArea.Insets;
+            // 手机布局的侧栏止于底部工具栏上方，底边由工具栏避让；平板布局的底栏浮在地图上、侧栏铺到屏幕底，
+            // 这时侧栏自己要按 insets.Bottom 让开导航条/手势区。
+            double bottomPadding = isTabletLayout ? PanelPaddingBase + insets.Bottom : PanelPaddingBase;
+            var padding = new Thickness(
+                PanelPaddingBase + insets.Left + ScreenCornerMargin,
+                PanelPaddingBase + insets.Top,
+                PanelPaddingBase + insets.Right + ScreenCornerMargin,
+                bottomPadding);
             foreach (var container in safeAreaContainers)
             {
                 container.Padding = padding;
@@ -132,17 +214,17 @@ namespace MapBoard.Views
 
             if (isTabletLayout)
             {
-                //底部工具栏浮在地图上，右、下再让开导航条
+                //底部工具栏浮在地图上，四边再让开安全区
                 bdBottom.Margin = new Thickness(
+                    FloatingBottomBarMargin + insets.Left + ScreenCornerMargin,
                     FloatingBottomBarMargin,
-                    FloatingBottomBarMargin,
-                    FloatingBottomBarMargin + SafeArea.Right,
-                    FloatingBottomBarMargin + SafeArea.Bottom);
+                    FloatingBottomBarMargin + insets.Right + ScreenCornerMargin,
+                    FloatingBottomBarMargin + insets.Bottom);
             }
             else
             {
                 //整条底栏落在导航条上方
-                bdBottom.Padding = new Thickness(0, 0, 0, SafeArea.Bottom);
+                bdBottom.Padding = new Thickness(insets.Left + ScreenCornerMargin, 0, insets.Right + ScreenCornerMargin, insets.Bottom);
             }
         }
 
@@ -151,57 +233,40 @@ namespace MapBoard.Views
             ApplySafeArea();
         }
 
-        private void MainPage_Unloaded(object sender, EventArgs e)
+        /// <summary>
+        /// 挂上页面依赖的服务事件。构造期挂一次；Activity 重建时 <see cref="MainPage_Unloaded"/> 会退订，
+        /// <see cref="ContentPage_Loaded"/> 负责重新挂上。
+        /// </summary>
+        private void SubscribeServices()
         {
-            SafeArea.Changed -= SafeArea_Changed;
+            safeArea.Changed -= SafeArea_Changed;
+            safeArea.Changed += SafeArea_Changed;
+            settings.PropertyChanged -= Settings_PropertyChanged;
+            settings.PropertyChanged += Settings_PropertyChanged;
+            trackService.RunningChanged -= Track_RunningChanged;
+            trackService.RunningChanged += Track_RunningChanged;
         }
 
-        public static MainPage Current { get; private set; }
-
-        public async Task CheckAndRequestLocationPermission()
+        private void UnsubscribeServices()
         {
-            while ((await CheckStatusAsync<LocationAlways>()) != PermissionStatus.Granted)
-            {
-                if (ShouldShowRationale<LocationAlways>())
-                {
-                    await DisplayAlert("需要权限", "该应用需要定位权限，否则无法正常工作", "确定");
-                }
-                else
-                {
-                    await DisplayAlert("需要权限", "该应用需要定位权限，否则无法正常工作", "进入设置");
-                    AppInfo.ShowSettingsUI();
-                    return;
-                }
-                await RequestAsync<LocationAlways>();
-            }
+            safeArea.Changed -= SafeArea_Changed;
+            settings.PropertyChanged -= Settings_PropertyChanged;
+            trackService.RunningChanged -= Track_RunningChanged;
+        }
 
-            while ((await CheckStatusAsync<LocationWhenInUse>()) != PermissionStatus.Granted)
-            {
-                if (ShouldShowRationale<LocationWhenInUse>())
-                {
-                    await DisplayAlert("需要权限", "该应用需要定位权限，否则无法正常工作", "确定");
-                }
-                else
-                {
-                    await DisplayAlert("需要权限", "该应用需要定位权限，否则无法正常工作", "进入设置");
-                    AppInfo.ShowSettingsUI();
-                    return;
-                }
-                await RequestAsync<LocationWhenInUse>();
-            }
-
-#if ANDROID
-            var a = await CheckStatusAsync<AndroidNotificationPermission>();
-            if ((await CheckStatusAsync<AndroidNotificationPermission>()) != PermissionStatus.Granted)
-            {
-                await DisplayAlert("需要权限", "该应用需要通知权限，否则定位无法持续工作", "确定");
-                _ = RequestAsync<AndroidNotificationPermission>();
-            }
-#endif
+        private void MainPage_Unloaded(object sender, EventArgs e)
+        {
+            // 面板动画要等页面重新挂到窗口上才能做，卸载期间不允许壳层转发开关
+            UnsubscribeServices();
+            shell.MarkNotReady();
         }
 
         public void CloseAllPanel()
         {
+            if (sidePanels == null)
+            {
+                return;
+            }
             if (sidePanels.Any(p => p.IsOpened && !p.Standalone))
             {
                 foreach (var panel in sidePanels.Where(p => p.IsOpened && !p.Standalone))
@@ -212,33 +277,56 @@ namespace MapBoard.Views
             }
         }
 
-        public void ClosePanel<T>()
+        /// <summary>
+        /// 按视图类型关闭面板（供 <see cref="IMobileShell"/> 转发）。
+        /// </summary>
+        public void ClosePanel(Type type)
         {
-            ClosePanel(typeof(T));
+            if (type2SidePanels == null)
+            {
+                return;
+            }
+            if (type2SidePanels.TryGetValue(type, out SidePanelInfo panel))
+            {
+                ClosePanelCore(panel);
+            }
         }
 
         public bool IsAnyNotStandalonePanelOpened()
         {
+            if (type2SidePanels == null)
+            {
+                return false;
+            }
             return type2SidePanels.Values.Where(p => !p.Standalone).Any(p => p.IsOpened);
         }
-        public void OpenOrClosePanel<T>()
+
+        /// <summary>
+        /// 指定面板是否打开（供 <see cref="IMobileShell"/> 转发）。
+        /// </summary>
+        public bool IsPanelOpen(Type type)
         {
-            Type type = typeof(T);
-            if (type2SidePanels[type].IsOpened)
+            if (type2SidePanels == null)
             {
-                ClosePanel<T>();
+                return false;
             }
-            else
-            {
-                OpenPanel<T>();
-            }
+            return type2SidePanels.TryGetValue(type, out SidePanelInfo panel) && panel.IsOpened;
         }
 
-        public async void OpenPanel<T>()
+        /// <summary>
+        /// 按视图类型打开面板（供 <see cref="IMobileShell"/> 转发）。
+        /// </summary>
+        public void OpenPanel(Type type)
         {
-            var type = typeof(T);
+            if (type2SidePanels == null)
+            {
+                return;
+            }
+            if (!type2SidePanels.TryGetValue(type, out SidePanelInfo panel))
+            {
+                return;
+            }
             CloseAllPanel();
-            SidePanelInfo panel = type2SidePanels[type];
             panel.Content.OnPanelOpening();
             panel.IsOpened = true;
             Task<bool> task;
@@ -253,20 +341,40 @@ namespace MapBoard.Views
                 task = panel.Container.FadeTo(1);
             }
 
+            _ = FinishOpenPanelAsync(panel, task);
+        }
+
+        private async Task FinishOpenPanelAsync(SidePanelInfo panel, Task<bool> task)
+        {
             await task;
             //上面的await执行完毕的时候，其实还没有完全展开
             await Task.Delay(50);
             panel.Content.OnPanelOpened();
         }
 
+        /// <summary>
+        /// 打开或关闭面板（供 <see cref="IMobileShell"/> 转发）。
+        /// </summary>
+        public void OpenOrClosePanel(Type type)
+        {
+            if (IsPanelOpen(type))
+            {
+                ClosePanel(type);
+            }
+            else
+            {
+                OpenPanel(type);
+            }
+        }
+
         private async void AddGeometryButton_Clicked(object sender, EventArgs e)
         {
-            if (MainMapView.Current.CurrentStatus is not Models.MapViewStatus.Ready)
+            if (map.MapView.CurrentStatus is not MapViewStatus.Ready)
             {
                 return;
             }
             CloseAllPanel();
-            var layers = MainMapView.Current.Layers
+            var layers = map.MapView.Layers
                 .OfType<IMapLayerInfo>()
                 .Where(p => p.LayerVisible)
                 .Where(p => p.CanEdit)
@@ -274,64 +382,13 @@ namespace MapBoard.Views
                 .ToList();
             if (layers.Count == 0)
             {
-                await Toast.Make("不存在任何可见可编辑图层").Show();
+                await notifications.ShowAsync("不存在任何可见可编辑图层");
                 return;
             }
-            var result = await MenuService.Instance.ShowMenuAsync(sender as View, layers);
+            var result = await menuService.ShowMenuAsync(sender as View, layers);
             if (result >= 0)
             {
-                MainMapView.Current.Editor.StartDraw(layers[result].Tag as IMapLayerInfo);
-            }
-        }
-
-        private async Task CheckCrashAsync()
-        {
-            var file = Directory.EnumerateFiles(FolderPaths.LogsPath, "Crash*.log")
-                .OrderByDescending(p => p)
-                .FirstOrDefault();
-            if (file != null && file != MobileConfig.Instance.LastCrashFile)
-            {
-                MobileConfig.Instance.LastCrashFile = file;
-                MobileConfig.Instance.Save();
-                await DisplayAlert("上一次崩溃", File.ReadAllText(file), "确定");
-            }
-        }
-
-        private void ClosePanel(Type type)
-        {
-            var panel = type2SidePanels[type];
-            if (panel.Length == 0)
-            {
-                panel.Container.FadeTo(0).ContinueWith(t =>
-                {
-                    MainThread.BeginInvokeOnMainThread(() =>
-                    {
-                        panel.Container.IsVisible = false;
-                    });
-                });
-            }
-            else
-            {
-                switch (panel.Direction)
-                {
-                    case SwipeDirection.Right:
-                        panel.Container.TranslateTo(panel.Length, 0);
-                        break;
-                    case SwipeDirection.Left:
-                        panel.Container.TranslateTo(-panel.Length, 0);
-                        break;
-                    case SwipeDirection.Up:
-                        panel.Container.TranslateTo(0, -panel.Length);
-                        break;
-                    case SwipeDirection.Down:
-                        panel.Container.TranslateTo(0, panel.Length);
-                        break;
-                }
-            }
-            type2SidePanels[type].IsOpened = false;
-            if (type2SidePanels[type].Content is ISidePanel s)
-            {
-                s.OnPanelClosed();
+                map.MapView.Editor.StartDraw(layers[result].Tag as IMapLayerInfo);
             }
         }
 
@@ -341,63 +398,85 @@ namespace MapBoard.Views
             {
                 Window.Title = "地图画板";
             }
-            MainMapView.Current.GeoViewTapped += (s, e) => CloseAllPanel();
-            MainMapView.Current.MapViewStatusChanged += MapView_BoardTaskChanged;
-            MainMapView.Current.MapLoaded += Current_MapLoaded;
 
+            // Activity 重建会再次触发 Loaded：退订过的服务事件重新挂上，安全区按当前值再刷一次
+            SubscribeServices();
+            ApplySafeArea();
             InitializeFromConfigs();
+            AttachSearchOverlay();
+            shell.MarkReady();
+            if (trackService.IsRunning)
+            {
+                shell.OpenPanel(MobilePanel.TrackBar);
+            }
 
-            await CheckAndRequestLocationPermission();
+            if (!initializeStarted)
+            {
+                initializeStarted = true;
+                await viewModel.InitializeAsync();
 
-            await CheckCrashAsync();
-
-            await MainMapView.Current.InitializeLocationDisplayAsync();
-
-            // 启动窗口到此结束：之后产生的绑定失败归到核心流程那一段
-            BindingFailureCollector.Dump("startup");
+                // 启动窗口到此结束：之后产生的绑定失败归到核心流程那一段
+                MapBoard.Diagnostics.BindingFailureCollector.Dump("startup");
+            }
         }
 
         private void Current_MapLoaded(object sender, EventArgs e)
         {
-            MainMapView.Current.SearchOverlay.SearchResultDisplayChanged -= SearchOverlay_SearchResultDisplayChanged;
-            MainMapView.Current.SearchOverlay.SearchResultDisplayChanged += SearchOverlay_SearchResultDisplayChanged;
+            AttachSearchOverlay();
+        }
+
+        /// <summary>
+        /// 挂上搜索叠加层的结果变化事件。叠加层在地图加载后才创建，所以构造期不能订阅。
+        /// </summary>
+        private void AttachSearchOverlay()
+        {
+            if (map.MapView.SearchOverlay == null)
+            {
+                return;
+            }
+            map.MapView.SearchOverlay.SearchResultDisplayChanged -= SearchOverlay_SearchResultDisplayChanged;
+            map.MapView.SearchOverlay.SearchResultDisplayChanged += SearchOverlay_SearchResultDisplayChanged;
         }
 
         private void FtpTapGestureRecognizer_Tapped(object sender, TappedEventArgs e)
         {
-            OpenOrClosePanel<FtpView>();
+            shell.TogglePanel(MobilePanel.Ftp);
         }
         private void ImportButton_Clicked(object sender, EventArgs e)
         {
-            OpenOrClosePanel<ImportView>();
+            shell.TogglePanel(MobilePanel.Import);
         }
 
         private void InitializeFromConfigs()
         {
-            SetScreenAlwaysOn(MobileConfig.Instance.ScreenAlwaysOn);
-            MobileConfig.Instance.PropertyChanged += (s, e) =>
-            {
-                switch (e.PropertyName)
-                {
-                    case nameof(MobileConfig.ScreenAlwaysOn):
-                        SetScreenAlwaysOn(MobileConfig.Instance.ScreenAlwaysOn);
-                        break;
-                }
-            };
+            SetScreenAlwaysOn(settings.ScreenAlwaysOn);
+        }
 
-            void SetScreenAlwaysOn(bool on)
+        private void Settings_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(IMobileSettingsService.ScreenAlwaysOn) or "")
             {
-#if ANDROID
-                if (on)
-                {
-                    Platform.CurrentActivity.Window.AddFlags(Android.Views.WindowManagerFlags.KeepScreenOn);
-                }
-                else
-                {
-                    Platform.CurrentActivity.Window.ClearFlags(Android.Views.WindowManagerFlags.KeepScreenOn);
-                }
-#endif
+                SetScreenAlwaysOn(settings.ScreenAlwaysOn);
             }
+        }
+
+        private void SetScreenAlwaysOn(bool on)
+        {
+#if ANDROID
+            var window = Platform.CurrentActivity?.Window;
+            if (window == null)
+            {
+                return;
+            }
+            if (on)
+            {
+                window.AddFlags(Android.Views.WindowManagerFlags.KeepScreenOn);
+            }
+            else
+            {
+                window.ClearFlags(Android.Views.WindowManagerFlags.KeepScreenOn);
+            }
+#endif
         }
 
         private void InitializeSidePanels()
@@ -448,196 +527,131 @@ namespace MapBoard.Views
 
         private void LayerButton_Click(object sender, EventArgs e)
         {
-            if (MainMapView.Current.CurrentStatus == MapViewStatus.Ready)
+            if (map.MapView.CurrentStatus == MapViewStatus.Ready)
             {
-                OpenOrClosePanel<LayerListView>();
-            }
-        }
-
-        private void MapView_BoardTaskChanged(object sender, EventArgs e)
-        {
-            if (MainMapView.Current.CurrentStatus is MapViewStatus.Select or MapViewStatus.Draw)
-            {
-                OpenPanel<EditBar>();
-            }
-            else
-            {
-                ClosePanel<EditBar>();
+                shell.TogglePanel(MobilePanel.Layers);
             }
         }
 
         private async void MenuButton_Clicked(object sender, EventArgs e)
         {
-            var index = await MenuService.Instance.ShowMenuAsync(sender as View,
-                [
-                    new PopupMenuItem("测量长度"),
-                    new PopupMenuItem("测量面积"),
-                    new PopupMenuItem("设置"),
-                    new PopupMenuItem("退出")
-                ]);
-            switch (index)
+            var items = viewModel.MainMenuItems
+                .Select(p => new PopupMenuItem(p))
+                .ToList();
+            var index = await menuService.ShowMenuAsync(sender as View, items);
+            if (index < 0)
             {
-                case 0:
-                    MainMapView.Current.Editor.StartMeasureLength();
-                    break;
-                case 1:
-                    MainMapView.Current.Editor.StartMeasureArea();
-                    break;
-                case 2:
-                    await SettingView.ShowAsync();
-                    break;
-                case 3:
-                    if (TrackService.Current != null)
-                    {
-                        if (!await MainPage.Current.DisplayAlert("退出", "正在进行轨迹记录，是否停止？", "是", "否") == true)
-                        {
-                            return;
-                        }
-                        else
-                        {
-#if ANDROID
-                            (Platform.CurrentActivity as MainActivity).StopTrackService();
-#else
-                            throw new NotImplementedException();
-#endif
-                        }
-                    }
-                        //统一走 Activity 的 ExitApp：Application.Quit 在 Android 上只 finish Activity、
-                        //不结束进程，重新打开会复现 “window already associated with an active Activity”
-                        if (Platform.CurrentActivity is MainActivity activity)
-                        {
-                        activity.ExitApp();
-                        }
-                        else
-                        {
-                        Application.Current.Quit();
-                        }
-                    break;
+                return;
             }
+            if (index == 2)
+            {
+                await SettingView.ShowAsync();
+                return;
+            }
+            await viewModel.HandleMainMenuAsync(index);
         }
 
         private async void MeterButton_Clicked(object sender, EventArgs e)
         {
-            var index = await MenuService.Instance.ShowMenuAsync(sender as View,
-                [
-                    new PopupMenuItem("测量长度"),
-                    new PopupMenuItem("测量面积"),
-                ]);
-            switch (index)
+            var items = viewModel.MeterMenuItems
+                .Select(p => new PopupMenuItem(p))
+                .ToList();
+            var index = await menuService.ShowMenuAsync(sender as View, items);
+            if (index >= 0)
             {
-                case 0:
-                    MainMapView.Current.Editor.StartMeasureLength();
-                    break;
-                case 1:
-                    MainMapView.Current.Editor.StartMeasureArea();
-                    break;
+                await viewModel.HandleMeterMenuAsync(index);
             }
         }
+
         private void SearchOverlay_SearchResultDisplayChanged(object sender, SearchOverlayHelper.SearchResultDisplayChangedEventArgs e)
         {
             if (e.IsVisible)
             {
-                OpenPanel<SearchResultBar>();
+                shell.OpenPanel(MobilePanel.SearchResultBar);
             }
             else
             {
-                ClosePanel<SearchResultBar>();
+                shell.ClosePanel(MobilePanel.SearchResultBar);
             }
         }
         private void SetBaseLayersTapGestureRecognizer_Tapped(object sender, TappedEventArgs e)
         {
-            OpenPanel<BaseLayerView>();
+            shell.OpenPanel(MobilePanel.BaseLayers);
         }
 
         private void TrackButton_Clicked(object sender, EventArgs e)
         {
-            OpenOrClosePanel<TrackView>();
+            shell.TogglePanel(MobilePanel.Track);
         }
 
-        private void TrackService_CurrentChanged(object sender, EventArgs e)
+        private void Track_RunningChanged(object sender, EventArgs e)
         {
-            if (TrackService.Current == null)
+            // 轨迹浮条的开关由 MainPageViewModel 驱动 shell；这里只处理不需要 VM 的边界情况
+            if (!trackService.IsRunning && shell.IsPanelOpen(MobilePanel.TrackBar))
             {
-                ClosePanel<TrackingBar>();
-            }
-            else
-            {
-                OpenPanel<TrackingBar>();
+                shell.ClosePanel(MobilePanel.TrackBar);
             }
         }
 
         private async void ZoomToLayerButton_Click(object sender, EventArgs e)
         {
-            var layers = MainMapView.Current.Layers.Where(p => p.LayerVisible).ToDictionary(p => p.Name);
-            if (layers.Count != 0)
+            var targets = viewModel.GetZoomTargets();
+            if (targets.Count == 0)
             {
-                List<PopupMenuItem> items = [new PopupMenuItem("全部")];
-                foreach (var name in layers.Keys)
-                {
-                    items.Add(new PopupMenuItem(name));
-                }
-                var result = await MenuService.Instance.ShowMenuAsync(sender as View, items, "缩放到图层");
-                if (result >= 0)
-                {
-                    Envelope extent = null;
-                    var handle = ProgressPopup.Show("正在查找范围");
-                    try
-                    {
-                        if (result > 0)
-                        {
-                            var name = items[result].Text;
-                            var layer = layers[name];
-                            extent = await (layer as IMapLayerInfo).QueryExtentAsync(new QueryParameters());
-                        }
-                        else
-                        {
-                            EnvelopeBuilder eb = new EnvelopeBuilder(SpatialReferences.Wgs84);
-                            foreach (var layer2 in layers.Values)
-                            {
-                                var tempExtent = await (layer2 as IMapLayerInfo).QueryExtentAsync(new QueryParameters());
-                                eb.UnionOf(tempExtent);
-                            }
-                            extent = eb.ToGeometry();
-                        }
-                        handle.Close();
-                        await MainMapView.Current.ZoomToGeometryAsync(extent);
-                    }
-                    catch (Exception ex)
-                    {
-                        handle.Close();
-                        await DisplayAlert("错误", ex.Message, "确定");
-                    }
-                }
+                return;
+            }
+            var items = targets.Select(p => new PopupMenuItem(p)).ToList();
+            var result = await menuService.ShowMenuAsync(sender as View, items, "缩放到图层");
+            if (result >= 0)
+            {
+                await viewModel.ZoomToTargetAsync(result);
             }
         }
 
-
-#if DEBUG
-        class DebugListener(ObservableCollection<string> items) : TraceListener
+        /// <summary>
+        /// 关闭面板（核心实现）。打开时用的类型在 <see cref="type2SidePanels"/> 里。
+        /// </summary>
+        private void ClosePanelCore(SidePanelInfo panel)
         {
-            private readonly ObservableCollection<string> items = items;
-
-            public override void Write(string message)
+            if (!panel.IsOpened)
             {
-                if (items.Count > 0)
-                {
-                    items[^1] = items[^1] + message;
-                }
-                else
-                {
-                    WriteLine(message);
-                }
+                // 已经关着就不再启动关闭动画：淡出动画被中止时，它的延续回调仍会把 IsVisible 置 false，
+                // 可能把“刚刚打开”的同一个面板重新藏起来（B11 阶段四在轨迹浮条上实测到）。
+                return;
             }
-
-            public override void WriteLine(string message)
+            if (panel.Length == 0)
             {
-                MainThread.BeginInvokeOnMainThread(() =>
+                panel.Container.FadeTo(0).ContinueWith(t =>
                 {
-                    items.Add($"{DateTime.Now:mm:ss} {message}");
+                    MainThread.BeginInvokeOnMainThread(() =>
+                    {
+                        panel.Container.IsVisible = false;
+                    });
                 });
             }
+            else
+            {
+                switch (panel.Direction)
+                {
+                    case SwipeDirection.Right:
+                        panel.Container.TranslateTo(panel.Length, 0);
+                        break;
+                    case SwipeDirection.Left:
+                        panel.Container.TranslateTo(-panel.Length, 0);
+                        break;
+                    case SwipeDirection.Up:
+                        panel.Container.TranslateTo(0, -panel.Length);
+                        break;
+                    case SwipeDirection.Down:
+                        panel.Container.TranslateTo(0, panel.Length);
+                        break;
+                }
+            }
+            panel.IsOpened = false;
+            if (panel.Content is ISidePanel sidePanel)
+            {
+                sidePanel.OnPanelClosed();
+            }
         }
-#endif
     }
-
 }

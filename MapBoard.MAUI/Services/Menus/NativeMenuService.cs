@@ -66,14 +66,14 @@ namespace MapBoard.Services.Menus
         /// <summary>
         /// 当前还开着的菜单/列表对话框。Activity 销毁时用来兜底关闭，避免 WindowLeaked。
         /// </summary>
-        private static WeakReference<Android.Widget.PopupMenu> currentMenu;
+        private WeakReference<Android.Widget.PopupMenu> currentMenu;
 
-        private static WeakReference<AndroidX.AppCompat.App.AlertDialog> currentDialog;
+        private WeakReference<AndroidX.AppCompat.App.AlertDialog> currentDialog;
 
         /// <summary>
         /// 收起还开着的原生菜单与列表对话框。Activity 销毁时调用。
         /// </summary>
-        public static void DismissAll()
+        public void DismissAll()
         {
             try
             {
@@ -100,7 +100,7 @@ namespace MapBoard.Services.Menus
             }
         }
 
-        private static void ShowPopupMenu(Activity activity, MauiView anchor, IReadOnlyList<PopupMenuItem> items, TaskCompletionSource<int> tcs)
+        private void ShowPopupMenu(Activity activity, MauiView anchor, IReadOnlyList<PopupMenuItem> items, TaskCompletionSource<int> tcs)
         {
             var platformAnchor = GetPlatformView(anchor);
             if (platformAnchor == null)
@@ -130,7 +130,7 @@ namespace MapBoard.Services.Menus
             menu.Show();
         }
 
-        private static void ShowItemDialog(Activity activity, IReadOnlyList<PopupMenuItem> items, string title, TaskCompletionSource<int> tcs)
+        private void ShowItemDialog(Activity activity, IReadOnlyList<PopupMenuItem> items, string title, TaskCompletionSource<int> tcs)
         {
             var texts = new string[items.Count];
             for (var i = 0; i < items.Count; i++)

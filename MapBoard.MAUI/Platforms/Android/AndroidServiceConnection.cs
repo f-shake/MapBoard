@@ -1,30 +1,33 @@
-﻿using Android.Content;
+using Android.Content;
 using Android.OS;
 using MapBoard.Platforms.Android;
+using MapBoard.Presentation.Services;
 using MapBoard.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MapBoard
 {
     public class AndroidServiceConnection : Java.Lang.Object, IServiceConnection
     {
-        public bool ResumingTrack { get; set; }
-        public TrackService TrackService { get; private set; }
         public void OnServiceConnected(ComponentName name, IBinder service)
         {
             AndroidTrackServiceBinder binder = (AndroidTrackServiceBinder)service;
-            var trackService = binder.Service;
-            if (trackService.TrackService != null)
+            AndroidTrackService androidService = binder.Service;
+            IServiceProvider services = CompositionRoot.Container;
+            TrackServiceAdapter adapter = services.GetRequiredService<TrackServiceAdapter>();
+
+            if (androidService.TrackService != null)
             {
-                TrackService = trackService.TrackService;
+                //Activity 被杀后重新连上已经在记录的服务：把记录对象挂回门面即可
+                adapter.Attach(androidService.TrackService);
             }
             else
             {
-                TrackService = new TrackServiceAndroidImpl(Platform.AppContext);
-                trackService.SetTrackServiceAndStart(TrackService);
-            }
-            if (ResumingTrack)
-            {
-
+                TrackService trackService = new TrackServiceAndroidImpl(
+                    Platform.AppContext,
+                    services.GetRequiredService<IMapViewAccessor>(),
+                    services.GetRequiredService<IMobileSettingsService>());
+                androidService.SetTrackServiceAndStart(trackService);
             }
         }
 

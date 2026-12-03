@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Symbology;
 using Esri.ArcGISRuntime.UI;
@@ -69,7 +69,7 @@ namespace MapBoard.Mapping
                 Overlay.Graphics.Add(graphic);
             }
             SearchResultDisplayChanged?.Invoke(this, new SearchResultDisplayChangedEventArgs(true));
-            await MainMapView.Current.ZoomToGeometryAsync(GeometryEngine.CombineExtents(features.Select(p => p.Geometry)));
+            await MapBoard.Services.CompositionRoot.Get<MapBoard.Services.IMapViewAccessor>().Active.ZoomToGeometryAsync(GeometryEngine.CombineExtents(features.Select(p => p.Geometry)));
         }
 
         public class SearchResultDisplayChangedEventArgs : EventArgs

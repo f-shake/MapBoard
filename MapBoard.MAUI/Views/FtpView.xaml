@@ -3,14 +3,15 @@
     x:Class="MapBoard.Views.FtpView"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-    xmlns:base="clr-namespace:MapBoard">
+    xmlns:vm="clr-namespace:MapBoard.Presentation.ViewModels.Mobile;assembly=MapBoard.Presentation"
+    x:DataType="{x:Type vm:FtpViewModel}" SafeAreaEdges="None">
     <Grid
         Margin="16"
-        RowDefinitions="Auto,Auto,*,Auto,8,Auto">
+        RowDefinitions="Auto,Auto,*,Auto,8,Auto" SafeAreaEdges="None">
         <Grid
             x:Name="grdFtpInfo"
             ColumnDefinitions="Auto,8,*"
-            RowDefinitions="Auto,4,Auto">
+            RowDefinitions="Auto,4,Auto" SafeAreaEdges="None">
             <Label
                 FontAttributes="Bold"
                 Text="IP地址："
@@ -39,39 +40,40 @@
         <VerticalStackLayout
             x:Name="stkFtpDirs"
             Grid.Row="1"
-            Margin="0,8,0,0">
-            <Grid MinimumHeightRequest="44">
+            Margin="0,8,0,0"
+            IsEnabled="{Binding IsDirectorySelectionEnabled}" SafeAreaEdges="None">
+            <Grid MinimumHeightRequest="44" SafeAreaEdges="None">
                 <RadioButton
                     x:Name="rbtnPackageDir"
                     Content="地图包目录"
                     GroupName="FtpDir"
                     IsChecked="True" />
             </Grid>
-            <Grid MinimumHeightRequest="44">
+            <Grid MinimumHeightRequest="44" SafeAreaEdges="None">
                 <RadioButton
                     x:Name="rbtnDataDir"
                     Content="地图数据目录"
                     GroupName="FtpDir" />
             </Grid>
-            <Grid MinimumHeightRequest="44">
+            <Grid MinimumHeightRequest="44" SafeAreaEdges="None">
                 <RadioButton
                     x:Name="rbtnTrackDir"
                     Content="轨迹目录"
                     GroupName="FtpDir" />
             </Grid>
-            <Grid MinimumHeightRequest="44">
+            <Grid MinimumHeightRequest="44" SafeAreaEdges="None">
                 <RadioButton
                     x:Name="rbtnLogDir"
                     Content="日志目录"
                     GroupName="FtpDir" />
             </Grid>
-            <Grid MinimumHeightRequest="44">
+            <Grid MinimumHeightRequest="44" SafeAreaEdges="None">
                 <RadioButton
                     x:Name="rbtnRootDir"
                     Content="程序数据目录"
                     GroupName="FtpDir" />
             </Grid>
-            <Grid MinimumHeightRequest="44">
+            <Grid MinimumHeightRequest="44" SafeAreaEdges="None">
                 <RadioButton
                     x:Name="rbtnCacheDir"
                     Content="程序缓存目录"
@@ -84,7 +86,7 @@
             Grid.Row="3"
             Margin="8,0"
             Clicked="StartStopFtpButton_Clicked"
-            Text="打开FTP" />
+            Text="{Binding ButtonText}" />
         <Button
             x:Name="btnOpenDir"
             Grid.Row="3"
@@ -100,7 +102,7 @@
             Style="{StaticResource LinkedLabelStyle}"
             Text="保存轨迹到下载目录">
             <Label.GestureRecognizers>
-                <TapGestureRecognizer Tapped="TapGestureRecognizer_Tapped" />
+                <TapGestureRecognizer Tapped="SaveTracksToDownloads_Tapped" />
             </Label.GestureRecognizers>
         </Label>
     </Grid>

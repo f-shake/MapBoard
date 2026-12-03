@@ -5,11 +5,13 @@ using Android.Content.Res;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
-using MapBoard.Mapping;
+using MapBoard.Model;
 using MapBoard.Platforms.Android;
+using MapBoard.Presentation.Services;
 using MapBoard.Services;
-using MapBoard.Views;
+using MapBoard.Services.Menus;
 using MapBoard.Views.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Debug = System.Diagnostics.Debug;
 using MauiApp = Microsoft.Maui.Controls.Application;
 
@@ -23,29 +25,31 @@ namespace MapBoard
         private int stopID = 0;
         AndroidServiceConnection trackServiceConnection = new AndroidServiceConnection();
 
-        public void BindTrackService()
-        {
-            if (AndroidTrackService.IsRunning)
-            {
-                trackServiceConnection.ResumingTrack = true;
-                BindService(new Intent(this, typeof(AndroidTrackService)), trackServiceConnection, 0);
-            }
-        }
+        /// <summary>
+        /// Activity 由系统创建，拿不到构造注入，只能从 MAUI 的组合根取服务。
+        /// </summary>
+        private static IServiceProvider Services => CompositionRoot.Container;
 
+        private IMapViewAccessor MapAccessor => Services.GetRequiredService<IMapViewAccessor>();
+
+        private ITrackService Track => Services?.GetRequiredService<ITrackService>();
+
+        private IMobileShell Shell => Services?.GetRequiredService<IMobileShell>();
 
         public override async void OnBackPressed()
         {
-            if (MainMapView.Current.CurrentStatus == Models.MapViewStatus.Draw)
+            MapBoard.Mapping.MainMapView mapView = MapAccessor?.Active;
+            if (mapView?.CurrentStatus == MapViewStatus.Draw)
             {
-                MainMapView.Current.Editor.Cancel();
+                mapView.Editor.Cancel();
             }
-            else if (MainMapView.Current.CurrentStatus == Models.MapViewStatus.Select)
+            else if (mapView?.CurrentStatus == MapViewStatus.Select)
             {
-                MainMapView.Current.ClearSelection();
+                mapView.ClearSelection();
             }
-            else if (MainPage.Current.IsAnyNotStandalonePanelOpened())
+            else if (Shell?.IsAnyTransientPanelOpen() == true)
             {
-                MainPage.Current.CloseAllPanel();
+                Shell.CloseAllPanels();
             }
             else
             {
@@ -89,7 +93,7 @@ namespace MapBoard
 
             //先同步保存一次（config、layers.json、地图视点），再给生命周期回调留一点时间跑完
             //（OnPause 里的保存、AndroidTrackService.OnDestroy 里轨迹最后一段落盘），最后才杀进程
-            App.SaveConfigsAndStatus();
+            (MauiApp.Current as App)?.SaveConfigsAndStatus();
             FinishAndRemoveTask();
             _ = Task.Run(async () =>
             {
@@ -140,11 +144,15 @@ namespace MapBoard
             base.OnCreate(savedInstanceState);
 
             // edge-to-edge 与安全区：必须在内容视图建好后装监听，所以放在 base 之后
-            SafeAreaService.Attach(this);
+            ISafeAreaService safeArea = Services?.GetRequiredService<ISafeAreaService>();
+            if (safeArea != null)
+            {
+                Platforms.Android.SafeAreaService.Attach(this, safeArea);
+            }
             ApplySystemBarAppearance();
 
             // 页面与各 Layout 在 XAML 里显式写了 SafeAreaEdges="None"，所以页面从屏幕顶端开始；
-            // 给面板/底栏补留白的事由 MapBoard.Services.SafeArea 的订阅者负责（只补一次）。
+            // 给面板/底栏补留白的事由 ISafeAreaService 的订阅者负责（只补一次）。
 
             if (AndroidTrackService.IsRunning)
             {
@@ -157,15 +165,15 @@ namespace MapBoard
             Debug.WriteLine("MainActivity Destroy");
             base.OnDestroy();
             NativeDialogHost.DismissAll();
-            //Activity 重建时把还挂着的原生进度框一并收掉，避免 WindowLeaked 与“只改文案不显示”的假死
-            Services.NativeBusyIndicator.Instance.Reset();
-            Services.Menus.NativeMenuService.DismissAll();
+            //Activity 重建时把还挂着的原生进度框与菜单一并收掉，避免 WindowLeaked 与“只改文案不显示”的假死
+            (Services?.GetRequiredService<ILoadingService>() as LoadingService)?.Reset();
+            Services?.GetRequiredService<IMenuService>().DismissAll();
             if (AndroidTrackService.IsRunning)
             {
                 UnbindService(trackServiceConnection);
             }
 
-            var dataSource = MainMapView.Current?.LocationDisplay?.DataSource;
+            var dataSource = MapAccessor?.Active?.LocationDisplay?.DataSource;
             if (dataSource != null)
             {
                 await dataSource.StopAsync();
@@ -181,7 +189,7 @@ namespace MapBoard
         {
             Debug.WriteLine("MainActivity Pause");
             base.OnPause();
-            App.SaveConfigsAndStatus();
+            (MauiApp.Current as App)?.SaveConfigsAndStatus();
         }
 
         protected override void OnResume()
@@ -205,11 +213,12 @@ namespace MapBoard
             isActive = true;
             Debug.WriteLine("MainActivity Start");
             base.OnStart();
-            if (MainMapView.Current.LocationDisplay != null
-                && MainMapView.Current.LocationDisplay.DataSource.Status == Esri.ArcGISRuntime.Location.LocationDataSourceStatus.Stopped
-                && MainMapView.Current.LocationDisplay.DataSource is LocationDataSourceAndroidImpl) //表示不是第一次打开了。第一次打开需要初始化。
+            var mapView = MapAccessor?.Active;
+            if (mapView?.LocationDisplay != null
+                && mapView.LocationDisplay.DataSource.Status == Esri.ArcGISRuntime.Location.LocationDataSourceStatus.Stopped
+                && mapView.LocationDisplay.DataSource is LocationDataSourceAndroidImpl) //表示不是第一次打开了。第一次打开需要初始化。
             {
-                await MainMapView.Current.LocationDisplay.DataSource.StartAsync();
+                await mapView.LocationDisplay.DataSource.StartAsync();
             }
         }
 
@@ -218,15 +227,20 @@ namespace MapBoard
             isActive = false;
             Debug.WriteLine("MainActivity Stop");
             base.OnStop();
-            if (TrackService.Current == null)
+            if (Track?.IsRunning != true)
             {
                 //如果开着轨迹记录，那么就不用停止LocationDisplay了，防止重新进去的时候又要重新定位
-                await MainMapView.Current.LocationDisplay.DataSource.StopAsync();
+                var dataSource = MapAccessor?.Active?.LocationDisplay?.DataSource;
+                if (dataSource != null)
+                {
+                    await dataSource.StopAsync();
+                }
             }
 
             int currentStopID = ++stopID;
             await Task.Delay(1000 * 60 * 1);
-            if (MobileConfig.Instance.AutoQuit //开启自动退出
+            IMobileSettingsService settings = Services?.GetRequiredService<IMobileSettingsService>();
+            if (settings?.AutoQuit == true //开启自动退出
                 && !isActive //Activity在后台
                 && currentStopID == stopID //当前方法启动时和当前运行行之间，没有发生再一次的OnStop
                 && AndroidTrackService.IsRunning == false) //没有在记录轨迹

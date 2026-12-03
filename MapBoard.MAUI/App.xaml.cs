@@ -6,15 +6,32 @@ using MapBoard.Diagnostics;
 using MapBoard.IO;
 using MapBoard.Mapping;
 using MapBoard.Presentation.Diagnostics;
+using MapBoard.Presentation.Services;
+using MapBoard.Services;
 using MapBoard.Views;
+using Microsoft.Extensions.DependencyInjection;
 using System.Linq;
 
 namespace MapBoard
 {
     public partial class App : Application
     {
-        public App()
+        private readonly IMapViewAccessor mapViewAccessor;
+
+        private readonly IMobileSettingsService settings;
+
+        /// <summary>
+        /// 组合根：服务由 <see cref="MauiProgram"/> 注册，这里解析首页并持有退出保存要用的服务。
+        /// </summary>
+        public App(IServiceProvider services)
         {
+            if (services == null)
+            {
+                throw new ArgumentNullException(nameof(services));
+            }
+            mapViewAccessor = services.GetRequiredService<IMapViewAccessor>();
+            settings = services.GetRequiredService<IMobileSettingsService>();
+
             Parameters.AppType = AppType.MAUI;
             ArcGISRuntimeEnvironment.EnableTimestampOffsetSupport = true;
 
@@ -22,14 +39,8 @@ namespace MapBoard
 
             InitializeComponent();
 
-            MainPage = new MainPage();
+            MainPage = services.GetRequiredService<MainPage>();
         }
-
-        /// <summary>
-        /// 应用级服务容器。B10.1 起菜单与对话框都改成原生控件（不再经容器解析），
-        /// 这里留给 B11 迁 ViewModel 时扩展。
-        /// </summary>
-        public static IServiceProvider Services => IPlatformApplication.Current?.Services;
 
         protected override void OnSleep()
         {
@@ -38,10 +49,17 @@ namespace MapBoard
             BindingFailureCollector.Dump("sleep");
         }
 
-        public static void SaveConfigsAndStatus()
+        /// <summary>
+        /// 保存配置、地图视点与图层。退出、切后台、Activity 销毁前都会调用。
+        /// </summary>
+        public void SaveConfigsAndStatus()
         {
-            MobileConfig.Instance.Save();
-            var map = MainMapView.Current;
+            settings.Save();
+            MapBoard.Mapping.MainMapView map = mapViewAccessor?.Active;
+            if (map == null)
+            {
+                return;
+            }
             if (map.IsLoaded && map.Layers != null)
             {
                 // 地图“已加载”不等于已经有有效视点：空白工程或视点尚未算出来时，
@@ -67,18 +85,9 @@ namespace MapBoard
             {
                 map.Layers.Save();
             }
-            catch(Exception ex)
+            catch (Exception ex)
             {
-   //             System.ArgumentNullException: ArgumentNull_Generic Arg_ParamName_Name, o
-   //at Newtonsoft.Json.Linq.JToken.FromObjectInternal(Object o, JsonSerializer jsonSerializer)
-   //at Newtonsoft.Json.Linq.JArray.FromObject(Object o, JsonSerializer jsonSerializer)
-   //at Newtonsoft.Json.Linq.JArray.FromObject(Object o)
-   //at MapBoard.Model.LayerCollection.Save(String path)
-   //at MapBoard.Mapping.Model.MapLayerCollection.Save()
-   //at MapBoard.App.SaveConfigsAndStatus()
-   //at MapBoard.MainActivity.OnPause()
-   //at Android.App.Activity.n_OnPause(IntPtr jnienv, IntPtr native__this)
-   //at Android.Runtime.JNINativeWrapper.Wrap_JniMarshal_PP_V(_JniMarshal_PP_V callback, IntPtr jnienv, IntPtr klazz)
+                System.Diagnostics.Debug.WriteLine($"保存图层失败：{ex}");
             }
         }
 

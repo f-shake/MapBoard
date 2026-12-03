@@ -84,6 +84,20 @@ namespace MapBoard.UI.Services
             return ItemsOperaionErrorsDialog.TryShowErrorsAsync(title, errors);
         }
 
+        /// <inheritdoc />
+        /// <remarks>
+        /// 桌面端没有“动作表”这个原生控件，直接复用选择项对话框：取消返回 -1，与安卓实现语义一致。
+        /// </remarks>
+        public Task<int> ShowActionSheetAsync(string title, IReadOnlyList<string> options, string cancelText = "取消")
+        {
+            if (options == null)
+            {
+                throw new ArgumentNullException(nameof(options));
+            }
+            List<SelectItemOption> items = options.Select(p => new SelectItemOption(p)).ToList();
+            return ShowSelectItemAsync(title, items);
+        }
+
         public async Task<string> ShowQuerySqlBuilderAsync(IMapLayerInfo layer)
         {
             if (layer == null)

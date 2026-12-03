@@ -4,9 +4,9 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:q="clr-namespace:MapBoard.Query;assembly=MapBoard.Core"
-    xmlns:vm="clr-namespace:MapBoard.ViewModels"
-    x:DataType="{x:Type vm:LayerQueryViewModel}">
-    <ContentView.Resources>
+    xmlns:vm="clr-namespace:MapBoard.Presentation.ViewModels.Mobile;assembly=MapBoard.Presentation"
+    x:DataType="vm:LayerQueryViewModel" SafeAreaEdges="None">
+    <ContentView.Resources SafeAreaEdges="None">
         <Color x:Key="ErrorTextColorLight">#C62828</Color>
         <Color x:Key="ErrorTextColorDark">#EF9A9A</Color>
         <Style
@@ -31,8 +31,8 @@
             <Setter Property="StrokeThickness" Value="0" />
         </Style>
     </ContentView.Resources>
-    <VerticalStackLayout Padding="16" Spacing="8">
-        <Grid ColumnDefinitions="*,Auto">
+    <VerticalStackLayout Padding="16" Spacing="8" SafeAreaEdges="None">
+        <Grid ColumnDefinitions="*,Auto" SafeAreaEdges="None">
             <Label
                 Text="自定义查询SQL"
                 VerticalOptions="Center" />
@@ -41,17 +41,17 @@
                 IsToggled="{Binding UseSql}" />
         </Grid>
 
-        <VerticalStackLayout IsVisible="{Binding UseSql, Converter={StaticResource InverseBoolConverter}}" Spacing="4">
+        <VerticalStackLayout IsVisible="{Binding UseSql, Converter={StaticResource InverseBoolConverter}}" Spacing="4" SafeAreaEdges="None">
             <Label
                 Style="{StaticResource SectionTitleStyle}"
                 Text="查询条件" />
-            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" Spacing="0">
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" Spacing="0" SafeAreaEdges="None">
                 <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="q:SqlWhereClauseItem">
                         <!--  列宽：逻辑运算符、字段、操作符、值、删除。首行的逻辑运算符不显示，但要占位对齐  -->
                         <Grid
                             ColumnDefinitions="80,8,1.2*,8,0.9*,8,1.6*,8,44"
-                            Margin="0,2">
+                            Margin="0,2" SafeAreaEdges="None">
                             <Picker
                                 IsVisible="{Binding IsFirstItem, Converter={StaticResource InverseBoolConverter}}"
                                 ItemDisplayBinding="{Binding ., Converter={StaticResource DescriptionConverter}}"
@@ -100,8 +100,8 @@
         </Border>
 
         <Label
-            x:Name="ErrorLabel"
-            IsVisible="False"
+            IsVisible="{Binding HasError}"
+            Text="{Binding ErrorMessage}"
             TextColor="{AppThemeBinding Light={StaticResource ErrorTextColorLight}, Dark={StaticResource ErrorTextColorDark}}" />
     </VerticalStackLayout>
 </ContentView>

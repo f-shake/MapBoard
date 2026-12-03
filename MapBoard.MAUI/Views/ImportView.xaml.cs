@@ -1,12 +1,7 @@
-using MapBoard.IO;
 using MapBoard.Mapping;
-using MapBoard.Models;
-using MapBoard.Services;
-using MapBoard.Util;
-using MapBoard.ViewModels;
-using System.Diagnostics;
-using System.Globalization;
-using System.Linq;
+using MapBoard.Presentation.Models;
+using MapBoard.Presentation.ViewModels.Mobile;
+using System.Threading.Tasks;
 
 namespace MapBoard.Views;
 
@@ -14,9 +9,7 @@ public partial class ImportView : ContentView, ISidePanel
 {
     public ImportView()
     {
-        BindingContext = new ImportViewVideModel();
         InitializeComponent();
-
     }
 
     public SwipeDirection Direction => SwipeDirection.Left;
@@ -25,56 +18,71 @@ public partial class ImportView : ContentView, ISidePanel
 
     public bool Standalone => false;
 
-    public async void OnPanelOpened()
+    /// <summary>
+    /// 地图控件。XAML 里声明的子视图不能构造注入，由 <see cref="MainPage"/> 创建后赋值。
+    /// </summary>
+    public MainMapView MapView { get; set; }
+
+    private ImportViewModel ViewModel => BindingContext as ImportViewModel;
+
+    public void OnPanelOpened()
     {
-        await (BindingContext as ImportViewVideModel).LoadFilesAsync();
+        // 面板打开时刷新地图包列表；接口方法本身是 void，所以用后台 Task 接住异常
+        _ = RefreshFilesAsync();
     }
 
-    private async Task ImportAsync(string file)
+    /// <summary>
+    /// 刷新地图包列表。枚举目录失败已在 ViewModel 里兜住，这里只防 ViewModel 还没接上的瞬间。
+    /// </summary>
+    private async Task RefreshFilesAsync()
     {
-        var handle = ProgressPopup.Show("���ڵ����ͼ");
-        try
+        ImportViewModel viewModel = ViewModel;
+        if (viewModel == null)
         {
-            await Package.ImportMapAsync(file, MainMapView.Current.Layers);
-            MainPage.Current.ClosePanel<ImportView>();
+            return;
         }
-        catch (Exception ex)
-        {
-            await MainPage.Current.DisplayAlert("����ʧ��", ex.Message, "ȷ��");
-        }
-        finally
-        {
-            handle.Close();
-        }
+
+        await viewModel.LoadFilesAsync();
     }
 
     private async void ImportButton_Clicked(object sender, EventArgs e)
     {
-        PickOptions options = new PickOptions()
+        PickOptions options = new()
         {
-            PickerTitle = "ѡȡmbmpkg��ͼ���ļ�",
+            PickerTitle = "选取mbmpkg地图包文件",
             FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>()
             {
                 [DevicePlatform.Android] = ["application/octet-stream"],
                 [DevicePlatform.WinUI] = ["*.mbmpkg"]
             })
         };
-        var file = await FilePicker.Default.PickAsync(options);
+        FileResult file = await FilePicker.Default.PickAsync(options);
         if (file != null)
         {
             await ImportAsync(file.FullPath);
         }
     }
 
-    private async void FileCollection_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async Task ImportAsync(string file)
     {
-        var collectionView = sender as CollectionView;
-        if (collectionView == null || e.CurrentSelection.Count == 0)
+        ImportViewModel viewModel = ViewModel;
+        if (viewModel == null)
         {
             return;
         }
 
-        var file = e.CurrentSelection[0] as SimpleFile;
+        MainMapView mapView = MapView ?? throw new InvalidOperationException("地图包面板尚未注入地图视图");
+        await viewModel.ImportAsync(file, mapView.Layers);
+    }
+
+    private async void FileCollection_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not CollectionView collectionView || e.CurrentSelection.Count == 0)
+        {
+            return;
+        }
+
+        PackageFileInfo file = e.CurrentSelection[0] as PackageFileInfo;
         collectionView.SelectedItem = null;
         if (file == null)
         {

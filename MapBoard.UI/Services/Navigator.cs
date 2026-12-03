@@ -30,5 +30,15 @@ namespace MapBoard.UI.Services
             Application.Current.ShutdownMode = ShutdownMode.OnLastWindowClose;
             return Task.CompletedTask;
         }
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// 桌面端的退出由窗口自己（关闭窗口即退出）负责，共享层不为它提供入口；
+        /// 主动抛异常而不是静默成功，避免安卓的退出路径被误搬到桌面还“看起来能跑”。
+        /// </remarks>
+        public Task ExitAsync()
+        {
+            throw new System.NotSupportedException("桌面端不支持由服务退出应用");
+        }
     }
 }

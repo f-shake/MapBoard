@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="utf-8" ?>
 <ContentView
     x:Class="MapBoard.Views.MapPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -8,8 +8,7 @@
     xmlns:et="clr-namespace:Esri.ArcGISRuntime.Toolkit.Maui;assembly=Esri.ArcGISRuntime.Toolkit.Maui"
     xmlns:map="clr-namespace:MapBoard.Mapping"
     xmlns:v="clr-namespace:MapBoard.Views"
-    Loaded="ContentPage_Loaded"
-    Unloaded="ContentPage_Unloaded">
+    SafeAreaEdges="None">
     <Grid
         x:Name="grdMain"
         SafeAreaEdges="None">
@@ -60,8 +59,8 @@
             Margin="8,0,8,72"
             HorizontalOptions="End"
             Spacing="8"
-            VerticalOptions="End">
-            <VerticalStackLayout.Resources>
+            VerticalOptions="End" SafeAreaEdges="None">
+            <VerticalStackLayout.Resources SafeAreaEdges="None">
                 <Style
                     BasedOn="{StaticResource DefaultImageButtonStyle}"
                     TargetType="{x:Type ImageButton}">

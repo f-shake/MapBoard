@@ -7,8 +7,8 @@
     xmlns:map="clr-namespace:MapBoard.Mapping"
     xmlns:vm="clr-namespace:MapBoard.ViewModels"
     HorizontalOptions="Center"
-    Loaded="ContentView_Loaded">
-    <ContentView.Resources>
+    Loaded="ContentView_Loaded" SafeAreaEdges="None">
+    <ContentView.Resources SafeAreaEdges="None">
         <Style
             BasedOn="{StaticResource TopBarButtonStyle}"
             TargetType="{x:Type Button}" />
@@ -20,10 +20,10 @@
         Style="{StaticResource PopupBorderStyle}"
         VerticalOptions="Start">
 
-        <VerticalStackLayout BackgroundColor="Transparent">
+        <VerticalStackLayout BackgroundColor="Transparent" SafeAreaEdges="None">
             <HorizontalStackLayout
                 BackgroundColor="Transparent"
-                Spacing="8">
+                Spacing="8" SafeAreaEdges="None">
 
                 <Button
                     x:Name="btnViewTable"

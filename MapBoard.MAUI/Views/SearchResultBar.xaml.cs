@@ -1,9 +1,7 @@
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI.Editing;
 using MapBoard.Mapping;
-using MapBoard.Models;
 using MapBoard.Util;
-using MapBoard.ViewModels;
 using MapBoard.Views.Dialogs;
 using System.Threading.Tasks;
 
@@ -11,6 +9,11 @@ namespace MapBoard.Views;
 
 public partial class SearchResultBar : ContentView, ISidePanel
 {
+    /// <summary>
+    /// 地图控件，由主页面注入。搜索结果叠加层属于地图控件内部，因此仍留在视图里操作。
+    /// </summary>
+    public MainMapView MapView { get; set; }
+
     public SearchResultBar()
     {
         InitializeComponent();
@@ -32,7 +35,7 @@ public partial class SearchResultBar : ContentView, ISidePanel
 
     private void CancelSearchResultButton_Click(object sender, EventArgs e)
     {
-        MainMapView.Current.SearchOverlay.Hide();
+        MapView.SearchOverlay.Hide();
     }
 
     private void ContentView_Loaded(object sender, EventArgs e)
@@ -41,7 +44,7 @@ public partial class SearchResultBar : ContentView, ISidePanel
 
     private async void ViewTableButton_Click(object sender, EventArgs e)
     {
-        var overlay = MainMapView.Current.SearchOverlay;
+        var overlay = MapView.SearchOverlay;
         await AttributeTableView.ShowAsync(overlay.CurrentLayer, overlay.CurrentFeatures);
     }
 }

@@ -3,9 +3,9 @@
     x:Class="MapBoard.Views.Dialogs.LayerStyleView"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-    xmlns:lm="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
-    x:DataType="{x:Type lm:IMapLayerInfo}">
-    <ContentView.Resources>
+    xmlns:vm="clr-namespace:MapBoard.Presentation.ViewModels.Mobile;assembly=MapBoard.Presentation"
+    x:DataType="vm:LayerStyleViewModel" SafeAreaEdges="None">
+    <ContentView.Resources SafeAreaEdges="None">
         <Style
             x:Key="SectionTitleStyle"
             BasedOn="{StaticResource DefaultLabelStyle}"
@@ -30,27 +30,27 @@
             <Setter Property="HorizontalOptions" Value="Fill" />
         </Style>
     </ContentView.Resources>
-    <VerticalStackLayout Padding="16" Spacing="8">
+    <VerticalStackLayout Padding="16" Spacing="8" SafeAreaEdges="None">
         <Label
             Style="{StaticResource SectionTitleStyle}"
             Text="显示" />
-        <Grid ColumnDefinitions="120,8,*">
+        <Grid ColumnDefinitions="120,8,*" SafeAreaEdges="None">
             <Label
                 Style="{StaticResource FieldLabelStyle}"
                 Text="最大比例" />
             <Entry
                 Grid.Column="2"
-                Text="{Binding Display.MaxScale}" />
+                Text="{Binding Layer.Display.MaxScale}" />
         </Grid>
-        <Grid ColumnDefinitions="120,8,*">
+        <Grid ColumnDefinitions="120,8,*" SafeAreaEdges="None">
             <Label
                 Style="{StaticResource FieldLabelStyle}"
                 Text="最小比例" />
             <Entry
                 Grid.Column="2"
-                Text="{Binding Display.MinScale}" />
+                Text="{Binding Layer.Display.MinScale}" />
         </Grid>
-        <Grid ColumnDefinitions="120,8,*">
+        <Grid ColumnDefinitions="120,8,*" SafeAreaEdges="None">
             <Label
                 Style="{StaticResource FieldLabelStyle}"
                 Text="透明度" />
@@ -58,15 +58,15 @@
                 Grid.Column="2"
                 Maximum="1"
                 Minimum="0"
-                Value="{Binding Display.Opacity}" />
+                Value="{Binding Layer.Display.Opacity}" />
         </Grid>
-        <Grid ColumnDefinitions="120,8,*">
+        <Grid ColumnDefinitions="120,8,*" SafeAreaEdges="None">
             <Label
                 Style="{StaticResource FieldLabelStyle}"
                 Text="渲染类型" />
             <Picker
                 Grid.Column="2"
-                SelectedIndex="{Binding Display.RenderingMode}"
+                SelectedIndex="{Binding Layer.Display.RenderingMode}"
                 Title="选择渲染类型"
                 VerticalOptions="Center">
                 <Picker.ItemsSource>
@@ -86,21 +86,21 @@
         <Label
             Style="{StaticResource SectionTitleStyle}"
             Text="交互" />
-        <Grid ColumnDefinitions="120,8,*">
+        <Grid ColumnDefinitions="120,8,*" SafeAreaEdges="None">
             <Label
                 Style="{StaticResource FieldLabelStyle}"
                 Text="允许选择" />
             <Switch
                 Grid.Column="2"
-                IsToggled="{Binding Interaction.CanSelect}" />
+                IsToggled="{Binding Layer.Interaction.CanSelect}" />
         </Grid>
-        <Grid ColumnDefinitions="120,8,*">
+        <Grid ColumnDefinitions="120,8,*" SafeAreaEdges="None">
             <Label
                 Style="{StaticResource FieldLabelStyle}"
                 Text="允许编辑" />
             <Switch
                 Grid.Column="2"
-                IsToggled="{Binding Interaction.CanEdit}" />
+                IsToggled="{Binding Layer.Interaction.CanEdit}" />
         </Grid>
 
         <BoxView

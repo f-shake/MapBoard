@@ -1,4 +1,4 @@
-﻿using System.Threading.Tasks;
+using System.Threading.Tasks;
 
 namespace MapBoard.Presentation.Services
 {
@@ -16,5 +16,14 @@ namespace MapBoard.Presentation.Services
         /// </summary>
         /// <remarks>设置页的「应用并重启」用它：底图、坐标系、数据目录这些项改了之后必须重建地图。</remarks>
         Task RestartMainWindowAsync();
+
+        /// <summary>
+        /// 退出应用。
+        /// </summary>
+        /// <remarks>
+        /// B11 加的：安卓端退出的正确做法是结束任务栈并杀掉进程（只 Finish 会留下“进程活着、Activity 没了”的状态），
+        /// 那是平台知识，ViewModel 只表达“我要退出”。桌面端没有这个语义，实现直接抛 <see cref="System.NotSupportedException"/>。
+        /// </remarks>
+        Task ExitAsync();
     }
 }

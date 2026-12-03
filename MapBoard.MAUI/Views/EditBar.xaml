@@ -7,8 +7,8 @@
     xmlns:map="clr-namespace:MapBoard.Mapping"
     xmlns:vm="clr-namespace:MapBoard.ViewModels"
     HorizontalOptions="Center"
-    Loaded="ContentView_Loaded">
-    <ContentView.Resources>
+    Loaded="ContentView_Loaded" SafeAreaEdges="None">
+    <ContentView.Resources SafeAreaEdges="None">
         <Style BasedOn="{StaticResource TopBarButtonStyle}" TargetType="{x:Type Button}" />
     </ContentView.Resources>
     <Border
@@ -18,11 +18,11 @@
         Style="{StaticResource PopupBorderStyle}"
         VerticalOptions="Start">
 
-        <VerticalStackLayout BackgroundColor="Transparent">
+        <VerticalStackLayout BackgroundColor="Transparent" SafeAreaEdges="None">
             <HorizontalStackLayout
                 x:Name="stkSelection"
                 BackgroundColor="Transparent"
-                Spacing="8">
+                Spacing="8" SafeAreaEdges="None">
 
                 <Button
                     x:Name="btnViewTable"
@@ -50,8 +50,8 @@
             </HorizontalStackLayout>
             <VerticalStackLayout
                 x:Name="stkEdition"
-                BackgroundColor="Transparent">
-                <HorizontalStackLayout Spacing="8">
+                BackgroundColor="Transparent" SafeAreaEdges="None">
+                <HorizontalStackLayout Spacing="8" SafeAreaEdges="None">
                     <Button
                         x:Name="btnUndo"
                         Clicked="UndoButton_Click"
@@ -78,7 +78,7 @@
                 </HorizontalStackLayout>
                 <HorizontalStackLayout
                     HorizontalOptions="Center"
-                    Spacing="8">
+                    Spacing="8" SafeAreaEdges="None">
                     <Button
                         x:Name="btnDeleteVertex"
                         Clicked="DeleteVertexButton_Click"

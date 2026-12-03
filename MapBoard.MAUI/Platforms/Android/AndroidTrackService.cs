@@ -1,9 +1,10 @@
-﻿using Android.App;
+using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using AndroidX.Core.App;
 using Java.Interop;
+using MapBoard.Presentation.Services;
 using MapBoard.Services;
 using System;
 using System.Collections.Generic;
@@ -24,6 +25,13 @@ public class AndroidTrackService : Service
     private NotificationCompat.Builder notificationBuilder;
     private bool pausing = false;
 
+    /// <summary>
+    /// 通知刷新间隔与记录门面。服务由系统创建，只能从容器里解析依赖。
+    /// </summary>
+    private IMobileSettingsService settings;
+
+    private TrackServiceAdapter adapter;
+
     public AndroidTrackService()
     {
         binder = new AndroidTrackServiceBinder(this);
@@ -41,18 +49,24 @@ public class AndroidTrackService : Service
     {
         base.OnCreate();
         notificationManager = GetSystemService(NotificationService) as NotificationManager;
+        settings = CompositionRoot.Get<IMobileSettingsService>();
+        adapter = CompositionRoot.Get<TrackServiceAdapter>();
     }
     public override void OnDestroy()
     {
         IsRunning = false;
         isStopping = true;
         base.OnDestroy();
-        if (TrackService.Current != null)
+        if (TrackService != null)
         {
-            TrackService.Stop();
+            TrackService.RunningChanged -= TrackService_RunningChanged;
+            if (TrackService.IsRunning)
+            {
+                TrackService.Stop();
+            }
         }
-        timer.Stop();
-        TrackService.CurrentChanged -= TrackService_CurrentChanged;
+        adapter?.Detach();
+        timer?.Stop();
         TrackService = null;
     }
 
@@ -71,12 +85,15 @@ public class AndroidTrackService : Service
         }
 
         TrackService = trackService;
-        TrackService.CurrentChanged += TrackService_CurrentChanged;
+        adapter?.Attach(trackService);
+        TrackService.RunningChanged += TrackService_RunningChanged;
 
-        trackService.Start();
+        // 记录对象的创建是异步的（要读恢复用的 GPX 文件），失败会经 Faulted 事件上报，
+        // 所以这里不能等它，否则会卡住服务绑定线程。
+        _ = trackService.StartAsync();
 
         timer = App.Current.Dispatcher.CreateTimer();
-        timer.Interval = TimeSpan.FromSeconds(MobileConfig.Instance.TrackNotificationUpdateTimeSpan);
+        timer.Interval = TimeSpan.FromSeconds(settings?.TrackNotificationUpdateTimeSpan ?? 10);
         timer.Tick += Timer_Tick;
         timer.Start();
         UpdateNotification();
@@ -100,9 +117,9 @@ public class AndroidTrackService : Service
         notificationManager.Notify(NotificationID, notificationBuilder.Build());
     }
 
-    private void TrackService_CurrentChanged(object sender, EventArgs e)
+    private void TrackService_RunningChanged(object sender, EventArgs e)
     {
-        if (TrackService.Current == null && !isStopping)
+        if (TrackService != null && !TrackService.IsRunning && !isStopping)
         {
             StopSelf();
         }

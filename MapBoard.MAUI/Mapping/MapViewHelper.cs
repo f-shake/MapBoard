@@ -1,4 +1,4 @@
-﻿using Esri.ArcGISRuntime.Data;
+using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Rasters;
@@ -91,19 +91,19 @@ OpenStreetMap公交 https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png
             {
                 Basemap basemap = new Basemap();
                 await basemap.LoadAsync();
-                if (MobileConfig.Instance.BaseLayers.Count == 0)
+                if (MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().BaseLayers.Count == 0)
                 {
                     //如果没有底图，一般是首次打开软件的时候，那么从默认瓦片底图的文件中读取第一条加载
                     try
                     {
-                        MobileConfig.Instance.BaseLayers.Add(DefaultBaseLayers[0]);
+                        MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().BaseLayers.Add(DefaultBaseLayers[0]);
                     }
                     catch
                     {
                     }
                 }
                 //加载底图
-                var baseLayers = MobileConfig.Instance.BaseLayers.Reverse<BaseLayerInfo>();
+                var baseLayers = MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().BaseLayers.Reverse<BaseLayerInfo>();
                 foreach (var item in baseLayers)
                 {
                     Layer layer = null;

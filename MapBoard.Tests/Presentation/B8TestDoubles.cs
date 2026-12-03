@@ -286,6 +286,34 @@ namespace MapBoard.Tests.Presentation
             return Task.CompletedTask;
         }
 
+        public Task<int> ShowActionSheetAsync(string title, IReadOnlyList<string> options, string cancelText = "取消")
+        {
+            LastActionSheetTitle = title;
+            LastActionSheetOptions = options;
+            ActionSheetCallCount++;
+            return Task.FromResult(ActionSheetResult);
+        }
+
+        /// <summary>
+        /// 动作表返回的下标；默认 -1（取消）。
+        /// </summary>
+        public int ActionSheetResult { get; set; } = -1;
+
+        /// <summary>
+        /// 动作表被调用的次数。
+        /// </summary>
+        public int ActionSheetCallCount { get; private set; }
+
+        /// <summary>
+        /// 最近一次动作表的标题。
+        /// </summary>
+        public string LastActionSheetTitle { get; private set; }
+
+        /// <summary>
+        /// 最近一次动作表的选项。
+        /// </summary>
+        public IReadOnlyList<string> LastActionSheetOptions { get; private set; }
+
         public Task<string> ShowQuerySqlBuilderAsync(IMapLayerInfo layer)
         {
             return Task.FromResult<string>(null);

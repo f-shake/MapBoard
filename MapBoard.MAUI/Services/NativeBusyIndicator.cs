@@ -19,8 +19,6 @@ namespace MapBoard.Services
     /// </remarks>
     public sealed class NativeBusyIndicator
     {
-        private static readonly Lazy<NativeBusyIndicator> instance = new(() => new NativeBusyIndicator());
-
         private AlertDialog dialog;
         private TextView messageView;
         private bool closeRequested;
@@ -31,8 +29,6 @@ namespace MapBoard.Services
         /// 否则会把这个标记留给下一次无关的 Show，导致快进快出一次之后，长任务永久没有进度框。
         /// </summary>
         private int queuedShows;
-
-        public static NativeBusyIndicator Instance => instance.Value;
 
         /// <summary>
         /// 显示或更新提示文案。

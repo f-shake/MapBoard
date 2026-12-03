@@ -62,6 +62,15 @@ namespace MapBoard.Presentation.Services
         Task ShowErrorsAsync(string title, ICollection<ItemsOperationError> errors);
 
         /// <summary>
+        /// 动作表：把一组动作列出来让用户点一个。用户取消时返回 -1。
+        /// </summary>
+        /// <remarks>
+        /// B11 加的：安卓原生的 <c>DisplayActionSheet</c> 是平台 API，ViewModel 不能直接调；
+        /// 桌面端用现有的选择项对话框实现，行为不变。
+        /// </remarks>
+        Task<int> ShowActionSheetAsync(string title, IReadOnlyList<string> options, string cancelText = "取消");
+
+        /// <summary>
         /// 弹出 SQL 条件构造对话框。用户取消时返回 null，否则返回拼好的 WHERE 子句。
         /// </summary>
         Task<string> ShowQuerySqlBuilderAsync(IMapLayerInfo layer);

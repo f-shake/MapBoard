@@ -1,16 +1,11 @@
-using Esri.ArcGISRuntime.Mapping;
 using MapBoard.Mapping;
-using MapBoard.Mapping.Model;
 using MapBoard.Model;
-using MapBoard.ViewModels;
+using MapBoard.Presentation.ViewModels.Mobile;
 using MapBoard.Views.Hosting;
-using Microsoft.Extensions.Logging;
-using System.Diagnostics;
-using Application = Microsoft.Maui.Controls.Application;
-using Switch = Microsoft.Maui.Controls.Switch;
-using MapBoard.Util;
-using System.Reflection.Metadata;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Maui.Controls;
+using System;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace MapBoard.Views;
 
@@ -22,6 +17,13 @@ public partial class BaseLayerView : ContentView, ISidePanel
 
     public bool Standalone => false;
 
+    /// <summary>
+    /// åœ°å›¾æ§ä»¶ã€‚XAML é‡Œå£°æ˜çš„å­è§†å›¾ä¸èƒ½æ„é€ æ³¨å…¥ï¼Œç”± <see cref="MainPage"/> åˆ›å»ºåèµ‹å€¼ã€‚
+    /// </summary>
+    public MainMapView MapView { get; set; }
+
+    private BaseLayerViewModel ViewModel => BindingContext as BaseLayerViewModel;
+
     public BaseLayerView()
     {
         InitializeComponent();
@@ -29,12 +31,13 @@ public partial class BaseLayerView : ContentView, ISidePanel
 
     public void OnPanelClosed()
     {
-        (BindingContext as BaseLayerViewViewModel).Save();
+        ViewModel?.Save();
     }
 
     public void OnPanelOpening()
     {
-        BindingContext ??= new BaseLayerViewViewModel();
+        // å¯åŠ¨æœŸåœ°å›¾åŠ è½½å¯èƒ½æŠŠé»˜è®¤åº•å›¾è¿½åŠ è¿›è®¾ç½®ï¼Œè€Œ ViewModel æ˜¯å¯åŠ¨æœŸæ„é€ çš„ï¼Œæ‰“å¼€é¢æ¿æ—¶é‡æ–°è¯»ä¸€æ¬¡
+        ViewModel?.ReloadFromSettings();
     }
 
     private async void AddNewBaseLayerButton_Clicked(object sender, EventArgs e)
@@ -43,10 +46,16 @@ public partial class BaseLayerView : ContentView, ISidePanel
     }
 
     /// <summary>
-    /// ĞÂÔö»òĞŞ¸Äµ×Í¼¡£Ô­Éú¶Ô»°¿ò³ĞÔØ¡°Ãû³Æ + µØÖ·¡±Á½ĞĞÄÚÈİ£¬Ğ£ÑéÊ§°ÜÊ±±£³Ö¶Ô»°¿ò´ò¿ª¡£
+    /// æ–°å¢æˆ–ä¿®æ”¹åº•å›¾ã€‚åŸç”Ÿå¯¹è¯æ¡†æ‰¿è½½â€œåç§° + åœ°å€â€ä¸¤è¡Œå†…å®¹ï¼Œæ ¡éªŒå¤±è´¥æ—¶ä¿æŒå¯¹è¯æ¡†æ‰“å¼€ã€‚
     /// </summary>
     private async Task ShowBaseLayerDialogAsync(bool modify, BaseLayerInfo modifyingBaseLayer = null)
     {
+        BaseLayerViewModel viewModel = ViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+
         var nameEntry = new Entry
         {
             Text = modify ? modifyingBaseLayer.Name : string.Empty,
@@ -68,11 +77,11 @@ public partial class BaseLayerView : ContentView, ISidePanel
             Padding = new Thickness(24, 8, 24, 0),
             Spacing = 4,
         };
-        content.Add(new Label { Text = "Ãû³Æ" });
+        content.Add(new Label { Text = "åç§°" });
         content.Add(nameEntry);
         content.Add(new Label
         {
-            Text = "µØÖ·",
+            Text = "åœ°å€",
             Margin = new Thickness(0, 8, 0, 0),
         });
         content.Add(addressEditor);
@@ -80,142 +89,150 @@ public partial class BaseLayerView : ContentView, ISidePanel
 
         var options = new DialogOptions
         {
-            Title = modify ? "ĞŞ¸Äµ×Í¼" : "ĞÂÔöµ×Í¼",
+            Title = modify ? "ä¿®æ”¹åº•å›¾" : "æ–°å¢åº•å›¾",
             Cancelable = true,
-            PrimaryText = "È·¶¨",
-            SecondaryText = "È¡Ïû",
+            PrimaryText = "ç¡®å®š",
+            SecondaryText = "å–æ¶ˆ",
         };
 
         await NativeDialogHost.ShowAsync(content, options, async () =>
         {
-            var name = nameEntry.Text;
-            var url = addressEditor.Text;
-            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(url))
+            string name = nameEntry.Text;
+            string url = addressEditor.Text;
+            string error = viewModel.ValidateBaseLayer(name, url, modify ? modifyingBaseLayer : null);
+            if (error != null)
             {
-                errorLabel.Text = "Ãû³ÆºÍµØÖ·¶¼±ØĞëÌîĞ´";
-                errorLabel.IsVisible = true;
-                return false;
-            }
-
-            var viewModel = BindingContext as BaseLayerViewViewModel;
-            if (viewModel.BaseLayers.Any(p => p.Name == name)
-                && (!modify || modifyingBaseLayer.Name != name))
-            {
-                errorLabel.Text = "¸ÃÃû³ÆµÄµ×Í¼ÒÑ´æÔÚ";
+                errorLabel.Text = error;
                 errorLabel.IsVisible = true;
                 return false;
             }
 
             if (modify)
             {
-                await ModifyLayerAsync(modifyingBaseLayer, name, url);
+                await ModifyLayerAsync(viewModel, modifyingBaseLayer, name, url);
             }
             else
             {
-                await AddLayerAsync(name, url);
+                await AddLayerAsync(viewModel, name, url);
             }
 
             return true;
         });
     }
 
-    private async Task AddLayerAsync(string name, string url)
+    private async Task AddLayerAsync(BaseLayerViewModel viewModel, string name, string url)
     {
-        var handle = ProgressPopup.Show("ÕıÔÚÌí¼Óµ×Í¼");
-        try
+        MainMapView mapView = RequireMapView();
+        await viewModel.AddBaseLayerAsync(name, url, async baseLayer =>
         {
-            var baseLayer = new BaseLayerInfo()
-            {
-                Name = name,
-                Path = url,
-                Type = BaseLayerType.WebTiledLayer
-            };
-            (BindingContext as BaseLayerViewViewModel).BaseLayers.Insert(0, baseLayer);
-            await MapViewHelper.AddLayerAsync(MainMapView.Current.Map.Basemap, baseLayer, true);
-        }
-        catch (Exception ex)
-        {
-            await MainPage.Current.DisplayAlert("Ìí¼ÓÊ§°Ü", ex.Message, "È·¶¨");
-        }
-        finally
-        {
-            handle.Close();
-        }
+            await MapViewHelper.AddLayerAsync(mapView.Map.Basemap, baseLayer, true);
+        });
     }
 
-    private async Task ModifyLayerAsync(BaseLayerInfo baseLayer, string name, string url)
+    private async Task ModifyLayerAsync(BaseLayerViewModel viewModel, BaseLayerInfo baseLayer, string name, string url)
     {
-        var handle = ProgressPopup.Show("ÕıÔÚĞŞ¸Äµ×Í¼");
-        try
+        if (baseLayer == null)
         {
-            (BindingContext as BaseLayerViewViewModel).Save();
-            var esriBaseLayers = MainMapView.Current.Map.Basemap.BaseLayers;
-            var esriBaseLayer = esriBaseLayers.First(p => p.Name == baseLayer.Name);
-            int index = esriBaseLayers.IndexOf(esriBaseLayer);
-            esriBaseLayers.RemoveAt(index);
-            baseLayer.Name = name;
-            baseLayer.Path = url;
-            await MapViewHelper.AddLayerAsync(MainMapView.Current.Map.Basemap, baseLayer, true, index);
+            return;
         }
-        catch (Exception ex)
+
+        MainMapView mapView = RequireMapView();
+        // è§†å›¾å…ˆè®°ä½æ—§åå­—ï¼šViewModel ä¼šæŠŠ baseLayer.Name æ”¹æˆæ–°åå­—ï¼Œä¹‹åè¦æŒ‰æ—§åå­—æ‰¾åœ°å›¾é‡Œçš„åº•å›¾
+        string oldName = baseLayer.Name;
+        await viewModel.ModifyBaseLayerAsync(baseLayer, name, url,
+            layer => ApplyModifiedLayerToMapAsync(mapView, oldName, layer));
+    }
+
+    private static async Task ApplyModifiedLayerToMapAsync(MainMapView mapView, string oldName, BaseLayerInfo baseLayer)
+    {
+        var esriBaseLayers = mapView.Map.Basemap.BaseLayers;
+        var oldLayer = esriBaseLayers.FirstOrDefault(p => p.Name == oldName);
+        int index = oldLayer == null ? -1 : esriBaseLayers.IndexOf(oldLayer);
+        if (oldLayer != null)
         {
-            await MainPage.Current.DisplayAlert("Ìí¼ÓÊ§°Ü", ex.Message, "È·¶¨");
+            esriBaseLayers.Remove(oldLayer);
         }
-        finally
-        {
-            handle.Close();
-        }
+
+        await MapViewHelper.AddLayerAsync(mapView.Map.Basemap, baseLayer, true, index);
     }
 
     private void LayerVisibleSwitch_Toggled(object sender, ToggledEventArgs e)
     {
-        var view = sender as Switch;
-        if (view.BindingContext is BaseLayerInfo baseLayer)
+        if (sender is not Switch switchControl || switchControl.BindingContext is not BaseLayerInfo baseLayer)
         {
-            var esriBaseLayer = MainMapView.Current.Map.Basemap.BaseLayers.FirstOrDefault(p => p.Name == baseLayer.Name);
-            if (esriBaseLayer != null)
-            {
-                esriBaseLayer.IsVisible = baseLayer.Visible;
-            }
+            return;
+        }
+
+        MainMapView mapView = MapView;
+        if (mapView?.Map?.Basemap == null)
+        {
+            return;
+        }
+
+        var esriBaseLayer = mapView.Map.Basemap.BaseLayers.FirstOrDefault(p => p.Name == baseLayer.Name);
+        if (esriBaseLayer != null)
+        {
+            esriBaseLayer.IsVisible = baseLayer.Visible;
         }
     }
 
     private async void BaseLayerCollection_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        var collectionView = sender as CollectionView;
-        if (collectionView == null || e.CurrentSelection.Count == 0)
+        if (sender is not CollectionView collectionView || e.CurrentSelection.Count == 0)
         {
             return;
         }
 
-        var baseLayer = e.CurrentSelection[0] as BaseLayerInfo;
+        BaseLayerInfo baseLayer = e.CurrentSelection[0] as BaseLayerInfo;
         collectionView.SelectedItem = null;
         if (baseLayer == null)
         {
             return;
         }
 
-        string deleteText = "É¾³ı";
-        string modifyText = "ĞŞ¸Ä";
-        var result = await MainPage.Current.DisplayActionSheet("µ×Í¼²Ù×÷", "È¡Ïû", null, deleteText, modifyText);
-        if (result == deleteText)
+        BaseLayerViewModel viewModel = ViewModel;
+        if (viewModel == null)
         {
-            (BindingContext as BaseLayerViewViewModel).BaseLayers.Remove(baseLayer);
-            var esriBaseLayer = MainMapView.Current.Map.Basemap.BaseLayers.First(p => p.Name == baseLayer.Name);
-            MainMapView.Current.Map.Basemap.BaseLayers.Remove(esriBaseLayer);
+            return;
         }
-        else if (result == modifyText)
+
+        await viewModel.HandleLayerActionAsync(
+            baseLayer,
+            () => ShowBaseLayerDialogAsync(true, baseLayer),
+            RemoveLayerFromMap);
+    }
+
+    private void RemoveLayerFromMap(BaseLayerInfo baseLayer)
+    {
+        var esriBaseLayers = MapView?.Map?.Basemap?.BaseLayers;
+        if (esriBaseLayers == null)
         {
-            await ShowBaseLayerDialogAsync(true, baseLayer);
+            return;
+        }
+
+        var esriBaseLayer = esriBaseLayers.FirstOrDefault(p => p.Name == baseLayer.Name);
+        if (esriBaseLayer != null)
+        {
+            esriBaseLayers.Remove(esriBaseLayer);
         }
     }
 
     private async void ClearCache_Tapped(object sender, TappedEventArgs e)
     {
-        if (await MainPage.Current.DisplayAlert("Çå³ı»º´æ", "ÊÇ·ñÇå³ıËùÓĞµ×Í¼»º´æ£¿", "ÊÇ", "·ñ"))
+        BaseLayerViewModel viewModel = ViewModel;
+        if (viewModel == null)
         {
-            await TileCacheDbContext.ClearCacheAsync();
-            await MainPage.Current.DisplayAlert("Çå³ı»º´æ", "»º´æÒÑÇå¿Õ", "¹Ø±Õ");
+            return;
         }
+
+        await viewModel.ClearCacheAsync(() => TileCacheDbContext.ClearCacheAsync());
+    }
+
+    /// <summary>
+    /// åœ°å›¾æ§ä»¶ç”±çˆ¶è§†å›¾æ³¨å…¥ï¼›æ²¡æ³¨å…¥è¯´æ˜æ¥çº¿æ¼äº†ï¼Œç›´æ¥æŠ›å‡ºè€Œä¸æ˜¯é™é»˜ä»€ä¹ˆéƒ½ä¸å‘ç”Ÿã€‚
+    /// </summary>
+    private MainMapView RequireMapView()
+    {
+        return MapView ?? throw new InvalidOperationException("åº•å›¾é¢æ¿å°šæœªæ³¨å…¥åœ°å›¾è§†å›¾");
     }
 }

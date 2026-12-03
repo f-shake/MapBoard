@@ -4,12 +4,12 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:m="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
-    xmlns:vm="clr-namespace:MapBoard.ViewModels"
-    x:DataType="{x:Type vm:BaseLayerViewViewModel}">
+    xmlns:vm="clr-namespace:MapBoard.Presentation.ViewModels.Mobile;assembly=MapBoard.Presentation"
+    x:DataType="{x:Type vm:BaseLayerViewModel}" SafeAreaEdges="None">
 
     <Grid
         Margin="8"
-        RowDefinitions="*,8,Auto,8,Auto">
+        RowDefinitions="*,8,Auto,8,Auto" SafeAreaEdges="None">
         <CollectionView
             ItemSizingStrategy="MeasureAllItems"
             ItemsSource="{Binding BaseLayers}"
@@ -29,7 +29,7 @@
                     <Grid
                         Padding="8"
                         ColumnDefinitions="*,8,Auto"
-                        RowDefinitions="Auto,8,Auto">
+                        RowDefinitions="Auto,8,Auto" SafeAreaEdges="None">
                         <Label
                             FontAttributes="Bold"
                             Text="{Binding Name}" />
