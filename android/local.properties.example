@@ -1,0 +1,9 @@
+# 复制成 local.properties 后填写；local.properties 已在 .gitignore 里，不入库。
+sdk.dir=C\:\\Android\\sdk
+
+# 发布签名，相对 android/ 解析。四项必须同时填齐，否则 assembleRelease 在配置期直接失败；
+# 只做 debug 构建时不填也可以。
+mapboard.keystoreFile=../MapBoard.MAUI/keys/key.keystore
+mapboard.keystoreAlias=key0
+mapboard.storePassword=
+mapboard.keyPassword=

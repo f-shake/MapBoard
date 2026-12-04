@@ -1,0 +1,15 @@
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+.kotlin/
+captures/
+*.hprof
+.idea/
+
+# 仓库根的 [Dd]ebug/、[Rr]elease/ 会误伤 Gradle 的源集目录；下级规则可以覆盖上级
+!app/src/debug/
+!app/src/debug/**
+!app/src/release/
+!app/src/release/**

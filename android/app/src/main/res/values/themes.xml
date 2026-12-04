@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色值在 values-night 里覆盖；系统栏由 MainActivity 的 enableEdgeToEdge() 处理，主题不再写栏色 -->
+    <style name="Theme.MapBoard" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

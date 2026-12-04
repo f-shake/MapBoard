@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">地图画板</string>
+
+    <!-- 主屏（A1 占位） -->
+    <string name="map_screen_title">地图画板</string>
+    <string name="map_placeholder_title">地基已就绪</string>
+    <string name="map_placeholder_body">地图与图层将在 A2 接入</string>
+    <string name="map_version_line">%1$s（%2$d）· %3$s</string>
+    <string name="action_diagnostics">诊断</string>
+    <string name="action_open_diagnostics">打开诊断</string>
+    <string name="action_open_spike">地图探针</string>
+    <string name="action_back">返回</string>
+
+    <!-- 诊断页 -->
+    <string name="diagnostics_title">诊断</string>
+    <string name="diagnostics_section_app">应用</string>
+    <string name="diagnostics_version">版本</string>
+    <string name="diagnostics_version_code">版本码</string>
+    <string name="diagnostics_build_type">构建类型</string>
+    <string name="diagnostics_application_id">应用 ID</string>
+    <string name="diagnostics_section_logs">日志</string>
+    <string name="diagnostics_log_directory">日志目录</string>
+    <string name="diagnostics_log_size">日志大小</string>
+    <string name="diagnostics_log_not_writable">日志不可写</string>
+    <string name="diagnostics_action_copy_log_path">复制日志路径</string>
+    <string name="diagnostics_action_clear_logs">清空日志</string>
+    <string name="diagnostics_log_path_clip_label">日志路径</string>
+    <string name="diagnostics_section_crash">崩溃</string>
+    <string name="diagnostics_pending_crash">待提示崩溃</string>
+    <string name="diagnostics_pending_crash_count">%1$d 条</string>
+    <string name="diagnostics_last_crash_time">最近崩溃时间</string>
+    <string name="diagnostics_empty_value">无</string>
+    <string name="diagnostics_section_debug">调试</string>
+    <string name="diagnostics_action_test_crash">触发测试崩溃</string>
+    <string name="diagnostics_clear_logs_title">清空日志</string>
+    <string name="diagnostics_clear_logs_message">将删除全部日志文件（含轮转出来的历史文件），是否继续？</string>
+    <string name="debug_crash_message">A1 诊断用崩溃</string>
+
+    <!-- 通用按钮与提示 -->
+    <string name="action_confirm">确定</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_close">关闭</string>
+    <string name="action_copy_details">复制详情</string>
+    <string name="message_log_path_copied">已复制到剪贴板</string>
+    <string name="message_logs_cleared">已清空 %1$d 个日志文件</string>
+
+    <!-- 崩溃提示 -->
+    <string name="crash_dialog_title">上次运行发生崩溃</string>
+    <string name="crash_dialog_time">时间：%1$s</string>
+    <string name="crash_dialog_exception">异常：%1$s：%2$s</string>
+    <string name="crash_dialog_location">位置：%1$s</string>
+    <string name="crash_dialog_copied">已复制到剪贴板</string>
+    <string name="crash_clip_label">崩溃详情</string>
+</resources>

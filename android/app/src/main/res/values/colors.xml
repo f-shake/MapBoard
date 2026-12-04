@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与 Compose 色板的 background 保持一致，避免启动瞬间闪白/闪黑 -->
+    <color name="window_background">#F6FBF6</color>
+    <color name="window_background_dark">#0F1511</color>
+    <color name="ic_launcher_background">#1D8348</color>
+</resources>

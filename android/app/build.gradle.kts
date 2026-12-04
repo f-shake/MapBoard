@@ -1,0 +1,173 @@
+import java.util.Properties
+import javax.xml.parsers.DocumentBuilderFactory
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
+}
+
+// 版本号只从仓库根的 Directory.Build.props 读，安卓侧不复制一份
+val buildPropsFile = rootProject.file("../Directory.Build.props")
+check(buildPropsFile.exists()) { "找不到 $buildPropsFile：安卓版本号必须来自仓库根 Directory.Build.props" }
+val propsDoc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = false }
+    .newDocumentBuilder().parse(buildPropsFile)
+
+fun prop(name: String): String {
+    val nodes = propsDoc.getElementsByTagName(name)
+    check(nodes.length > 0) { "Directory.Build.props 缺少 <$name>" }
+    return nodes.item(0).textContent.trim()
+}
+
+val mapBoardVersion = prop("MapBoardReleaseVersion")
+val mapBoardVersionCodeRaw = prop("MapBoardVersionCode")
+val mapBoardVersionCode = mapBoardVersionCodeRaw.toIntOrNull()
+    ?: throw GradleException("Directory.Build.props 的 MapBoardVersionCode 不是整数：$mapBoardVersionCodeRaw")
+
+// 签名只从 android/local.properties 读；缺项时 debug 不受影响，release 直接失败
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val signingKeyNames = listOf(
+    "mapboard.keystoreFile",
+    "mapboard.keystoreAlias",
+    "mapboard.storePassword",
+    "mapboard.keyPassword",
+)
+val hasReleaseSigning = signingKeyNames.all { !localProps.getProperty(it).isNullOrBlank() }
+val presentSigningKeys = signingKeyNames.filter { !localProps.getProperty(it).isNullOrBlank() }
+
+android {
+    namespace = "com.fshake.mapboard"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.fshake.mapboard"
+        minSdk = 28
+        targetSdk = 36
+        versionCode = mapBoardVersionCode
+        versionName = mapBoardVersion
+        // 探针状态区要显示 SDK 版本，禁止在源码里写死
+        buildConfigField("String", "ESRI_VERSION", "\"${libs.versions.esri.get()}\"")
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(localProps.getProperty("mapboard.keystoreFile"))
+                storePassword = localProps.getProperty("mapboard.storePassword")
+                keyAlias = localProps.getProperty("mapboard.keystoreAlias")
+                keyPassword = localProps.getProperty("mapboard.keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    lint {
+        abortOnError = true
+        // 没有 baseline：任何新增 warning 都让门禁失败（0 warning 是当前状态）
+        warningsAsErrors = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_21)
+    }
+}
+
+gradle.taskGraph.whenReady {
+    // 只看真正打 release 包的任务；AGP 还有 bundleLibRuntimeToDirRelease 这类中间任务，不能被误判
+    val wantsRelease = allTasks.any { task ->
+        task.name == "assembleRelease" || task.name == "bundleRelease"
+    }
+    if (!wantsRelease) {
+        return@whenReady
+    }
+    // 签名问题只在真要打 release 时检查：debug 构建不能被模板里填了一半的 local.properties 拖垮
+    if (!hasReleaseSigning) {
+        val missing = signingKeyNames.filter { localProps.getProperty(it).isNullOrBlank() }
+        throw GradleException(
+            if (presentSigningKeys.isEmpty()) {
+                "缺少 release 签名：请在 android/local.properties 填写 " +
+                    "mapboard.keystoreFile / mapboard.keystoreAlias / mapboard.storePassword / mapboard.keyPassword"
+            } else {
+                "release 签名配置不完整，缺少：${missing.joinToString(" / ")}（见 android/local.properties）"
+            },
+        )
+    }
+    val keystore = rootProject.file(localProps.getProperty("mapboard.keystoreFile"))
+    if (!keystore.isFile) {
+        throw GradleException(
+            "找不到签名文件：${keystore.absolutePath}（见 android/local.properties 的 mapboard.keystoreFile）",
+        )
+    }
+}
+
+dependencies {
+    implementation(project(":domain"))
+    implementation(project(":data"))
+
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.graphics)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
+
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.navigation.compose)
+    implementation(libs.hilt.nav.compose)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+
+    implementation(libs.timber)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+
+    // 地图只进 debug：A1 只做探针，release 包不带 Esri
+    debugImplementation(libs.esri.maps)
+    debugImplementation(libs.esri.geoview.compose)
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
+}
