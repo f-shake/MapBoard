@@ -11,6 +11,26 @@ namespace MapBoard.Tests.Query
     /// </summary>
     public class QuerySqlBuilderTests
     {
+        [Fact]
+        public void Build_SecondItemWithNullLogicalOperator_TreatsAsAnd()
+        {
+            var first = CreateItem(FieldInfoType.Text, "Name", StringSqlOperator.EqualTo, "a");
+            var second = CreateItem(FieldInfoType.Text, "Name", StringSqlOperator.EqualTo, "b");
+            second.LogicalOperator = null;
+
+            Assert.Equal("Name = 'a' AND Name = 'b'", QuerySqlBuilder.Build(new[] { first, second }));
+        }
+
+        [Fact]
+        public void LogicalOperator_NullWriteBack_PreservesPreviousValue()
+        {
+            var item = new SqlWhereClauseItem { LogicalOperator = SqlLogicalOperator.Or };
+
+            item.LogicalOperator = null;
+
+            Assert.Equal(SqlLogicalOperator.Or, item.LogicalOperator);
+        }
+
         private static SqlWhereClauseItem CreateItem(FieldInfoType type, string name, System.Enum @operator, string value)
         {
             var item = new SqlWhereClauseItem

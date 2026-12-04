@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -23,7 +23,7 @@ namespace MapBoard.Query
                 // 处理逻辑运算符前缀
                 if (i > 0)
                 {
-                    sb.Append(' ').Append(item.LogicalOperator.ToString().ToUpper()).Append(' ');
+                    sb.Append(' ').Append((item.LogicalOperator ?? SqlLogicalOperator.And).ToString().ToUpper()).Append(' ');
                 }
 
                 // 处理特殊NULL判断

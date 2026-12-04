@@ -11,7 +11,7 @@ namespace MapBoard.Query
     {
         private FieldInfo fieldValue;
         private bool isFirstItem;
-        private SqlLogicalOperator logicalOperator = SqlLogicalOperator.And;
+        private SqlLogicalOperator? logicalOperator = SqlLogicalOperator.And;
         private string value;
         private Enum valueOperator;
 
@@ -43,11 +43,31 @@ namespace MapBoard.Query
             }
         }
 
-        public SqlLogicalOperator LogicalOperator
+        /// <summary>
+        /// 与上一条件之间的逻辑运算符。可空是为了接住 MAUI Picker 的 null 写回。
+        /// </summary>
+        /// <remarks>
+        /// MAUI 的 Picker 在弹出选择器后会把 <c>SelectedItem</c> 置回 null。如果属性声明为非空枚举，
+        /// 这次写回会因类型转换失败而记一条绑定失败；如果允许 null 覆盖，用户已选的“或”又会被静默改掉。
+        /// 所以这里忽略 null 写回，并主动通知一次，让绑定把当前值重新推回 Picker。
+        /// 拼接 SQL 时 null 按“且”处理（见 <see cref="QuerySqlBuilder"/>）。
+        /// </remarks>
+        public SqlLogicalOperator? LogicalOperator
         {
             get => logicalOperator;
             set
             {
+                if (value is null)
+                {
+                    OnPropertyChanged();
+                    return;
+                }
+
+                if (logicalOperator == value)
+                {
+                    return;
+                }
+
                 logicalOperator = value;
                 OnPropertyChanged();
             }

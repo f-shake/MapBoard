@@ -105,7 +105,11 @@ namespace MapBoard.Services
                     started.TrySetResult(true);
                 }
             };
+            // 启动失败时 TrackService 会先 Stop 再抛 Faulted；只等 RunningChanged 会白等 15 秒再报超时，
+            // 把真正的失败原因盖掉。这里同时监听 Faulted，拿到异常立刻结束等待。
+            EventHandler<Exception> onFaulted = (_, ex) => started.TrySetException(ex);
             RunningChanged += onRunningChanged;
+            Faulted += onFaulted;
             try
             {
                 activity.StartTrackService();
@@ -117,6 +121,9 @@ namespace MapBoard.Services
                     pendingResumeGpx = null;
                     throw new TimeoutException("启动轨迹记录超时，请稍后重试");
                 }
+
+                // 已启动就正常返回；启动失败时把 Faulted 里的原始异常抛给调用方
+                await started.Task;
             }
             catch
             {
@@ -126,6 +133,7 @@ namespace MapBoard.Services
             finally
             {
                 RunningChanged -= onRunningChanged;
+                Faulted -= onFaulted;
             }
         }
 

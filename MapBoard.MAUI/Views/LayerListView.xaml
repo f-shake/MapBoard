@@ -13,7 +13,7 @@
             x:Key="LayerListDataTemplate"
             x:DataType="{x:Type mmm:MapLayerInfo}">
             <Grid
-                Padding="8"
+                Padding="8,2"
                 ColumnDefinitions="*,8,Auto" SafeAreaEdges="None">
                 <Grid.GestureRecognizers SafeAreaEdges="None">
                     <TapGestureRecognizer Tapped="LayerRow_Tapped" />
@@ -26,7 +26,9 @@
                     VerticalOptions="Center" />
                 <Switch
                     Grid.Column="2"
-                    IsToggled="{Binding LayerVisible}" />
+                    HeightRequest="36"
+                    IsToggled="{Binding LayerVisible}"
+                    VerticalOptions="Center" />
             </Grid>
         </DataTemplate>
     </ContentView.Resources>
@@ -60,7 +62,7 @@
             <CollectionView.GroupHeaderTemplate>
                 <DataTemplate x:DataType="{x:Type vm:LayerGroupList}">
                     <Grid
-                        Padding="8,10,8,4"
+                        Padding="8,14,8,4"
                         ColumnDefinitions="*,Auto" SafeAreaEdges="None">
                         <Grid.GestureRecognizers SafeAreaEdges="None">
                             <TapGestureRecognizer Tapped="GroupHeader_Tapped" />

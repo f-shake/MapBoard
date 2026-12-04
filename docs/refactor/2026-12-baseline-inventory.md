@@ -230,3 +230,19 @@ D25~D43 中与“本轮不做性能专项”不冲突：这些都是正确性/�
 
 
 
+
+---
+
+## 附：2026-12-03 安卓真机补测与 12-04 收尾
+
+> 完整报告见 [2026-12-android-device-test-report.md](2026-12-android-device-test-report.md)。设备：小米平板 6 Pro（Android 15 / arm64，Wi-Fi 版，无 GPS provider）+ AVD `MapBoard_API36`。
+
+- **D91（真机发现，已修）**：Wi-Fi 版平板没有 `gps` provider，`TrackServiceAndroidImpl.BeginListening` 硬编码 `LocationManager.GpsProvider`，点“开始记录”直接弹“轨迹记录失败 / provider "gps" does not exist”；`LocationDataSourceAndroidImpl` 同样先请求 GPS、异常后整个 try 中断，融合定位未请求，地图定位也失败。复核后调整修复：轨迹服务用 `GetProviders` + `IsProviderEnabled(fused)` 探针选提供者，定位总开关关闭时退回“存在就注册”；真机复测后改为同时向 GPS/融合/网络注册（小米平板的 fused 可注册但不回调）；定位数据源逐个直接请求 GPS/融合/网络并各自 try/catch，GNSS 注册失败时 GPS 点直接上屏；`MobileLocationProvidersTests` 9 条单测。
+- **D92（真机发现，已修）**：打开“图层查询”后绑定汇总 `ours=1`——首行隐藏的逻辑运算符 Picker 双向绑定把 `SelectedItem=null` 写回非空枚举 `SqlLogicalOperator`。修复：`LogicalOperator` 改为可空，null 写回被 setter 忽略并主动通知绑定重推原值（不报绑定错，也不覆盖已选的“或”）；`QuerySqlBuilder` 对 null 按“且”处理，补 2 条单测。
+- **D93（真机发现，已修）**：属性编辑清空数字框（如“状态”删空）后绑定汇总 `ours=1`——`Entry.Text` 双向绑定把 `""` 写回 `long?`/`double?`/`DateTime?` 失败。修复：`EmptyStringToNullConverter`（空串→null）用于三个 Entry。
+- **轨迹启动失败路径（复核新增，已修）**：`TrackServiceAdapter` 同时监听 `Faulted` 快失败，不再白等 15 秒后弹误导性超时；`TrackViewModel` 启动期间跳过 Faulted 提示，避免同一次失败弹两个对话框。
+- **诊断改进**：`BindingFailureCollector` 明细行补 `target=目标属性`，否则只看到 MAUI 未格式化的 `'{0}' cannot be converted to type '{1}'`。
+- **图层面板视觉（12-04）**：行高 64dp→40dp（160px→100px @400dpi）、组头留白拉开、开关开态把手 `#14532D`（由 `SwitchHandler.Mapper` 按 `IsToggled` 设置，不依赖 VisualState）；深色主题开态轨道恢复为主色绿。
+- **Release 与数据（12-04）**：同证书原地替换平板正式包 `com.autod.mapboard.maui`（`firstInstallTime` 保持 2023-10-10），旧包备份到 `C:\Running\android-test\installed-release.apk`；导入 `sample.mbmpkg`（27 图层）。当前正式包与 `publish` 均为 12-04 19:49/19:50 构建，不含把手最终修复，待重出。
+- **修复后验证**：阶段四最终代码全量单测 854 通过、`verify.ps1` 10/10；模拟器诊断包启动/查询弹窗/清空数字框后 sleep 汇总均 `ours=0`；模拟器 GPS 路径轨迹记录通过（前台服务 `isForeground=true`、5 点 334 m、GPX 1918 B/10 trkpt）；Release 空底图 janky 2.65%、27 图层 33.7%。
+- **未验/受限**：清单遗留 B10-C2/C7/C8/D4、B10.1-C3/B5/G5；“继续上次”续写；无 GPS 真机的 D91 复验；uibar 像素断言（模拟器无外网）；27 图层拖动性能；Release 最终包重出与替换。

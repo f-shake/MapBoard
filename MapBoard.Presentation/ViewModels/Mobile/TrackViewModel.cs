@@ -45,6 +45,12 @@ namespace MapBoard.Presentation.ViewModels.Mobile
 
         private bool isLoadingGpxFiles;
 
+        /// <summary>
+        /// 是否正在等待“开始记录”返回。启动失败时 Faulted 事件会先于开始命令的异常返回触发，
+        /// 这里吞掉那次提示，避免同一次失败弹两个对话框（由 <see cref="StartAsync"/> 统一报错）。
+        /// </summary>
+        private bool isStartingTrack;
+
         public TrackViewModel(
             ITrackService trackService,
             IMobileStoragePaths storagePaths,
@@ -405,6 +411,7 @@ namespace MapBoard.Presentation.ViewModels.Mobile
 
         private async Task StartAsync()
         {
+            isStartingTrack = true;
             try
             {
                 await trackService.StartAsync();
@@ -414,6 +421,10 @@ namespace MapBoard.Presentation.ViewModels.Mobile
             catch (Exception ex)
             {
                 await dialogs.ShowErrorAsync(ex.Message, null, "开始记录轨迹失败");
+            }
+            finally
+            {
+                isStartingTrack = false;
             }
         }
 
@@ -439,6 +450,7 @@ namespace MapBoard.Presentation.ViewModels.Mobile
             }
 
             trackService.ResumeGpx = GpxFiles[0].FilePath;
+            isStartingTrack = true;
             try
             {
                 using (loading.Begin("正在加载轨迹"))
@@ -451,6 +463,10 @@ namespace MapBoard.Presentation.ViewModels.Mobile
             catch (Exception ex)
             {
                 await dialogs.ShowErrorAsync(ex.Message, null, "开始记录轨迹失败");
+            }
+            finally
+            {
+                isStartingTrack = false;
             }
         }
 
@@ -667,6 +683,13 @@ namespace MapBoard.Presentation.ViewModels.Mobile
 
         private void TrackService_Faulted(object sender, Exception ex)
         {
+            if (isStartingTrack)
+            {
+                // 启动阶段的失败由 StartAsync/ResumeAsync 的 catch 统一提示，这里只写调试日志
+                Debug.WriteLine($"开始记录轨迹失败：{ex.Message}");
+                return;
+            }
+
             _ = ShowFaultAsync(ex);
         }
 

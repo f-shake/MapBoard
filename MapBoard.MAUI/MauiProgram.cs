@@ -53,8 +53,54 @@ namespace MapBoard
             builder.Logging.AddDebug();
 #endif
             RegisterTileImageConverter();
+
+#if ANDROID
+            // MAUI 的 Switch 在“初始就绑定为开”时不会进入 On 视觉状态，把手会沿用关态颜色。
+            // 这里按 IsToggled 直接设置开态深绿把手；关态清掉本地值，交回样式（Gray400/Gray500）。
+            Microsoft.Maui.Handlers.SwitchHandler.Mapper.AppendToMapping("SwitchThumbColor", (handler, view) =>
+            {
+                if (view is Microsoft.Maui.Controls.Switch sw)
+                {
+                    sw.Loaded -= OnSwitchLoadedForThumb;
+                    sw.Loaded += OnSwitchLoadedForThumb;
+                    sw.Toggled -= OnSwitchToggledForThumb;
+                    sw.Toggled += OnSwitchToggledForThumb;
+                    ApplySwitchThumbColor(sw);
+                }
+            });
+#endif
             return builder.Build();
         }
+
+#if ANDROID
+        private static void OnSwitchLoadedForThumb(object sender, EventArgs e)
+        {
+            if (sender is Microsoft.Maui.Controls.Switch sw)
+            {
+                ApplySwitchThumbColor(sw);
+            }
+        }
+
+        private static void OnSwitchToggledForThumb(object sender, ToggledEventArgs e)
+        {
+            if (sender is Microsoft.Maui.Controls.Switch sw)
+            {
+                ApplySwitchThumbColor(sw);
+            }
+        }
+
+        private static void ApplySwitchThumbColor(Microsoft.Maui.Controls.Switch sw)
+        {
+            if (sw.IsToggled)
+            {
+                sw.ThumbColor = Color.FromArgb("#14532D");
+            }
+            else
+            {
+                sw.ClearValue(Microsoft.Maui.Controls.Switch.ThumbColorProperty);
+            }
+        }
+#endif
 
         /// <summary>
         /// 组合根：服务与 ViewModel 全部按单例/瞬态注册，页面与视图只通过构造注入或父视图赋值拿依赖。

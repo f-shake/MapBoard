@@ -130,7 +130,9 @@ if ($projects.Count -eq 0) {
 $mauiAvailable = Test-MauiWorkload
 $baseline = $null
 if (Test-Path $baselinePath) {
-    $baseline = Get-Content -Raw -Path $baselinePath | ConvertFrom-Json
+    # 显式按 UTF-8 读取：PowerShell 5.1 的 Get-Content 默认按系统代码页（GBK）解码，
+    # 基线若由 PowerShell 7 写入（无 BOM）会读成乱码并让 ConvertFrom-Json 抛 ArgumentException
+    $baseline = Get-Content -Raw -Encoding UTF8 -Path $baselinePath | ConvertFrom-Json
 }
 
 $results = New-Object System.Collections.Generic.List[object]

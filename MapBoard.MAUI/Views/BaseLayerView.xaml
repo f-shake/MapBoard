@@ -27,7 +27,7 @@
             <CollectionView.ItemTemplate>
                 <DataTemplate x:DataType="{x:Type m:BaseLayerInfo}">
                     <Grid
-                        Padding="8"
+                        Padding="8,4"
                         ColumnDefinitions="*,8,Auto"
                         RowDefinitions="Auto,8,Auto" SafeAreaEdges="None">
                         <Label

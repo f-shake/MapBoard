@@ -3,6 +3,7 @@
     x:Class="MapBoard.Views.Dialogs.AttributeListView"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:conv="clr-namespace:MapBoard.Converters"
     xmlns:local="clr-namespace:MapBoard.Views.Dialogs"
     xmlns:m="clr-namespace:MapBoard;assembly=MapBoard.Core"
     xmlns:mm="clr-namespace:MapBoard.Model;assembly=MapBoard.Model"
@@ -10,6 +11,7 @@
     x:DataType="vm:AttributeListViewModel" SafeAreaEdges="None">
     <ContentView.Resources SafeAreaEdges="None">
         <local:DateOnlyToDateTimeConverter x:Key="DateOnlyConverter" />
+        <conv:EmptyStringToNullConverter x:Key="EmptyStringToNull" />
     </ContentView.Resources>
 
     <Grid Padding="8" RowDefinitions="Auto" SafeAreaEdges="None">
@@ -35,7 +37,7 @@
                             <Entry
                                 IsVisible="False"
                                 Keyboard="Numeric"
-                                Text="{Binding IntValue}">
+                                Text="{Binding IntValue, Converter={StaticResource EmptyStringToNull}}">
                                 <Entry.Triggers>
                                     <DataTrigger
                                         Binding="{Binding Type}"
@@ -50,7 +52,7 @@
                             <Entry
                                 IsVisible="False"
                                 Keyboard="Numeric"
-                                Text="{Binding FloatValue}">
+                                Text="{Binding FloatValue, Converter={StaticResource EmptyStringToNull}}">
                                 <Entry.Triggers>
                                     <DataTrigger
                                         Binding="{Binding Type}"
@@ -78,7 +80,7 @@
                             </Entry>
                             <Entry
                                 IsVisible="False"
-                                Text="{Binding DateTimeValue}">
+                                Text="{Binding DateTimeValue, Converter={StaticResource EmptyStringToNull}}">
                                 <Entry.Triggers>
                                     <DataTrigger
                                         Binding="{Binding Type}"

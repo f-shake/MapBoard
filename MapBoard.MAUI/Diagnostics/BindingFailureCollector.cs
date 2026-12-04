@@ -160,7 +160,9 @@ namespace MapBoard.Diagnostics
 
                         if (Details.Count < MaxDetails)
                         {
-                            Details.Add($"[{owner}] {e.ErrorCode} {uri ?? "-"} :: {e.Message}");
+                            // 带上目标属性，否则只看到 “'{0}' cannot be converted to type '{1}'” 这种
+                            // 未格式化的 MAUI 资源串，无法定位是哪一处 XAML 绑定
+                            Details.Add($"[{owner}] {e.ErrorCode} {uri ?? "-"} target={targetProperty ?? "-"} :: {e.Message}");
                         }
                     }
                 }

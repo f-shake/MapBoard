@@ -6,6 +6,7 @@ using Android.Runtime;
 using CommunityToolkit.Maui.Alerts;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.Location;
+using MapBoard.Presentation.Services;
 using MapBoard.Views;
 using System;
 using System.Collections.Generic;
@@ -41,6 +42,11 @@ namespace MapBoard.Platforms.Android
         private DateTime lastGpsTime = DateTime.MinValue;
 
         private bool isListening = false;
+
+        /// <summary>
+        /// GNSS 状态回调是否注册成功。注册失败时拿不到“是否已定位”，GPS 点要直接上屏，不能永久缓存。
+        /// </summary>
+        private bool gnssStatusAvailable = true;
         public LocationDataSourceAndroidImpl()
         {
             Debug.WriteLine("Create new LocationDataSourceAndroidImpl");
@@ -75,18 +81,22 @@ namespace MapBoard.Platforms.Android
             Debug.WriteLine($"Provider: {location.Provider}; Is fixed: {gnssListener.IsFixed}");
             switch (location.Provider)
             {
-                case LocationManager.GpsProvider when gnssListener.IsFixed:
+                case LocationManager.GpsProvider when gnssStatusAvailable && gnssListener.IsFixed:
                     //来自GPS并且GPS已经定位，更新位置
                     UpdateLocation(location);
                     break;
-                case LocationManager.GpsProvider when !gnssListener.IsFixed:
+                case LocationManager.GpsProvider when gnssStatusAvailable && !gnssListener.IsFixed:
                     //来自GPS并且但GPS还未定位，保留
                     lastNotFixedGpxLocation = location;
                     lastGpsTime = DateTime.Now;
                     break;
+                case LocationManager.GpsProvider:
+                    //拿不到 GNSS 状态（注册失败）时无法判断是否定位，直接上屏，避免 GPS 点被永久缓存
+                    UpdateLocation(location);
+                    break;
                 case LocationManager.FusedProvider
                 or LocationManager.NetworkProvider
-                when !gnssListener.IsFixed:
+                when !gnssStatusAvailable || !gnssListener.IsFixed:
                     //来自融合或网络并且GPS没有定位，更新位置
                     UpdateLocation(location);
                     break;
@@ -139,29 +149,74 @@ namespace MapBoard.Platforms.Android
                 //貌似每次重新new上面的对象以后，可以解决这个问题
                 try
                 {
-                    locationManager.RequestLocationUpdates(LocationManager.GpsProvider,
-                        MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().TrackMinTimeSpan * 1000,
-                        MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().TrackMinDistance,
-                        locationListener);
-                    locationManager.RequestLocationUpdates(LocationManager.FusedProvider,
-                        MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().TrackMinTimeSpan * 1000,
-                        MapBoard.Services.CompositionRoot.Get<MapBoard.Presentation.Services.IMobileSettingsService>().TrackMinDistance,
-                        locationListener);
-                    locationManager.RegisterGnssStatusCallback(gnssListener, null);
+                    // 不能只挑“存在且已启用”的 provider 再抛错：定位总开关关闭时 enabled 为空，
+                    // 但 Android 允许对已禁用的 provider 注册请求，用户打开定位后会自动恢复上报。
+                    // 因此逐个直接请求，只有“provider 不存在”才抛 IllegalArgumentException，跳过即可。
+                    bool requested = TryRequestLocationUpdates(LocationManager.GpsProvider, locationListener);
+                    requested |= TryRequestLocationUpdates(LocationManager.FusedProvider, locationListener);
+                    if (!requested)
+                    {
+                        requested = TryRequestLocationUpdates(LocationManager.NetworkProvider, locationListener);
+                    }
+
+                    if (!requested)
+                    {
+                        isListening = false;
+                        Debug.WriteLine("没有可注册的定位提供者");
+                        Toast.Make("无法获取位置信息，请检查定位服务是否已开启").Show();
+                        return;
+                    }
+
+                    try
+                    {
+                        locationManager.RegisterGnssStatusCallback(gnssListener, null);
+                        gnssStatusAvailable = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        // 只有粗略定位权限、或设备没有 GNSS 时注册会失败；没有 GNSS 状态不能阻塞 GPS 点上屏
+                        gnssStatusAvailable = false;
+                        Debug.WriteLine("注册 GNSS 状态回调失败：" + ex.Message);
+                    }
+
                     sensorManager.RegisterListener(sensorListener,
                         sensorManager.GetDefaultSensor(SensorType.Accelerometer),
                         SensorDelay.Ui);
                     sensorManager.RegisterListener(sensorListener,
                         sensorManager.GetDefaultSensor(SensorType.MagneticField),
                         SensorDelay.Ui);
+
+                    isListening = true;
                 }
                 catch (Exception ex)
                 {
-                    Toast.Make("无法获取位置信息，请授予权限后重启程序").Show();
+                    isListening = false;
+                    Debug.WriteLine("启动定位数据源失败：" + ex.Message);
+                    Toast.Make("无法获取位置信息，请检查定位权限后重试").Show();
                 }
-                isListening = true;
             });
             Debug.WriteLine("DataSource started");
+        }
+
+        /// <summary>
+        /// 尝试向一个 provider 注册定位监听；provider 不存在时 Android 会抛异常，这里吞掉并返回 false。
+        /// </summary>
+        private bool TryRequestLocationUpdates(string provider, ILocationListener listener)
+        {
+            try
+            {
+                IMobileSettingsService mobileSettings = MapBoard.Services.CompositionRoot.Get<IMobileSettingsService>();
+                locationManager.RequestLocationUpdates(provider,
+                    mobileSettings.TrackMinTimeSpan * 1000,
+                    mobileSettings.TrackMinDistance,
+                    listener);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"请求定位提供者 {provider} 失败：{ex.Message}");
+                return false;
+            }
         }
 
         protected override Task OnStopAsync()
@@ -169,9 +224,27 @@ namespace MapBoard.Platforms.Android
             Debug.WriteLine("DataSource stopping");
             isListening = false;
 
-            locationManager.RemoveUpdates(locationListener);
-            locationManager.UnregisterGnssStatusCallback(gnssListener);
+            try
+            {
+                locationManager.RemoveUpdates(locationListener);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("停止定位监听失败：" + ex.Message);
+            }
+
+            try
+            {
+                locationManager.UnregisterGnssStatusCallback(gnssListener);
+            }
+            catch (Exception ex)
+            {
+                // GNSS 回调本来就没注册成功时，这里可能抛“未注册”的异常
+                Debug.WriteLine("注销 GNSS 状态回调失败：" + ex.Message);
+            }
+
             sensorManager.UnregisterListener(sensorListener);
+            gnssStatusAvailable = true;
 
             locationListener.LocationChanged -= LocationListener_LocationChanged;
             sensorListener.AzimuthCanged -= SensorListener_AzimuthCanged;
