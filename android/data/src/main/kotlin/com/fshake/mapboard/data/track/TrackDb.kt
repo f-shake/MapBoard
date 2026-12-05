@@ -148,6 +148,12 @@ class TrackDb @Inject constructor(
             db.execSQL(TrackSql.ADD_STARTS_SEGMENT)
             version = 2
         }
+        if (version < 3) {
+            // v3 三列：垂直精度 + 气压绝对值 + 相对首点高差。一条一条 ALTER，
+            // 历史点保留、新列为 NULL（老设备没有这两个传感器，NULL 就是事实）
+            TrackSql.UPGRADE_V2_TO_V3.forEach(db::execSQL)
+            version = 3
+        }
         if (version > TrackSql.DATABASE_VERSION) {
             // 走不到：oldVersion 一定小于 newVersion == DATABASE_VERSION。留着是为了让“未来加
             // 一列忘了写 ALTER”变成这里的一句话，而不是一次静默的数据丢失。

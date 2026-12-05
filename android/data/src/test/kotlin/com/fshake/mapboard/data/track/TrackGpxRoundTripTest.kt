@@ -112,6 +112,32 @@ class TrackGpxRoundTripTest {
         )
     }
 
+    @Test
+    fun pointLevelExtensionsSurviveTheRoundTrip() = runBlocking {
+        // 带精度 / 速度 / 气压 / 相对高差的点：写出去的 <extensions> 必须能被解析器读回。
+        // 垂直精度**不在**这里面：GPX 的点级扩展没有它（只落 SQLite 的 vacc_m 列），
+        // 早先这里塞了个 verticalAccuracyMeters 却没有对应断言，只会让人以为它有往返保障
+        val points = threePoints().mapIndexed { index, point ->
+            if (index == 0) {
+                point.copy(
+                    pressureHpa = 1013.25,
+                    pressureDeltaMeters = -1.5,
+                )
+            } else {
+                point
+            }
+        }
+
+        val parsed = GpxParser.parse(writer.write(session(), points, statsOf(points)))
+            .tracks.single().segments.single().points
+
+        val xml = parsed.first().extensionsXml.orEmpty()
+        assertTrue(xml.contains("<accuracy>5.0</accuracy>"), "水平精度应写在 extensions 里：$xml")
+        assertTrue(xml.contains("<vspeed>1.4</vspeed>"), "速度应写在 extensions 里：$xml")
+        assertTrue(xml.contains("<pressure>1013.25</pressure>"), "气压应两位小数：$xml")
+        assertTrue(xml.contains("<pressureDelta>-1.5</pressureDelta>"), "相对高差应是带符号一位小数：$xml")
+    }
+
     private fun session() = TrackSession(
         id = 1L,
         name = "20261205-143012",

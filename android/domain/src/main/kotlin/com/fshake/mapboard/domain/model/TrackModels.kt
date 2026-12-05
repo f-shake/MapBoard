@@ -18,6 +18,13 @@ data class LocationSample(
     val timeUtc: Instant,
     /** provider 名（`gps`/`fused`/`network`），只用于诊断与日志。 */
     val provider: String,
+    /**
+     * 垂直精度（米）。API 26 起框架提供，部分 provider 报 0 表示“不知道”。
+     *
+     * 单独存一列而不是并进 [accuracyMeters]：水平精度决定这个点该不该落库，
+     * 垂直精度只影响海拔可不可信，两者混在一起会让过滤策略误判。
+     */
+    val verticalAccuracyMeters: Float? = null,
 )
 
 /** 地图上的一个坐标，叠加层与几何计算用。 */
@@ -44,6 +51,17 @@ data class TrackPoint(
      * 就跳过“与上一点的距离/速度”。落库而不是只放内存，是为了停止时按库重算也能一致。
      */
     val startsSegment: Boolean = false,
+    /** 垂直精度（米）；null = provider 没报。 */
+    val verticalAccuracyMeters: Float? = null,
+    /**
+     * 绝对气压（hPa）。
+     *
+     * 与 [altitudeMeters] 独立保存：GPS 海拔是几何量，气压海拔是相对量，两者偏差可以到
+     * 几十米。用户要的是“两个都留着”，不是“用气压替换 GPS 海拔”。
+     */
+    val pressureHpa: Double? = null,
+    /** 相对本会话第一个有气压读数的点的高差（米）；该点为 0.0，之后按标准大气换算。 */
+    val pressureDeltaMeters: Double? = null,
 ) {
     fun asGeoPoint(): GeoPoint = GeoPoint(latitude, longitude)
 }
@@ -101,6 +119,13 @@ data class TrackSession(
     val status: TrackStatus,
     val stats: TrackStats,
     val gpxFile: String?,
+    /**
+     * 私有 GPX 的字节数；null = 文件不存在（没生成、或已被清掉）。
+     *
+     * 由列表查询时现读一次 `File.length()`，不建库列：文件大小是派生事实，
+     * 存进库里会与磁盘真实情况漂移（手工删了文件、重试生成换了大小）。
+     */
+    val gpxBytes: Long? = null,
 )
 
 /** 打开一条历史轨迹需要的全部数据。 */

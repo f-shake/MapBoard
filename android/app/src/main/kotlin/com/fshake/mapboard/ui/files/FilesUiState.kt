@@ -2,6 +2,7 @@ package com.fshake.mapboard.ui.files
 
 import com.fshake.mapboard.domain.error.FileChannelError
 import com.fshake.mapboard.domain.model.FtpServerState
+import com.fshake.mapboard.domain.repo.FtpDirectory
 import com.fshake.mapboard.ui.UiText
 
 /**
@@ -13,6 +14,8 @@ import com.fshake.mapboard.ui.UiText
  */
 data class FilesUiState(
     val ftp: FtpServerState = FtpServerState.Stopped,
+    /** FTP 对外暴露哪个目录（原版的六选一）；运行中界面禁选，换目录只对下一次启动生效。 */
+    val ftpDirectory: FtpDirectory = FtpDirectory.MAP_PACKAGE,
     val addresses: List<String> = emptyList(),
     val files: List<InboxRowUi> = emptyList(),
     val filesLoading: Boolean = false,

@@ -87,4 +87,43 @@ class TrackSqlTest {
         assertEquals("RECORDING", TrackSql.statusValue(recording = true))
         assertEquals("COMPLETED", TrackSql.statusValue(recording = false))
     }
+
+    // ---- v3 增量升级 ----
+
+    @Test
+    fun databaseVersionIsThree() {
+        assertEquals(3, TrackSql.DATABASE_VERSION)
+    }
+
+    @Test
+    fun upgradeFromV2AddsThreeNullableColumns() {
+        assertEquals(3, TrackSql.UPGRADE_V2_TO_V3.size)
+        listOf(
+            TrackSql.PointColumns.VERTICAL_ACCURACY,
+            TrackSql.PointColumns.PRESSURE_HPA,
+            TrackSql.PointColumns.PRESSURE_DELTA,
+        ).forEach { column ->
+            assertTrue(
+                TrackSql.UPGRADE_V2_TO_V3.any { it.contains("ADD COLUMN $column") },
+                "v2→v3 缺少列 $column 的 ALTER",
+            )
+        }
+    }
+
+    @Test
+    fun upgradeNeverDropsOrRebuildsTables() {
+        TrackSql.UPGRADE_V2_TO_V3.forEach { statement ->
+            assertTrue(!statement.contains("DROP", ignoreCase = true), "升级不能删表：历史轨迹会全丢")
+            assertTrue(!statement.contains("CREATE TABLE", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun insertPointHasOnePlaceholderPerColumn() {
+        assertEquals(
+            TrackSql.PointColumns.ALL.size,
+            Regex("\\?").findAll(TrackSql.INSERT_POINT).count(),
+            "插入语句的占位符数量必须与列数一致（绑定顺序按 PointColumns.ALL）",
+        )
+    }
 }

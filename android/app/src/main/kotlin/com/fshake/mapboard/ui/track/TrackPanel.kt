@@ -1,27 +1,38 @@
 package com.fshake.mapboard.ui.track
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,7 +47,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -44,21 +57,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fshake.mapboard.R
+import com.fshake.mapboard.domain.model.SpeedUnit
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
-import com.fshake.mapboard.domain.track.GpxFormat
+import com.fshake.mapboard.ui.components.MbIcon
+import com.fshake.mapboard.ui.formatBytes
 import com.fshake.mapboard.ui.resolve
+import com.fshake.mapboard.ui.theme.MbControl
 import com.fshake.mapboard.ui.theme.MbSpacing
 import com.fshake.mapboard.ui.trackDistanceText
-import kotlinx.coroutines.flow.filterNotNull
+import com.fshake.mapboard.ui.trackDurationText
 import com.fshake.mapboard.ui.trackPointsText
 import com.fshake.mapboard.ui.trackSpeedText
 import java.util.Locale
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * 轨迹抽屉的内容。
  *
- * 与图层/底图/文件抽屉同一套语言：顶部一行标题 + 状态点、正文用分隔线与行，不堆卡片；
+ * 与图层/底图/文件抽屉同一套语言：顶部一行标题 + 状态、正文用分隔线与行，不堆卡片；
  * 高度由宿主约束（`ModalBottomSheet` + `heightIn(max = …)`），这里只铺满宽度。
  *
  * **提示由本面板负责**：`state.message` 在这里喂给传入的 [snackbarHostState] 并调用
@@ -85,7 +102,9 @@ fun TrackPanel(
     onSelect: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     onExport: (Long) -> Unit,
+    onShare: (Long) -> Unit,
     onRetryGpx: (Long) -> Unit,
+    onImportGpx: () -> Unit,
     onToggleFollow: (Boolean) -> Unit,
     onDismissMessage: () -> Unit,
     onBack: () -> Unit,
@@ -123,7 +142,7 @@ fun TrackPanel(
                     onToggleFollow = onToggleFollow,
                 )
 
-                state.stopping -> StoppingSection(state = state, onStop = onStop)
+                state.stopping -> StoppingSection(state = state)
 
                 else -> IdleSection(
                     state = state,
@@ -139,6 +158,7 @@ fun TrackPanel(
                         leftover = leftover,
                         onResume = onResume,
                         onFinishLeftover = onFinishLeftover,
+                        modifier = Modifier.padding(top = MbSpacing.sm),
                     )
                 }
             }
@@ -148,6 +168,7 @@ fun TrackPanel(
                 Legend(
                     colors = state.legend,
                     range = range,
+                    speedUnit = state.speedUnit,
                     modifier = Modifier.padding(top = MbSpacing.md),
                 )
             }
@@ -157,7 +178,9 @@ fun TrackPanel(
                 state = state,
                 onSelect = onSelect,
                 onExport = onExport,
+                onShare = onShare,
                 onRetryGpx = onRetryGpx,
+                onImportGpx = onImportGpx,
                 onDeleteRequest = { pendingDelete = it },
             )
         }
@@ -210,9 +233,6 @@ fun TrackPanel(
             },
         )
     }
-
-    // 错误对话框只有一个宿主（MapScreen）：抽屉里的那份会和宿主那份同时弹出，而且没有
-    // “去设置”按钮，权限类错误从抽屉里弹出来就跳不了设置。
 }
 
 @Composable
@@ -228,16 +248,35 @@ private fun Header(state: TrackUiState) {
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f),
         )
-        Box(
+        StatusChip(state.session)
+    }
+}
+
+/** 状态记号：一个圆点 + 两字状态，抽屉标题行与横幅共用同一个语义。 */
+@Composable
+private fun StatusChip(session: TrackSessionState) {
+    val color = when (session) {
+        TrackSessionState.Idle -> MaterialTheme.colorScheme.outline
+        is TrackSessionState.Recording -> MaterialTheme.colorScheme.primary
+        TrackSessionState.Stopping -> MaterialTheme.colorScheme.secondary
+    }
+    Row(
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.extraSmall)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = MbSpacing.sm, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spacer(
             modifier = Modifier
-                .size(STATUS_DOT_SIZE)
-                .background(color = statusColor(state.session), shape = CircleShape),
+                .size(8.dp)
+                .background(color = color, shape = CircleShape),
         )
+        Spacer(modifier = Modifier.width(MbSpacing.xs))
         Text(
-            text = stringResource(state.session.statusTextRes()),
+            text = stringResource(session.statusTextRes()),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = MbSpacing.xs),
         )
     }
 }
@@ -249,7 +288,7 @@ private fun RecordingSection(
     onToggleFollow: (Boolean) -> Unit,
 ) {
     val stats = state.stats
-    StatsGrid(stats = stats)
+    StatsGrid(stats = stats, gnss = state.gnss, barometer = state.barometer, speedUnit = state.speedUnit)
     if (stats == null || stats.pointCount == 0) {
         Text(
             text = stringResource(R.string.track_state_waiting),
@@ -258,15 +297,15 @@ private fun RecordingSection(
             modifier = Modifier.padding(top = MbSpacing.xs),
         )
     }
-    Button(
-        onClick = onStop,
+    PrimaryButton(
+        text = stringResource(R.string.track_action_stop),
+        icon = Icons.Outlined.Stop,
         enabled = !state.busy,
+        onClick = onStop,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = MbSpacing.sm),
-    ) {
-        Text(stringResource(R.string.track_action_stop))
-    }
+            .padding(top = MbSpacing.md),
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -287,42 +326,94 @@ private fun RecordingSection(
 }
 
 @Composable
-private fun StoppingSection(state: TrackUiState, onStop: () -> Unit) {
-    StatsGrid(stats = state.stats)
+private fun StoppingSection(state: TrackUiState) {
+    StatsGrid(stats = state.stats, gnss = state.gnss, barometer = state.barometer, speedUnit = state.speedUnit)
     // 收尾要落统计 + 写文件，按钮立刻禁用：重复点会生成两份文件
-    Button(
-        onClick = onStop,
+    PrimaryButton(
+        text = stringResource(R.string.track_state_stopping),
+        icon = null,
         enabled = false,
+        onClick = {},
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = MbSpacing.sm),
-    ) {
-        Text(stringResource(R.string.track_state_stopping))
-    }
+            .padding(top = MbSpacing.md),
+    )
 }
 
 @Composable
 private fun IdleSection(state: TrackUiState, onStart: () -> Unit, onHide: () -> Unit) {
-    Button(
-        onClick = onStart,
+    PrimaryButton(
+        text = stringResource(R.string.track_action_start),
+        icon = Icons.Outlined.PlayArrow,
         enabled = !state.busy,
+        onClick = onStart,
         modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.track_action_start))
-    }
-    // 停止之后保留最后一次统计与折线：这时面板既要有数字，也要有“隐藏轨迹”的入口
+    )
+    // 停止之后保留最后一次统计与折线：这时面板既要有数字，也要有“关闭全部轨迹”的入口
     val stats = state.stats
     if (stats != null && stats.pointCount > 0) {
-        StatsGrid(stats = stats)
+        StatsGrid(stats = stats, gnss = state.gnss, barometer = state.barometer, speedUnit = state.speedUnit)
     }
-    if (state.selectedId != null) {
-        TextButton(
-            onClick = onHide,
+    // 多条轨迹可以同时显示，所以这里是“关掉全部”而不是“隐藏这一条”
+    if (state.visibleIds.isNotEmpty()) {
+        SecondaryButton(
+            text = stringResource(R.string.track_action_hide),
+            icon = Icons.Outlined.VisibilityOff,
             enabled = !state.busy,
-            modifier = Modifier.padding(top = MbSpacing.xs),
-        ) {
-            Text(stringResource(R.string.track_action_hide))
+            onClick = onHide,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = MbSpacing.sm),
+        )
+    }
+}
+
+/** 主操作：实心主色、44dp 高，图标可选。全宽只用于“开始/停止”这种唯一主路径。 */
+@Composable
+private fun PrimaryButton(
+    text: String,
+    icon: ImageVector?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(MbControl.primaryHeight),
+        shape = MaterialTheme.shapes.small,
+        contentPadding = PaddingValues(horizontal = MbSpacing.lg),
+    ) {
+        if (icon != null) {
+            MbIcon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(MbSpacing.sm))
         }
+        Text(text = text, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** 次操作：描边、40dp 高。用于“隐藏轨迹”这种可选的、不会造成状态改变的入口。 */
+@Composable
+private fun SecondaryButton(
+    text: String,
+    icon: ImageVector?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(MbControl.secondaryHeight),
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        contentPadding = PaddingValues(horizontal = MbSpacing.lg),
+    ) {
+        if (icon != null) {
+            MbIcon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(MbSpacing.sm))
+        }
+        Text(text = text, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -331,51 +422,76 @@ private fun LeftoverRow(
     leftover: TrackRowUi,
     onResume: () -> Unit,
     onFinishLeftover: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = MbSpacing.sm),
+    // 用一块浅容器色把“需要你决定的事”从统计网格里分出来，而不是继续堆一段文字
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Text(
-            text = stringResource(R.string.track_leftover_title),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-            text = stringResource(
-                R.string.track_leftover_body,
-                leftover.name,
-                leftover.pointCount,
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = MbSpacing.xs),
-        )
-        Row(modifier = Modifier.padding(top = MbSpacing.xs)) {
-            TextButton(onClick = onResume) {
-                Text(stringResource(R.string.track_action_resume))
-            }
-            TextButton(onClick = onFinishLeftover) {
-                Text(stringResource(R.string.track_action_finish_leftover))
+        Column(modifier = Modifier.padding(MbSpacing.md)) {
+            Text(
+                text = stringResource(R.string.track_leftover_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = stringResource(
+                    R.string.track_leftover_body,
+                    leftover.name,
+                    leftover.pointCount,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = MbSpacing.xs),
+            )
+            Row(modifier = Modifier.padding(top = MbSpacing.xs)) {
+                TextButton(onClick = onResume) {
+                    Text(stringResource(R.string.track_action_resume))
+                }
+                TextButton(onClick = onFinishLeftover) {
+                    Text(stringResource(R.string.track_action_finish_leftover))
+                }
             }
         }
     }
 }
 
-/** 统计网格：一行两个（窄屏也是两个，数值够短），标签小一号、数值用 titleMedium。 */
+/**
+ * 统计网格：一行两个。
+ *
+ * 标签小一号、数值 titleMedium。卫星与气压两格是“有条件才显示”的：没有 GPS 硬件就没有
+ * 卫星，没有气压计就没有气压——画一个“—”出来等于让用户以为读数坏了。两项都没有时网格
+ * 就只剩 8 格，不会留下空洞。
+ */
 @Composable
-private fun StatsGrid(stats: TrackStats?) {
+private fun StatsGrid(
+    stats: TrackStats?,
+    gnss: com.fshake.mapboard.domain.model.GnssSnapshot?,
+    barometer: BarometerUi?,
+    speedUnit: SpeedUnit,
+) {
     val value = stats ?: TrackStats.Empty
-    val cells = listOf(
-        stringResource(R.string.track_stat_duration) to GpxFormat.formatDuration(value.durationMillis),
-        stringResource(R.string.track_stat_distance) to distanceText(value.distanceMeters),
-        stringResource(R.string.track_stat_points) to trackPointsText(value.pointCount).resolve(),
-        stringResource(R.string.track_stat_speed_now) to speedText(value.currentSpeedMps),
-        stringResource(R.string.track_stat_speed_avg) to speedText(value.avgSpeedMps),
-        stringResource(R.string.track_stat_speed_max) to speedText(value.maxSpeedMps),
-        stringResource(R.string.track_stat_ascent) to metersText(value.ascentMeters),
-        stringResource(R.string.track_stat_accuracy) to accuracyText(value.lastAccuracyMeters),
-    )
+    val cells = buildList {
+        add(stringResource(R.string.track_stat_duration) to trackDurationText(value.durationMillis))
+        add(stringResource(R.string.track_stat_distance) to distanceText(value.distanceMeters))
+        add(stringResource(R.string.track_stat_points) to trackPointsText(value.pointCount).resolve())
+        add(stringResource(R.string.track_stat_speed_now) to speedText(value.currentSpeedMps, speedUnit))
+        add(stringResource(R.string.track_stat_speed_avg) to speedText(value.avgSpeedMps, speedUnit))
+        add(stringResource(R.string.track_stat_speed_max) to speedText(value.maxSpeedMps, speedUnit))
+        add(stringResource(R.string.track_stat_ascent) to metersText(value.ascentMeters))
+        add(stringResource(R.string.track_stat_accuracy) to accuracyText(value.lastAccuracyMeters))
+        if (gnss != null) {
+            add(
+                stringResource(R.string.track_stat_gnss) to
+                    stringResource(R.string.track_gnss_value, gnss.satellitesInFix, gnss.satellitesInView),
+            )
+        }
+        if (barometer != null) {
+            add(stringResource(R.string.track_stat_pressure) to hPaText(barometer.pressureHpa))
+            add(stringResource(R.string.track_stat_pressure_delta) to signedMetersText(barometer.deltaMeters))
+        }
+    }
     Column(modifier = Modifier.fillMaxWidth().padding(top = MbSpacing.sm)) {
         cells.chunked(2).forEach { pair ->
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -412,13 +528,21 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
     }
 }
 
-/** 速度图例：6 个取样色块 + 本节速度分布的两端 km/h。 */
+/**
+ * 速度图例：一条连续渐变条 + 三刻度（两端与中点），不再摆“六个色块”。
+ *
+ * 色块阵列会让人以为速度只有六档；连续条表达“无级”，两端数字给出这一节的真实范围。
+ */
 @Composable
 private fun Legend(
     colors: List<Int>,
     range: ClosedFloatingPointRange<Double>,
+    speedUnit: SpeedUnit,
     modifier: Modifier = Modifier,
 ) {
+    val min = range.start
+    val max = range.endInclusive
+    val mid = (min + max) / 2
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -432,27 +556,45 @@ private fun Legend(
             Text(
                 text = stringResource(
                     R.string.track_legend_range,
-                    speedValueText(range.start),
-                    speedValueText(range.endInclusive),
+                    speedValueText(min, speedUnit),
+                    speedValueText(max, speedUnit),
                 ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = MbSpacing.xs)
-                .clip(MaterialTheme.shapes.small),
+                .height(LEGEND_BAR_HEIGHT)
+                .clip(MaterialTheme.shapes.extraSmall)
+                .background(
+                    Brush.horizontalGradient(colors.map { Color(it) }),
+                ),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp),
         ) {
-            colors.forEach { argb ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(LEGEND_BAR_HEIGHT)
-                        .background(Color(argb)),
-                )
-            }
+            Text(
+                text = speedValueText(min, speedUnit),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = speedValueText(mid, speedUnit),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = speedValueText(max, speedUnit),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -462,15 +604,27 @@ private fun TrackList(
     state: TrackUiState,
     onSelect: (Long) -> Unit,
     onExport: (Long) -> Unit,
+    onShare: (Long) -> Unit,
     onRetryGpx: (Long) -> Unit,
+    onImportGpx: () -> Unit,
     onDeleteRequest: (TrackRowUi) -> Unit,
 ) {
     var menuRowId by remember { mutableStateOf<Long?>(null) }
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.track_list_title),
-            style = MaterialTheme.typography.titleSmall,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.track_list_title),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+            )
+            // 从系统文件管理器拿一条已有 GPX 进来，导入后就是一条普通的历史轨迹
+            TextButton(onClick = onImportGpx, enabled = !state.busy) {
+                Text(stringResource(R.string.track_action_import_gpx))
+            }
+        }
         if (state.sessions.isEmpty()) {
             Text(
                 text = stringResource(R.string.track_list_empty),
@@ -491,6 +645,7 @@ private fun TrackList(
                     onMenuOpen = { menuRowId = row.id },
                     onMenuDismiss = { menuRowId = null },
                     onExport = { onExport(row.id) },
+                    onShare = { onShare(row.id) },
                     onRetryGpx = { onRetryGpx(row.id) },
                     onDelete = {
                         menuRowId = null
@@ -511,20 +666,22 @@ private fun TrackRow(
     onMenuOpen: () -> Unit,
     onMenuDismiss: () -> Unit,
     onExport: () -> Unit,
+    onShare: () -> Unit,
     onRetryGpx: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val moreActionsDescription = stringResource(R.string.track_action_more)
-    val detail = listOf(
-        row.startedText,
-        trackPointsText(row.pointCount).resolve(),
-        distanceText(row.distanceMeters),
-    ).joinToString(DETAIL_SEPARATOR)
+    val detail = buildList {
+        add(row.startedText)
+        add(trackPointsText(row.pointCount).resolve())
+        add(distanceText(row.distanceMeters))
+        row.gpxBytes?.let { add(formatBytes(it)) }
+    }.joinToString(DETAIL_SEPARATOR)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onSelect)
-            .padding(vertical = 2.dp),
+            .padding(vertical = MbSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
@@ -551,38 +708,43 @@ private fun TrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (row.unfinished || row.gpxMissing) {
-                Row(modifier = Modifier.padding(top = 1.dp)) {
+                Row(
+                    modifier = Modifier.padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(MbSpacing.xs),
+                ) {
                     if (row.unfinished) {
                         Tag(
                             text = stringResource(R.string.track_list_unfinished),
-                            color = MaterialTheme.colorScheme.tertiary,
-                        )
-                    }
-                    if (row.unfinished && row.gpxMissing) {
-                        Text(
-                            text = TAG_SEPARATOR,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            // 用 secondary（浅绿）而不是 tertiary：本主题没定义 tertiary，
+                            // 默认值会落到粉紫，和墨绿体系完全不是一套颜色
+                            container = MaterialTheme.colorScheme.secondaryContainer,
+                            content = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
                     if (row.gpxMissing) {
                         Tag(
                             text = stringResource(R.string.track_list_gpx_missing),
-                            color = MaterialTheme.colorScheme.error,
+                            container = MaterialTheme.colorScheme.errorContainer,
+                            content = MaterialTheme.colorScheme.onErrorContainer,
                         )
                     }
                 }
             }
         }
-        // 触发按钮用符号，但读屏要能说出“更多操作”
+        // 触发按钮用图标，读屏要能说出“更多操作”
         Box {
-            TextButton(
-                onClick = onMenuOpen,
-                modifier = Modifier.semantics {
-                    contentDescription = moreActionsDescription
-                },
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .semantics { contentDescription = moreActionsDescription }
+                    .clickable(onClick = onMenuOpen),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(text = MORE_SYMBOL, style = MaterialTheme.typography.titleMedium)
+                MbIcon(
+                    imageVector = Icons.Outlined.MoreVert,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = onMenuDismiss) {
                 DropdownMenuItem(
@@ -590,6 +752,15 @@ private fun TrackRow(
                     onClick = {
                         onMenuDismiss()
                         onExport()
+                    },
+                )
+                // 分享与导出并列：导出是“存到自己挑的位置”，分享是“交给别的应用”，
+                // 两件事不能互相替代（用户 2026-12-05 指出只有导出没有分享）
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.track_action_share)) },
+                    onClick = {
+                        onMenuDismiss()
+                        onShare()
                     },
                 )
                 // 只有“已结束但文件没生成”才需要重试，正常情况下这一项是噪音。
@@ -616,20 +787,18 @@ private fun TrackRow(
     }
 }
 
+/** 小状态标签：圆角底色 + 小字，比纯彩色文字更像“标签”而不是“报错”。 */
 @Composable
-private fun Tag(text: String, color: Color) {
+private fun Tag(text: String, container: Color, content: Color) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
-        color = color,
+        color = content,
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.extraSmall)
+            .background(container)
+            .padding(horizontal = 6.dp, vertical = 1.dp),
     )
-}
-
-@Composable
-private fun statusColor(session: TrackSessionState): Color = when (session) {
-    TrackSessionState.Idle -> MaterialTheme.colorScheme.outline
-    is TrackSessionState.Recording -> MaterialTheme.colorScheme.primary
-    TrackSessionState.Stopping -> MaterialTheme.colorScheme.secondary
 }
 
 @StringRes
@@ -644,7 +813,7 @@ private fun TrackSessionState.statusTextRes(): Int = when (this) {
 private fun distanceText(meters: Double): String = trackDistanceText(meters).resolve()
 
 @Composable
-private fun speedText(mps: Double?): String = trackSpeedText(mps).resolve()
+private fun speedText(mps: Double?, unit: SpeedUnit): String = trackSpeedText(mps, unit).resolve()
 
 @Composable
 private fun metersText(meters: Double): String =
@@ -659,20 +828,30 @@ private fun accuracyText(meters: Float?): String =
     }
 
 @Composable
-private fun speedValueText(kmh: Double): String =
-    stringResource(R.string.track_unit_kmh, oneDecimal(kmh))
+private fun speedValueText(kmh: Double, unit: SpeedUnit): String =
+    if (unit == SpeedUnit.METERS_PER_SECOND) {
+        stringResource(R.string.track_unit_mps, oneDecimal(kmh / 3.6))
+    } else {
+        stringResource(R.string.track_unit_kmh, oneDecimal(kmh))
+    }
+
+@Composable
+private fun hPaText(hpa: Double): String = stringResource(R.string.track_unit_hpa, oneDecimal(hpa))
+
+@Composable
+private fun signedMetersText(meters: Double): String =
+    stringResource(R.string.track_unit_m, signedOneDecimal(meters))
 
 private fun wholeNumber(value: Double): String =
     String.format(Locale.US, "%.0f", value.coerceAtLeast(0.0))
 
 private fun oneDecimal(value: Double): String = String.format(Locale.US, "%.1f", value)
 
+private fun signedOneDecimal(value: Double): String = String.format(Locale.US, "%+.1f", value)
+
 private const val DETAIL_SEPARATOR = " · "
-private const val TAG_SEPARATOR = " · "
-private const val MORE_SYMBOL = "⋯"
 
 /** 与会话定稿侧同一个门槛：少于两颗点不生成 GPX（E4），也就不提供“重试生成”。 */
 private const val MIN_POINTS_FOR_GPX = 2
 
-private val STATUS_DOT_SIZE = 8.dp
-private val LEGEND_BAR_HEIGHT = 8.dp
+private val LEGEND_BAR_HEIGHT = 12.dp

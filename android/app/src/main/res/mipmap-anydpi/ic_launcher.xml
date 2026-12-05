@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  图标与原版 MAUI 应用逐像素一致：前景取自 MAUI 的 appicon_foreground.png（五档密度同源），
+  背景色与 MauiIcon 的 Color="#1D8348" 相同。
+
+  monochrome 是 API 33 的主题图标层，低版本会忽略这个未知元素，所以与基础定义放在一起，
+  而不是再分一层 -v33（分两层会被 lint 判成“多余的版本目录”与“缺少单色层”）。
+-->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_foreground" />
 </adaptive-icon>

@@ -303,4 +303,63 @@ class TrackPointFilterTest {
             filter.offer(sample(50.0, 4, accuracy = 150f)).rejectedBecause,
         )
     }
+
+    // ---- 严格档（设置页“只用高精度来源”） ----
+
+    @Test
+    fun strictPolicyRejectsNetworkSamples() {
+        val filter = TrackPointFilter(sourcePolicy = SourcePolicy.HIGH_ACCURACY_ONLY)
+
+        val first = filter.offer(sample(0.0, 0, provider = "network"))
+        val second = filter.offer(sample(30.0, 2, provider = "network"))
+
+        assertFalse(first.accepted)
+        assertEquals(RejectReason.LOW_ACCURACY_SOURCE, first.rejectedBecause)
+        assertFalse(second.accepted, "network 明明走了 30 米也不能落库")
+        assertEquals(RejectReason.LOW_ACCURACY_SOURCE, second.rejectedBecause)
+    }
+
+    @Test
+    fun strictPolicyAcceptsGpsAndFused() {
+        val gps = TrackPointFilter(sourcePolicy = SourcePolicy.HIGH_ACCURACY_ONLY)
+        gps.prime()
+
+        val fused = TrackPointFilter(sourcePolicy = SourcePolicy.HIGH_ACCURACY_ONLY)
+        assertFalse(fused.accept(sample(0.0, 0, provider = "fused")))
+        assertTrue(fused.accept(sample(2.8, 2, provider = "fused")), "fused 属高精度，严格档照收")
+    }
+
+    @Test
+    fun strictPolicyExemptsDebugInjector() {
+        // 模拟器/平板没有 GPS 时，调试注入器是唯一能验记录链路的手段；它是自定义 provider，
+        // 名字不在白名单里，只能靠 preferredProviders 豁免
+        val filter = TrackPointFilter(
+            preferredProviders = listOf("mapboard_debug"),
+            sourcePolicy = SourcePolicy.HIGH_ACCURACY_ONLY,
+        )
+        assertFalse(filter.accept(sample(0.0, 0, provider = "mapboard_debug")))
+        assertTrue(filter.accept(sample(2.8, 2, provider = "mapboard_debug")))
+    }
+
+    @Test
+    fun strictPolicyKeepsNetworkFromTakingOverActiveProvider() {
+        val filter = TrackPointFilter(sourcePolicy = SourcePolicy.HIGH_ACCURACY_ONLY)
+        filter.prime()
+
+        // network 每秒也在回调（真机上常见）。若它被记进“还活着”的名单，就会按优先级把自己
+        // 抬成当前供数来源，把 gps 挤掉——严格档反而更没点。
+        val network = filter.offer(sample(500.0, 3, provider = "network"))
+        assertEquals(RejectReason.LOW_ACCURACY_SOURCE, network.rejectedBecause)
+        assertTrue(filter.offer(sample(5.6, 4)).accepted, "gps 仍然是当前供数来源")
+    }
+
+    @Test
+    fun networkOnlyDeviceProducesNoPointsInStrictMode() {
+        val strict = TrackPointFilter(sourcePolicy = SourcePolicy.HIGH_ACCURACY_ONLY)
+        val loose = TrackPointFilter()
+        val samples = (0 until 10).map { sample(it * 11.0, it * 2L, provider = "network") }
+
+        assertEquals(0, samples.count { strict.accept(it) }, "严格档下只有 network 时不产点")
+        assertTrue(samples.count { loose.accept(it) } > 0, "默认档下 network 照收，作为对照")
+    }
 }

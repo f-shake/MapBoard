@@ -41,6 +41,30 @@ object TrackMath {
         return 2 * EARTH_RADIUS_M * asin(sqrt(h.coerceIn(0.0, 1.0)))
     }
 
+    /**
+     * 逐个点的累计里程（米），与输入等长、首项 0.0。
+     *
+     * 规则与 [TrackStatsAccumulator] 完全一致：`startsSegment` 为真的点跳过与上一点的距离
+     * （换定位来源的那一跳不是走出来的）。气泡里的“累计距离”与面板里的总里程因此永远对得上，
+     * 不会出现“点到第 100 个点显示 1.24 km，面板显示 1.19 km”。
+     */
+    fun cumulativeDistances(points: List<TrackPoint>): List<Double> {
+        if (points.isEmpty()) {
+            return emptyList()
+        }
+        val result = ArrayList<Double>(points.size)
+        var total = 0.0
+        result += 0.0
+        for (index in 1 until points.size) {
+            val point = points[index]
+            if (!point.startsSegment) {
+                total += distanceMeters(points[index - 1].asGeoPoint(), point.asGeoPoint())
+            }
+            result += total
+        }
+        return result
+    }
+
     /** 两点之间的平均速度（m/s）；时间不递增时返回 null，不返回 NaN。 */
     fun speedMps(previous: TrackPoint, current: TrackPoint): Double? {
         val millis = current.timeUtc.toEpochMilli() - previous.timeUtc.toEpochMilli()

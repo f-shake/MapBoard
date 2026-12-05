@@ -31,10 +31,17 @@ class LayerPrefsStore(private val file: File) {
             val primitive = value as? JsonPrimitive ?: return@mapNotNull null
             primitive.booleanOrNull?.let { key to it }
         }?.toMap().orEmpty()
-        val groups = (root["groups"] as? JsonObject)?.mapNotNull { (key, value) ->
-            val primitive = value as? JsonPrimitive ?: return@mapNotNull null
-            if (primitive.booleanOrNull == true) key else null
-        }?.toSet().orEmpty()
+        // v2 起默认“全部展开”。旧文件里只记“哪些组展开过”，语义与新的默认相反
+        // （没记的都算收起），所以 v1 的 groups 一律丢弃，让升级后的第一次打开是全部展开
+        val version = (root["version"] as? JsonPrimitive)?.intOrNull ?: 1
+        val groups = if (version < 2) {
+            emptySet()
+        } else {
+            (root["groups"] as? JsonObject)?.mapNotNull { (key, value) ->
+                val primitive = value as? JsonPrimitive ?: return@mapNotNull null
+                if (primitive.booleanOrNull == true) key else null
+            }?.toSet().orEmpty()
+        }
         return LayerPrefs(
             layers = layers,
             expandedGroups = groups,
@@ -99,6 +106,7 @@ class LayerPrefsStore(private val file: File) {
     }
 
     private companion object {
-        const val VERSION = 1
+        /** 2：groups 的语义从“哪些展开”变成“默认全展开，只记显式展开过的”。 */
+        const val VERSION = 2
     }
 }

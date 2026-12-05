@@ -53,7 +53,8 @@ data class MapUiState(
     val packageName: String? = null,
     val layers: List<LayerEntry> = emptyList(),
     val groups: List<LayerGroup> = emptyList(),
-    val grouped: Boolean = false,
+    // 默认按分组：平板上一个工程动辄十几二十层，按图层平铺要滚很久（用户 2026-12-05 要求）
+    val grouped: Boolean = true,
     val selectedIndex: Int = -1,
     val snapshot: MapSnapshot = MapSnapshot(),
     val settings: MapSettings = MapSettings.DEFAULT,

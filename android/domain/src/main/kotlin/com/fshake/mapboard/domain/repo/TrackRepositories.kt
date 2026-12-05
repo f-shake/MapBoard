@@ -2,9 +2,13 @@ package com.fshake.mapboard.domain.repo
 
 import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.error.TrackNotice
+import com.fshake.mapboard.domain.model.BarometerReading
+import com.fshake.mapboard.domain.model.BarometerState
+import com.fshake.mapboard.domain.model.GnssSnapshot
 import com.fshake.mapboard.domain.model.LocationSample
 import com.fshake.mapboard.domain.model.TrackGeometry
 import com.fshake.mapboard.domain.model.TrackPoint
+import com.fshake.mapboard.domain.model.TrackPointInfo
 import com.fshake.mapboard.domain.model.TrackSession
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
@@ -42,6 +46,32 @@ interface LocationSource {
 }
 
 /**
+ * 气压计读数源。
+ *
+ * 冷流：收集即注册传感器监听、取消即注销；无传感器时流立即结束、[isAvailable] 为 false。
+ * 与 [LocationSource] 分开：气压采样频率与定位无关，而且允许“有定位、无气压”。
+ */
+interface BarometerSource {
+
+    fun readings(): Flow<BarometerReading>
+
+    fun isAvailable(): Boolean
+}
+
+/**
+ * GNSS 卫星状态源。
+ *
+ * 只用于展示“可视 / 定解”两个数，不参与采点判定（卫星多不等于定位准）。
+ * 无 GPS 硬件时 [isAvailable] 为 false，界面据此整格不显示——画一个 0 会让人以为设备坏了。
+ */
+interface GnssMonitor {
+
+    fun snapshots(): Flow<GnssSnapshot?>
+
+    fun isAvailable(): Boolean
+}
+
+/**
  * 轨迹库的读写。
  *
  * 只做行操作，不做策略：什么时候建会话、点该怎么过滤、统计怎么算，都在
@@ -52,6 +82,14 @@ interface TrackStore {
     suspend fun createSession(name: String, startedAtUtc: Instant): Long
 
     suspend fun appendPoint(sessionId: Long, point: TrackPoint)
+
+    /**
+     * 批量落点：实现必须**一个事务写完整批**。
+     *
+     * 导入外部 GPX 时逐点 append 等于逐点提交事务（一万点就是一万次 fsync），
+     * 批量入口把这件事收成一次。
+     */
+    suspend fun appendPoints(sessionId: Long, points: List<TrackPoint>)
 
     suspend fun updateStats(sessionId: Long, stats: TrackStats)
 
@@ -111,6 +149,22 @@ interface TrackRepository {
 
     val notice: StateFlow<TrackNotice?>
 
+    /**
+     * 记录中的 GNSS 卫星状态；不在记录时为 null。
+     *
+     * 只在记录期间订阅系统的 `GnssStatus`：没在记录时卫星数没有任何用途，常驻订阅
+     * 只会白耗电；停记即清空，界面据此让那一格消失。
+     */
+    val gnss: StateFlow<GnssSnapshot?>
+
+    /**
+     * 记录中最近一次气压读数与相对首点的高差；null = 不在记录、无传感器或读数过期。
+     *
+     * 与 [gnss] 不同，这一项**没有值时界面整格不显示**：气压是“有就炫、没有也正常”的
+     * 附加信息，画一个空框只会让用户以为传感器坏了。
+     */
+    val barometer: StateFlow<BarometerState?>
+
     suspend fun start(): TrackStartResult
 
     suspend fun stop(): TrackStopResult
@@ -135,9 +189,26 @@ interface TrackRepository {
 
     suspend fun load(id: Long): TrackLoadResult
 
+    /**
+     * 取一条轨迹里第 [pointIndex] 个点的详情（气泡用）。
+     *
+     * 累计距离按库里全部点重放，所以与面板总里程同口径。索引越界、会话不存在都返回 null：
+     * 点轨迹是“有空就试一下”的操作，查不到只是不弹气泡，不该变成一次错误提示。
+     */
+    suspend fun pointInfo(sessionId: Long, pointIndex: Int): TrackPointInfo?
+
     suspend fun delete(id: Long): TrackDeleteResult
 
     suspend fun export(id: Long, target: ExportTarget): TrackExportResult
+
+    /**
+     * 准备“分享”一份 GPX：返回一个可以交给其他应用的 `content://` uri。
+     *
+     * 与 [export] 分开：导出是用户自己挑位置存文件，分享是把文件临时交给别的应用（微信、
+     * 邮件）。有定稿文件就分享私有那份；没有（记录中、或停止时没生成成功）就现算一份到
+     * `cache/share/`——**不能**落到 `tracks/` 的定稿文件名上，那会让半截数据变成“定稿”。
+     */
+    suspend fun share(id: Long): TrackShareResult
 
     /**
      * 已结束但文件没生成成功时，只重生成私有 GPX（不改会话状态）。
@@ -146,6 +217,14 @@ interface TrackRepository {
      * 而不是逼用户重记一遍。
      */
     suspend fun retryGpx(id: Long): TrackFinishResult
+
+    /**
+     * 从系统文件选择器给的 uri 导入一份 GPX，成为一个历史会话。
+     *
+     * 为什么不只当“临时叠加”显示：用户从别的 App 拿到的 GPX 往往就是他要长期留着的轨迹，
+     * 只画一次、退出就没了等于白导。导入后它会出现在历史列表里，可继续导出/分享/删除。
+     */
+    suspend fun importGpx(uri: String): TrackImportResult
 
     /** 进入 App 时扫一次，找出崩溃留下的未结束会话。 */
     suspend fun findUnfinished(): TrackSession?
@@ -203,4 +282,27 @@ sealed interface TrackExportResult {
     data object Exported : TrackExportResult
 
     data class Failed(val error: TrackError) : TrackExportResult
+}
+
+/** 分享用的文件句柄：界面拿它去发 `ACTION_SEND`。 */
+sealed interface TrackShareResult {
+    data class Ready(
+        val uri: String,
+        val fileName: String,
+        val mimeType: String,
+    ) : TrackShareResult
+
+    data class Failed(val error: TrackError) : TrackShareResult
+}
+
+/** 导入 GPX 的结果。 */
+sealed interface TrackImportResult {
+
+    data class Imported(
+        val sessionId: Long,
+        val name: String,
+        val pointCount: Int,
+    ) : TrackImportResult
+
+    data class Failed(val error: TrackError) : TrackImportResult
 }

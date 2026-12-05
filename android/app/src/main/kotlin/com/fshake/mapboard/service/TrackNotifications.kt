@@ -10,10 +10,12 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.fshake.mapboard.MainActivity
 import com.fshake.mapboard.R
+import com.fshake.mapboard.domain.model.SpeedUnit
 import com.fshake.mapboard.domain.model.TrackStats
 import com.fshake.mapboard.domain.track.GpxFormat
 import com.fshake.mapboard.ui.resolve
 import com.fshake.mapboard.ui.trackDistanceText
+import com.fshake.mapboard.ui.trackSpeedText
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,7 +59,7 @@ class TrackNotifications @Inject constructor(
      * （如 `20261205-143012`），放在 subText 里方便用户分辨通知栏里是哪一条轨迹——
      * 不拼进标题，是为了让标题固定为“轨迹记录”，不去耦合字符串模板。
      */
-    fun running(stats: TrackStats?, sessionName: String): Notification {
+    fun running(stats: TrackStats?, sessionName: String, speedUnit: SpeedUnit): Notification {
         val current = stats ?: TrackStats.Empty
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
@@ -67,7 +69,9 @@ class TrackNotifications @Inject constructor(
                     R.string.track_notification_text,
                     GpxFormat.formatDuration(current.durationMillis),
                     formatDistance(current.distanceMeters),
-                    current.pointCount,
+                    // 速度与气泡、抽屉同一套格式化与同一个单位设置：三处数字不一致会让用户
+                    // 不知道该信哪个
+                    trackSpeedText(current.currentSpeedMps, speedUnit).resolve(context),
                 ),
             )
             .setOngoing(true)

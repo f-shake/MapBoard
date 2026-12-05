@@ -12,10 +12,11 @@ import java.util.Locale
  *
  * 与现版（`MapBoard.Core` 的 `GpxSerializer`）保持结构兼容：无 `xmlns`、
  * `<gpx version="1.1" creator="地图画板">`、tab 缩进、`lon` 在 `lat` 前。
- * 两处刻意的差别：
+ * 三处刻意的差别：
  * 1. 时间戳一律 UTC。现版传的是 `LocalDateTime` 却带着字面 `Z`，+08:00 设备会偏 8 小时；
- * 2. 不写点级 `<extensions>`。现版加载时把整个 `<extensions>` 当 key、写出时再包一层，
- *    于是出现 `<extensions><extensions>…</extensions></extensions>`。
+ * 2. 点级 `<extensions>` 只写**一层**。现版加载时把整个 `<extensions>` 当 key、写出时再包一层，
+ *    于是出现 `<extensions><extensions>…</extensions></extensions>`；
+ * 3. 扩展项只写有值的那些，四项全空时整段不写（不产出空元素）。
  *
  * 统计写在 `metadata/extensions` 里。位置不是随便挑的：`trkType` 的 `<extensions>` 必须排在
  * `<trkseg>` **之前**（`trkseg` 是最后一个可重复元素），写在 `</trkseg>` 之后既不合 GPX 1.1，
@@ -75,6 +76,16 @@ object GpxFormat {
             append("</ele>\n")
         }
         append("\t\t\t\t<time>").append(formatTime(point.timeUtc)).append("</time>\n")
+        val extensions = TrackGpxExtensions.entries(point)
+        if (extensions.isNotEmpty()) {
+            append("\t\t\t\t<extensions>\n")
+            extensions.forEach { (key, value) ->
+                append("\t\t\t\t\t<").append(key).append('>')
+                append(value)
+                append("</").append(key).append(">\n")
+            }
+            append("\t\t\t\t</extensions>\n")
+        }
         append("\t\t\t</trkpt>\n")
     }
 
@@ -84,11 +95,22 @@ object GpxFormat {
         append("</gpx>\n")
     }
 
+    /**
+     * 换段标记：`startsSegment` 的点前面必须断开 `trkseg`。
+     *
+     * 不断开就是把换来源/续记前后的两个点连成一条直线——几公里的假线，里程跟着虚增，
+     * 重新导入也还原不了断段（导入只在多个 `trkseg` 之间置 `startsSegment`）。
+     */
+    fun segmentBreak(): String = "\t\t</trkseg>\n\t\t<trkseg>\n"
+
     /** 小文件（历史轨迹重存、单测）一次性拼出来；正式导出走流式写。 */
     fun document(name: String, startedAtUtc: Instant, points: List<TrackPoint>, stats: TrackStats): String =
         buildString {
             append(header(name, startedAtUtc, stats))
-            points.forEach { append(pointLine(it)) }
+            points.forEachIndexed { index, point ->
+                if (index > 0 && point.startsSegment) append(segmentBreak())
+                append(pointLine(point))
+            }
             append(footer())
         }
 

@@ -6,6 +6,7 @@ import com.fshake.mapboard.BuildInfo
 import com.fshake.mapboard.R
 import com.fshake.mapboard.domain.error.ProjectError
 import com.fshake.mapboard.domain.model.MapSettings
+import com.fshake.mapboard.domain.model.SpeedUnit
 import com.fshake.mapboard.domain.repo.SettingsRepository
 import com.fshake.mapboard.domain.repo.TileRepository
 import com.fshake.mapboard.domain.usecase.UpdateSettingsUseCase
@@ -64,6 +65,16 @@ class SettingsViewModel @Inject constructor(
 
     fun setTileCacheEnabled(enabled: Boolean) {
         viewModelScope.launch { updateSettings.run { it.copy(tileCacheEnabled = enabled) } }
+    }
+
+    /** 采点来源策略：只影响“记录时收哪些来源”，与地图、底图无关。 */
+    fun setOnlyHighAccuracySource(enabled: Boolean) {
+        viewModelScope.launch { updateSettings.run { it.copy(onlyHighAccuracySource = enabled) } }
+    }
+
+    /** 速度显示单位：库与 GPX 里仍是 m/s，这里只决定界面怎么显示。 */
+    fun setSpeedUnit(unit: SpeedUnit) {
+        viewModelScope.launch { updateSettings.run { it.copy(speedUnit = unit) } }
     }
 
     /** 返回 true 表示保存成功；失败时把错误留在状态里给输入框下方显示。 */

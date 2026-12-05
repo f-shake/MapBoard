@@ -128,4 +128,57 @@ class TrackMathTest {
         smoother.reset()
         assertTrue(smoother.add(4.0) == 4.0)
     }
+
+    // ---- 逐点累计距离（气泡用） ----
+
+    @Test
+    fun cumulativeDistancesStartAtZeroAndGrowByEachLeg() {
+        val points = listOf(
+            point(1, 0.0, 0.0, 0),
+            point(2, 0.001, 0.0, 2),
+            point(3, 0.002, 0.0, 4),
+        )
+
+        val distances = TrackMath.cumulativeDistances(points)
+
+        assertEquals(3, distances.size)
+        assertEquals(0.0, distances[0], 0.001)
+        assertEquals(111.2, distances[1], 0.5)
+        assertEquals(222.4, distances[2], 0.5)
+    }
+
+    @Test
+    fun cumulativeDistancesSkipSegmentBreaks() {
+        val points = listOf(
+            point(1, 0.0, 0.0, 0),
+            // 换来源：这一跳不是走出来的，累计距离不能因此多出 1.1 公里
+            point(2, 0.01, 0.0, 2).copy(startsSegment = true),
+            point(3, 0.011, 0.0, 4),
+        )
+
+        val distances = TrackMath.cumulativeDistances(points)
+
+        assertEquals(0.0, distances[1], 0.001, "分段起点自身不增加里程")
+        assertEquals(111.2, distances[2], 0.5)
+    }
+
+    @Test
+    fun cumulativeDistancesOfSinglePointAndEmptyList() {
+        assertEquals(listOf(0.0), TrackMath.cumulativeDistances(listOf(point(1, 0.0, 0.0, 0))))
+        assertTrue(TrackMath.cumulativeDistances(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun cumulativeDistancesMatchAccumulatorTotal() {
+        val points = (0 until 12).map { index ->
+            point(index + 1, index * 0.0004, index * 0.0003, index * 2L)
+        }
+
+        val total = TrackMath.cumulativeDistances(points).last()
+        val accumulator = TrackStatsAccumulator(Instant.parse("2026-12-05T06:00:00Z"))
+        var stats = accumulator.snapshot(Instant.parse("2026-12-05T06:00:00Z"))
+        points.forEach { stats = accumulator.add(it) }
+
+        assertEquals(stats.distanceMeters, total, 0.001, "气泡的累计距离必须与面板总里程同一口径")
+    }
 }

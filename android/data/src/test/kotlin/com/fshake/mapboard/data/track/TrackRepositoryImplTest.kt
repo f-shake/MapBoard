@@ -4,14 +4,20 @@ import android.content.ContextWrapper
 import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.error.TrackNotice
+import com.fshake.mapboard.domain.model.BarometerReading
+import com.fshake.mapboard.domain.model.GnssSnapshot
 import com.fshake.mapboard.domain.model.LocationSample
+import com.fshake.mapboard.domain.model.MapSettings
 import com.fshake.mapboard.domain.model.TrackPoint
 import com.fshake.mapboard.domain.model.TrackSession
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
 import com.fshake.mapboard.domain.model.TrackStatus
+import com.fshake.mapboard.domain.repo.BarometerSource
+import com.fshake.mapboard.domain.repo.GnssMonitor
 import com.fshake.mapboard.domain.repo.LocationAvailability
 import com.fshake.mapboard.domain.repo.LocationSource
+import com.fshake.mapboard.domain.repo.SettingsRepository
 import com.fshake.mapboard.domain.repo.TrackDeleteResult
 import com.fshake.mapboard.domain.repo.TrackFinishResult
 import com.fshake.mapboard.domain.repo.TrackStartResult
@@ -23,6 +29,8 @@ import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
@@ -133,7 +141,9 @@ class TrackRepositoryImplTest {
         awaitMarker(repository, jitter)
 
         val stored = store.pointsOf(sessionId(repository))
-        assertTrue(stored.size in 1..2, "3 个采样应只落 1~2 个，实际 ${stored.size}")
+        // 恰好 1 颗：写成 `in 1..2` 的话，采点策略回归、把 1 米级抖动也收进去时仍然通过，
+        // 而这条用例名的意思正是“这种抖动不许落库”
+        assertEquals(1, stored.size, "3 个采样应只落第 1 颗，实际 ${stored.size}")
     }
 
     @Test
@@ -150,9 +160,10 @@ class TrackRepositoryImplTest {
         awaitMarker(repository, filtered)
 
         assertEquals(filtered, repository.marker.value, "蓝点应显示最后一个原始采样")
-        assertTrue(
-            store.pointsOf(sessionId(repository)).size < 3,
-            "这个采样本身不应落库，marker 仍要更新",
+        assertEquals(
+            1,
+            store.pointsOf(sessionId(repository)).size,
+            "这个采样本身不应落库（只剩第 1 颗），marker 仍要更新",
         )
     }
 
@@ -218,12 +229,10 @@ class TrackRepositoryImplTest {
         assertEquals(0, stopped.session.stats.pointCount)
         assertEquals(0, repository.stats.value?.pointCount)
         assertTrue(repository.session.value is TrackSessionState.Idle)
-        // 0 点是否生成文件由实现决定，但“标记为已生成”与“真的有文件名”必须一致
-        assertEquals(
-            stopped.gpxWritten,
-            stopped.session.gpxFile != null,
-            "gpxWritten 与 gpxFile 回填必须一致",
-        )
+        // <2 点不生成 GPX 是硬规则（见 AGENTS.md 与 MIN_POINTS_FOR_GPX）：
+        // 早先这里拿实现返回的两个字段互相印证，等于没断言任何外部可判定的期望
+        assertFalse(stopped.gpxWritten, "0 点不该生成 GPX")
+        assertNull(stopped.session.gpxFile, "0 点不该回填文件名")
     }
 
     @Test
@@ -459,11 +468,125 @@ class TrackRepositoryImplTest {
         assertEquals(3, stored.size, "续记要接着库里的点往后排")
     }
 
+    // ---- 气压 / GNSS / 点详情（A4.1） ----
+
+    @Test
+    fun freshPressureReadingIsAttachedToAcceptedPoint() = runBlocking {
+        val store = FakeTrackStore()
+        val barometer = FakeBarometerSource()
+        val location = FakeLocationSource()
+        val repository = repository(location = location, store = store, barometer = barometer)
+
+        assertEquals(TrackStartResult.Started, repository.start())
+        barometer.emit(1013.25, BASE_TIME.plusMillis(500))
+        fiveMovingSamples().forEach { location.emit(it) }
+        // 6 颗采样在 Unconfined 下会一次性处理完，点数可能已经到 5：等“至少 1 个”而不是“恰好 1 个”
+        awaitAtLeastOnePoint(repository)
+
+        val point = store.pointsOf(sessionId(repository)).first()
+        assertEquals(1013.25, point.pressureHpa!!, 1e-6)
+        assertEquals(0.0, point.pressureDeltaMeters!!, 1e-6, "第一个带气压的点就是基准，高差为 0")
+    }
+
+    @Test
+    fun stalePressureReadingIsNotAttached() = runBlocking {
+        val store = FakeTrackStore()
+        val barometer = FakeBarometerSource()
+        val location = FakeLocationSource()
+        val repository = repository(location = location, store = store, barometer = barometer)
+
+        assertEquals(TrackStartResult.Started, repository.start())
+        // 传感器 30 秒前报过一次，之后再没上报：不能拿它当“此刻的气压”
+        barometer.emit(1013.25, BASE_TIME.minusSeconds(30))
+        fiveMovingSamples().forEach { location.emit(it) }
+        awaitAtLeastOnePoint(repository)
+
+        val point = store.pointsOf(sessionId(repository)).first()
+        assertNull(point.pressureHpa)
+        assertNull(point.pressureDeltaMeters)
+    }
+
+    @Test
+    fun pressureDeltaIsMeasuredFromTheFirstReading() = runBlocking {
+        val store = FakeTrackStore()
+        val barometer = FakeBarometerSource()
+        val location = FakeLocationSource()
+        val repository = repository(location = location, store = store, barometer = barometer)
+
+        assertEquals(TrackStartResult.Started, repository.start())
+        barometer.emit(1013.25, BASE_TIME.plusMillis(500))
+        location.emit(sample(30.0, 120.0, BASE_TIME))
+        location.emit(sample(30.0001, 120.0, BASE_TIME.plusMillis(2_000)))
+        awaitPointCount(repository, 1)
+
+        // 再降 1 hPa：相对基准约上升 8.4 米
+        barometer.emit(1012.25, BASE_TIME.plusMillis(3_000))
+        location.emit(sample(30.0002, 120.0, BASE_TIME.plusMillis(4_000)))
+        awaitPointCount(repository, 2)
+
+        val second = store.pointsOf(sessionId(repository))[1]
+        assertEquals(1012.25, second.pressureHpa!!, 1e-6)
+        assertEquals(8.4, second.pressureDeltaMeters!!, 0.5)
+    }
+
+    @Test
+    fun gnssSnapshotIsPublishedWhileRecordingAndClearedOnStop() = runBlocking {
+        val gnss = FakeGnssMonitor()
+        val repository = repository(gnss = gnss)
+
+        assertEquals(TrackStartResult.Started, repository.start())
+        gnss.emit(GnssSnapshot(satellitesInView = 12, satellitesInFix = 9))
+        withTimeout(2_000) { repository.gnss.first { it != null } }
+        assertEquals(9, repository.gnss.value?.satellitesInFix)
+
+        repository.stop()
+
+        assertNull(repository.gnss.value, "停记之后卫星格要消失，不能留着最后一条读数")
+        assertNull(repository.barometer.value)
+    }
+
+    @Test
+    fun pointInfoReportsCumulativeDistance() = runBlocking {
+        val store = FakeTrackStore()
+        val id = store.createSession("20261205-100000", BASE_TIME)
+        store.points.getValue(id).apply {
+            add(point(1, 30.0, BASE_TIME))
+            add(point(2, 30.001, BASE_TIME.plusMillis(2_000)))
+        }
+        val repository = repository(store = store)
+
+        val info = repository.pointInfo(id, 1)!!
+
+        assertEquals(2, info.seq)
+        assertEquals(111.2, info.distanceMeters, 0.5, "累计距离与面板总里程同一口径")
+        assertNull(repository.pointInfo(id, 9), "索引越界只是没有气泡，不是错误")
+    }
+
+    @Test
+    fun listFillsGpxBytesOnlyForExistingFiles() = runBlocking {
+        val store = FakeTrackStore()
+        val withFile = store.createSession("20261205-100000", BASE_TIME)
+        val withoutFile = store.createSession("20261205-110000", BASE_TIME.plusSeconds(3_600))
+        assertTrue(paths.ensureTracksDir())
+        val file = paths.gpxFile("20261205-100000")
+        file.writeText("<gpx version=\"1.1\"/>")
+        store.attachGpxFile(withFile, file.name, BASE_TIME)
+        val repository = repository(store = store)
+
+        val rows = repository.list().associateBy { it.id }
+
+        assertEquals(file.length(), rows.getValue(withFile).gpxBytes)
+        assertNull(rows.getValue(withoutFile).gpxBytes, "没有文件的行走显示横线，而不是 0 B")
+    }
+
     // ---- 夹具 ----
 
     private fun repository(
         location: FakeLocationSource = FakeLocationSource(),
         store: FakeTrackStore = FakeTrackStore(),
+        barometer: FakeBarometerSource = FakeBarometerSource(),
+        gnss: FakeGnssMonitor = FakeGnssMonitor(),
+        settings: FakeSettingsRepository = FakeSettingsRepository(),
     ): TrackRepositoryImpl = TrackRepositoryImpl(
         location = location,
         store = store,
@@ -472,6 +595,16 @@ class TrackRepositoryImplTest {
         dispatchers = dispatchers,
         // 导出才用 Context；本组用例不碰 SAF，给一个无 base 的壳即可
         context = ContextWrapper(null),
+        barometerSource = barometer,
+        gnssMonitor = gnss,
+        settingsRepository = settings,
+        // 导入走真实实现，但本组用例不调 importGpx（那需要真实的 contentResolver）
+        importer = GpxTrackImporter(
+            store = store,
+            paths = paths,
+            writer = GpxFileWriter(paths, dispatchers),
+            context = ContextWrapper(null),
+        ),
     )
 
     private fun recordingState(repository: TrackRepositoryImpl): TrackSessionState.Recording {
@@ -489,6 +622,11 @@ class TrackRepositoryImplTest {
 
     private suspend fun awaitPointCount(repository: TrackRepositoryImpl, expected: Int) {
         withTimeout(2_000) { repository.stats.first { it?.pointCount == expected } }
+    }
+
+    /** 等“至少落库一个点”：批量发采样时点数会一次跳到 5，等精确值会漏。 */
+    private suspend fun awaitAtLeastOnePoint(repository: TrackRepositoryImpl) {
+        withTimeout(2_000) { repository.stats.first { (it?.pointCount ?: 0) >= 1 } }
     }
 
     private fun sample(
@@ -556,6 +694,9 @@ class TrackRepositoryImplTest {
 
         val sessions = linkedMapOf<Long, TrackSession>()
         val points = mutableMapOf<Long, MutableList<TrackPoint>>()
+
+        /** 走批量入口的次数：导入必须用它，不能逐点 append。 */
+        var appendPointsCalls = 0
         val deletedAt = mutableMapOf<Long, Instant>()
 
         private var nextId = 1L
@@ -577,6 +718,11 @@ class TrackRepositoryImplTest {
 
         override suspend fun appendPoint(sessionId: Long, point: TrackPoint) {
             points.getValue(sessionId).add(point)
+        }
+
+        override suspend fun appendPoints(sessionId: Long, points: List<TrackPoint>) {
+            this@FakeTrackStore.points.getValue(sessionId).addAll(points)
+            appendPointsCalls += 1
         }
 
         override suspend fun updateStats(sessionId: Long, stats: TrackStats) {
@@ -621,6 +767,57 @@ class TrackRepositoryImplTest {
         override fun consumeDatabaseReset(): Boolean = false
 
         fun pointsOf(sessionId: Long): List<TrackPoint> = points[sessionId].orEmpty().toList()
+    }
+
+    /**
+     * 气压源替身：默认没有传感器（平板、模拟器），需要时手动推读数。
+     *
+     * 用 `MutableSharedFlow` 而不是 Channel：读数可能被多次发（每次都算“最新一条”），
+     * 而 Channel 一条只能被消费一次，重复发第二颗会卡在缓冲里。
+     */
+    private class FakeBarometerSource(
+        private val available: Boolean = true,
+    ) : BarometerSource {
+
+        private val flow = MutableSharedFlow<BarometerReading>(extraBufferCapacity = 64)
+
+        override fun readings(): Flow<BarometerReading> = flow
+
+        override fun isAvailable(): Boolean = available
+
+        fun emit(pressureHpa: Double, timeUtc: Instant) {
+            flow.tryEmit(BarometerReading(pressureHpa = pressureHpa, timeUtc = timeUtc))
+        }
+    }
+
+    /** GNSS 替身：需要时推快照。 */
+    private class FakeGnssMonitor(
+        private val available: Boolean = true,
+    ) : GnssMonitor {
+
+        private val flow = MutableSharedFlow<GnssSnapshot?>(extraBufferCapacity = 16)
+
+        override fun snapshots(): Flow<GnssSnapshot?> = flow
+
+        override fun isAvailable(): Boolean = available
+
+        fun emit(snapshot: GnssSnapshot) {
+            flow.tryEmit(snapshot)
+        }
+    }
+
+    /** 设置替身：只用到“只用高精度来源”这一个开关。 */
+    private class FakeSettingsRepository(
+        initial: MapSettings = MapSettings.DEFAULT,
+    ) : SettingsRepository {
+
+        override val settings = MutableStateFlow(initial)
+
+        override suspend fun load() = Unit
+
+        override suspend fun update(transform: (MapSettings) -> MapSettings) {
+            settings.value = transform(settings.value)
+        }
     }
 
     private companion object {

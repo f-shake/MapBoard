@@ -13,6 +13,21 @@ sealed interface FtpStartResult {
 }
 
 /**
+ * FTP 服务的根目录：原版（`MapBoard.MAUI/Views/FtpView.xaml`）那六个单选项。
+ *
+ * 领域层只给“哪一类”，具体路径由 `:data` 映射：`files/` 下的目录布局是数据层的事。
+ * 默认 [MAP_PACKAGE]（原版默认选中的也是它），传文件进来就能直接导入。
+ */
+enum class FtpDirectory {
+    MAP_PACKAGE,
+    MAP_DATA,
+    TRACKS,
+    LOGS,
+    APP_DATA,
+    APP_CACHE,
+}
+
+/**
  * FTP 服务的控制面。
  *
  * 界面订阅 [state]，不自己维护“开没开”：服务可能在别处被停掉
@@ -22,8 +37,12 @@ interface FtpServerRepository {
 
     val state: StateFlow<FtpServerState>
 
-    /** 拉起前台服务并等它真正监听；失败时状态变 [FtpServerState.Failed]。 */
-    suspend fun start(): FtpStartResult
+    /**
+     * 拉起前台服务并等它真正监听；失败时状态变 [FtpServerState.Failed]。
+     *
+     * 换了目录只对**下一次启动**生效：服务运行中不给换（原版也是把整组单选禁掉的）。
+     */
+    suspend fun start(directory: FtpDirectory = FtpDirectory.MAP_PACKAGE): FtpStartResult
 
     /** 停服务并释放锁；已经停了就是空操作。 */
     suspend fun stop()

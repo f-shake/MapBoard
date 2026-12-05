@@ -9,6 +9,7 @@ import androidx.core.app.ServiceCompat
 import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.error.TrackNotice
 import com.fshake.mapboard.domain.model.TrackSessionState
+import com.fshake.mapboard.domain.repo.SettingsRepository
 import com.fshake.mapboard.domain.repo.TrackRepository
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -49,6 +50,9 @@ class TrackForegroundService : Service() {
 
     @Inject
     lateinit var dispatchers: AppDispatchers
+
+    @Inject
+    lateinit var settings: SettingsRepository
 
     /** 服务侧只跑主线程上的轻活（读状态、刷通知），耗时的收尾交给 repository。 */
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -179,7 +183,12 @@ class TrackForegroundService : Service() {
             ?.session
             ?.name
             .orEmpty()
-        val notification = notifications.running(stats, sessionName)
+        val notification = notifications.running(
+            stats = stats,
+            sessionName = sessionName,
+            // 速度单位跟随设置：通知里的数字必须与界面里的一致
+            speedUnit = settings.settings.value.speedUnit,
+        )
 
         // 三参数 startForeground 与 location 常量都是 API 29 才有的；API 28 只能退回两参数，
         // 类型信息被忽略，但服务仍然是前台服务（manifest 里的 type 也只在 API 29+ 生效）。

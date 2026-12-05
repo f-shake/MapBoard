@@ -1,5 +1,6 @@
 package com.fshake.mapboard.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,9 +8,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -31,7 +36,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fshake.mapboard.R
+import com.fshake.mapboard.domain.model.SpeedUnit
 import com.fshake.mapboard.ui.basemap.BasemapViewModel
+import com.fshake.mapboard.ui.components.MbIcon
 import com.fshake.mapboard.ui.resolve
 import com.fshake.mapboard.ui.theme.MbSpacing
 
@@ -61,7 +68,12 @@ fun SettingsScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
-                    TextButton(onClick = onBack) { Text(stringResource(R.string.action_back)) }
+                    IconButton(onClick = onBack) {
+                        MbIcon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
                 },
             )
         },
@@ -93,6 +105,25 @@ fun SettingsScreen(
             TextButton(onClick = viewModel::clearCache) {
                 Text(stringResource(R.string.basemap_clear_cache))
             }
+            HorizontalDivider()
+            // 分组标题只出现在“轨迹”这一组：前面的开关都属于地图，用户扫一眼就知道
+            // 从这里开始是另一类设置，不需要给每组都加标题把页面切碎
+            Text(
+                text = stringResource(R.string.settings_track_section),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = MbSpacing.md),
+            )
+            SwitchRow(
+                title = stringResource(R.string.settings_high_accuracy),
+                subtitle = stringResource(R.string.settings_high_accuracy_desc),
+                checked = state.settings.onlyHighAccuracySource,
+                onCheckedChange = viewModel::setOnlyHighAccuracySource,
+            )
+            SpeedUnitRow(
+                current = state.settings.speedUnit,
+                onChange = viewModel::setSpeedUnit,
+            )
             HorizontalDivider()
             Row(
                 modifier = Modifier
@@ -181,6 +212,37 @@ private fun SwitchRow(
             }
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SpeedUnitRow(current: SpeedUnit, onChange: (SpeedUnit) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = MbSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = stringResource(R.string.settings_speed_unit), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = stringResource(R.string.settings_speed_unit_desc),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(MbSpacing.xs)) {
+            FilterChip(
+                selected = current == SpeedUnit.KILOMETERS_PER_HOUR,
+                onClick = { onChange(SpeedUnit.KILOMETERS_PER_HOUR) },
+                label = { Text("km/h") },
+            )
+            FilterChip(
+                selected = current == SpeedUnit.METERS_PER_SECOND,
+                onClick = { onChange(SpeedUnit.METERS_PER_SECOND) },
+                label = { Text("m/s") },
+            )
+        }
     }
 }
 

@@ -5,12 +5,10 @@
     <!-- 主地图与浮层 -->
     <string name="map_action_zoom_in">放大</string>
     <string name="map_action_zoom_out">缩小</string>
-    <string name="map_action_all">全部</string>
     <string name="map_action_layers">图层</string>
     <string name="map_action_basemap">底图</string>
     <string name="map_action_files">文件</string>
     <string name="map_action_settings">设置</string>
-    <string name="map_action_import">导入地图包</string>
     <string name="map_selection_attributes">属性表</string>
 
     <!-- 空工程与导入 -->
@@ -67,8 +65,9 @@
     <string name="cache_cleared">已清空瓦片缓存（%1$d 个文件，%2$s）</string>
     <string name="cache_cleared_simple">已清空瓦片缓存（%1$d 个文件）</string>
 
-    <!-- 文件通道（FTP 与收件箱） -->
-    <string name="files_title">文件通道</string>
+    <!-- 文件通道（FTP 与地图包目录） -->
+    <string name="files_title">文件</string>
+    <string name="files_action_pick_external">从系统选择地图包</string>
     <string name="files_action_open">打开 FTP</string>
     <string name="files_action_stop">停止 FTP</string>
     <string name="files_state_stopped">已停止</string>
@@ -78,16 +77,23 @@
     <string name="files_state_failed">启动失败</string>
     <string name="files_address_label">地址</string>
     <string name="files_no_address">暂无网络地址：请先连接 Wi-Fi</string>
-    <string name="files_hint">端口 2222，匿名登录，只能读写收件箱；开启时不会进入省电</string>
-    <string name="files_inbox_title">收件箱</string>
+    <string name="files_hint">端口 2222，匿名登录，只能读写下面选中的目录；开启时不会进入省电</string>
+    <string name="files_inbox_title">地图包目录</string>
+    <string name="files_ftp_dir_title">对外目录</string>
+    <string name="files_ftp_dir_package">地图包目录</string>
+    <string name="files_ftp_dir_data">地图数据目录</string>
+    <string name="files_ftp_dir_tracks">轨迹目录</string>
+    <string name="files_ftp_dir_logs">日志目录</string>
+    <string name="files_ftp_dir_app_data">程序数据目录</string>
+    <string name="files_ftp_dir_app_cache">程序缓存目录</string>
     <string name="files_inbox_summary">%1$d 个文件，共 %2$s</string>
-    <string name="files_inbox_empty">收件箱是空的</string>
+    <string name="files_inbox_empty">地图包目录是空的</string>
     <string name="files_inbox_empty_hint">在电脑上把 .mbmpkg 上传到 %1$s，它就会出现在这里</string>
     <string name="files_action_refresh">刷新</string>
     <string name="files_action_import">导入</string>
     <string name="files_action_delete">删除</string>
     <string name="files_kind_other">非地图包</string>
-    <string name="files_delete_confirm">删除收件箱里的“%1$s”？已经导入的工程不受影响。</string>
+    <string name="files_delete_confirm">删除地图包目录里的“%1$s”？已经导入的工程不受影响。</string>
     <string name="files_deleted">已删除“%1$s”</string>
 
     <!-- FTP 通知 -->
@@ -100,13 +106,33 @@
     <!-- 轨迹 -->
     <string name="map_action_track">轨迹</string>
     <string name="map_action_locate">定位</string>
+    <string name="map_action_measure">测量</string>
+    <string name="measure_menu_title">测量</string>
+    <string name="measure_menu_length">测量长度</string>
+    <string name="measure_menu_area">测量面积</string>
+    <string name="measure_title_length">测量长度</string>
+    <string name="measure_title_area">测量面积</string>
+    <string name="measure_hint">点地图加点，再点“测量”结束</string>
+    <string name="measure_point_count">%1$d 点</string>
+    <string name="measure_unit_m2">%1$s m²</string>
+    <string name="measure_unit_km2">%1$s km²</string>
+    <string name="map_locate_mode_title">定位方式</string>
+    <string name="map_locate_follow">定位（地图跟着我）</string>
+    <string name="map_locate_navigation">导航（箭头朝上）</string>
+    <string name="map_locate_compass">指南针（地图朝北）</string>
+    <string name="map_action_zoom_layer">缩放到</string>
+    <string name="map_action_zoom_all">全部图层</string>
+    <string name="map_zoom_no_layers">没有可缩放的图层</string>
     <string name="track_title">轨迹</string>
     <string name="track_action_start">开始记录</string>
     <string name="track_action_stop">停止记录</string>
     <string name="track_action_resume">继续上次</string>
     <string name="track_action_finish_leftover">结束并生成</string>
-    <string name="track_action_hide">隐藏轨迹</string>
+    <string name="track_action_hide">关闭全部轨迹</string>
+    <string name="track_action_import_gpx">加载 GPX</string>
+    <string name="track_import_done">已导入“%1$s”（%2$d 点）</string>
     <string name="track_action_export">导出</string>
+    <string name="track_action_share">分享</string>
     <string name="track_action_delete">删除</string>
     <string name="track_action_retry_gpx">重试生成</string>
     <string name="track_action_more">更多操作</string>
@@ -123,6 +149,15 @@
     <string name="track_stat_speed_max">最大速度</string>
     <string name="track_stat_ascent">累计爬升</string>
     <string name="track_stat_accuracy">精度</string>
+    <string name="track_stat_gnss">卫星</string>
+    <string name="track_stat_pressure">气压</string>
+    <string name="track_stat_pressure_delta">气压高差</string>
+    <string name="track_gnss_value">%1$d / %2$d</string>
+    <string name="track_unit_hpa">%1$s hPa</string>
+    <string name="track_point_speed">速度</string>
+    <string name="track_point_altitude">海拔</string>
+    <string name="track_point_distance">距离</string>
+    <string name="track_point_accuracy">精度</string>
     <string name="track_list_title">历史轨迹</string>
     <string name="track_list_empty">还没有轨迹</string>
     <string name="track_list_unfinished">未结束</string>
@@ -138,12 +173,13 @@
     <string name="track_unit_km">%1$s km</string>
     <string name="track_unit_m">%1$s m</string>
     <string name="track_unit_kmh">%1$s km/h</string>
+    <string name="track_unit_mps">%1$s m/s</string>
     <string name="track_unit_points">%1$d 点</string>
     <string name="track_unit_unknown">—</string>
     <string name="track_permission_title">需要定位权限</string>
     <string name="track_notification_channel">轨迹记录</string>
     <string name="track_notification_title">轨迹记录</string>
-    <string name="track_notification_text">用时 %1$s · %2$s · %3$d 点</string>
+    <string name="track_notification_text">用时 %1$s · %2$s · %3$s</string>
     <string name="track_notification_action_stop">停止</string>
 
     <!-- 属性表 -->
@@ -161,6 +197,11 @@
     <string name="settings_rotate">允许手势旋转地图</string>
     <string name="settings_cache">瓦片缓存</string>
     <string name="settings_max_scale">地图最大比例尺</string>
+    <string name="settings_track_section">轨迹记录</string>
+    <string name="settings_high_accuracy">只用高精度来源记录轨迹</string>
+    <string name="settings_high_accuracy_desc">关闭时网络定位也会记录，轨迹可能更毛糙</string>
+    <string name="settings_speed_unit">速度单位</string>
+    <string name="settings_speed_unit_desc">影响轨迹面板、气泡与通知里的速度显示</string>
     <string name="settings_about">关于</string>
     <string name="settings_diagnostics">诊断</string>
     <string name="settings_max_scale_invalid">请输入 1–100000 之间的整数</string>
@@ -183,7 +224,7 @@
     <string name="diagnostics_section_files">文件通道</string>
     <string name="diagnostics_ftp_state">FTP 状态</string>
     <string name="diagnostics_ftp_running">运行中（%1$s）</string>
-    <string name="diagnostics_inbox">收件箱</string>
+    <string name="diagnostics_inbox">地图包目录</string>
     <string name="diagnostics_inbox_value">%1$d 个文件（%2$s）</string>
     <string name="diagnostics_section_track">轨迹</string>
     <string name="diagnostics_track_state">轨迹状态</string>

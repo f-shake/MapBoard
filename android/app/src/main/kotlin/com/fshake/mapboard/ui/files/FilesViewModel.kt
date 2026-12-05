@@ -6,6 +6,7 @@ import com.fshake.mapboard.domain.error.FileChannelError
 import com.fshake.mapboard.domain.error.FileChannelNotice
 import com.fshake.mapboard.domain.model.FtpServerState
 import com.fshake.mapboard.domain.model.InboxFile
+import com.fshake.mapboard.domain.repo.FtpDirectory
 import com.fshake.mapboard.domain.repo.FtpServerRepository
 import com.fshake.mapboard.domain.repo.FtpStartResult
 import com.fshake.mapboard.domain.repo.InboxRepository
@@ -116,6 +117,19 @@ class FilesViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 换 FTP 对外目录。
+     *
+     * 运行中直接忽略：服务已经按旧目录起步了，改状态只会让界面显示一个和实际不符的选项
+     * （界面那边同时把整组单选禁掉）。
+     */
+    fun selectFtpDirectory(directory: FtpDirectory) {
+        if (_state.value.ftp is FtpServerState.Running) {
+            return
+        }
+        _state.update { it.copy(ftpDirectory = directory) }
+    }
+
     fun startFtp() {
         if (_state.value.busy) {
             return
@@ -123,7 +137,7 @@ class FilesViewModel @Inject constructor(
         scope.launch {
             _state.update { it.copy(busy = true) }
             val result = try {
-                startFtpUseCase.run()
+                startFtpUseCase.run(_state.value.ftpDirectory)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

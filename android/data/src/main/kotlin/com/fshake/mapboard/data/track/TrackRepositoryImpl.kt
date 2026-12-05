@@ -1,30 +1,43 @@
 package com.fshake.mapboard.data.track
 
 import android.content.Context
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.fshake.mapboard.data.location.LocationUnavailableException
 import com.fshake.mapboard.data.location.SimulatedTrackInjector
 import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.error.TrackNotice
+import com.fshake.mapboard.domain.model.BarometerReading
+import com.fshake.mapboard.domain.model.BarometerState
+import com.fshake.mapboard.domain.model.GnssSnapshot
 import com.fshake.mapboard.domain.model.LocationSample
 import com.fshake.mapboard.domain.model.TrackGeometry
 import com.fshake.mapboard.domain.model.TrackPoint
+import com.fshake.mapboard.domain.model.TrackPointInfo
 import com.fshake.mapboard.domain.model.TrackSession
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
 import com.fshake.mapboard.domain.model.TrackStatus
+import com.fshake.mapboard.domain.repo.BarometerSource
 import com.fshake.mapboard.domain.repo.ExportTarget
+import com.fshake.mapboard.domain.repo.GnssMonitor
 import com.fshake.mapboard.domain.repo.LocationAvailability
 import com.fshake.mapboard.domain.repo.LocationSource
+import com.fshake.mapboard.domain.repo.SettingsRepository
 import com.fshake.mapboard.domain.repo.TrackDeleteResult
 import com.fshake.mapboard.domain.repo.TrackExportResult
 import com.fshake.mapboard.domain.repo.TrackFinishResult
+import com.fshake.mapboard.domain.repo.TrackImportResult
 import com.fshake.mapboard.domain.repo.TrackLoadResult
 import com.fshake.mapboard.domain.repo.TrackRepository
+import com.fshake.mapboard.domain.repo.TrackShareResult
 import com.fshake.mapboard.domain.repo.TrackStartResult
 import com.fshake.mapboard.domain.repo.TrackStopResult
 import com.fshake.mapboard.domain.repo.TrackStore
+import com.fshake.mapboard.domain.track.PressureAltitude
+import com.fshake.mapboard.domain.track.SourcePolicy
+import com.fshake.mapboard.domain.track.TrackMath
 import com.fshake.mapboard.domain.track.TrackPointFilter
 import com.fshake.mapboard.domain.track.TrackStatsAccumulator
 import com.fshake.mapboard.domain.track.RejectReason
@@ -72,6 +85,10 @@ class TrackRepositoryImpl @Inject constructor(
     private val writer: GpxFileWriter,
     private val dispatchers: AppDispatchers,
     @ApplicationContext private val context: Context,
+    private val barometerSource: BarometerSource,
+    private val gnssMonitor: GnssMonitor,
+    private val settingsRepository: SettingsRepository,
+    private val importer: GpxTrackImporter,
 ) : TrackRepository {
 
     private val mutableSession = MutableStateFlow<TrackSessionState>(TrackSessionState.Idle)
@@ -101,12 +118,41 @@ class TrackRepositoryImpl @Inject constructor(
     private val mutableNotice = MutableStateFlow<TrackNotice?>(null)
     override val notice: StateFlow<TrackNotice?> = mutableNotice.asStateFlow()
 
+    /** 记录中的卫星状态；停记清空（见 [stopLocked]）。 */
+    private val mutableGnss = MutableStateFlow<GnssSnapshot?>(null)
+    override val gnss: StateFlow<GnssSnapshot?> = mutableGnss.asStateFlow()
+
+    /** 记录中最近一次气压与相对首点高差；null = 无传感器、无读数或不在记录。 */
+    private val mutableBarometer = MutableStateFlow<BarometerState?>(null)
+    override val barometer: StateFlow<BarometerState?> = mutableBarometer.asStateFlow()
+
     private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
 
     /** 串行化会话状态转换；收集协程本身不拿这把锁，避免停止时自己等自己。 */
     private val operationMutex = Mutex()
 
     private var collectJob: Job? = null
+
+    /** GNSS 与气压两条传感器收集协程；随记录起、随停记取消。 */
+    private var sensorJob: Job? = null
+
+    /**
+     * 最近一条气压读数。
+     *
+     * 传感器回调在另一个协程里写、采点协程里读，所以用 `@Volatile` 而不是加锁：
+     * 这里只需要“读到一条不太旧的读数”，读到上一次的值也不会算错高差。
+     */
+    @Volatile
+    private var latestBarometer: BarometerReading? = null
+
+    /**
+     * 本次会话的气压基准（第一个带气压读数的落库点的绝对气压）。
+     *
+     * 续记时以库里该会话第一个有气压的点为基准重放，保证“实时算的高差”与“停止后按库重算”
+     * 一致——否则续记前后的相对高度会各算各的。
+     */
+    @Volatile
+    private var pressureBaseHpa: Double? = null
 
     override suspend fun start(): TrackStartResult = operationMutex.withLock {
         if (session.value is TrackSessionState.Recording) {
@@ -207,6 +253,9 @@ class TrackRepositoryImpl @Inject constructor(
             // 续记的第一颗落库点必须是分段起点：崩溃到续记之间设备可能已经移动很远，
             // 不标记的话这段位移会被算进里程，地图上也会从旧位置拉一条直线过来
             firstPointStartsSegment = true,
+            // 气压基准跟着库里的第一个气压点重放：续记前后算出的相对高差必须同一基准，
+            // 否则停一次再续记，曲线会在接缝处跳一下
+            basePressureHpa = points.firstNotNullOfOrNull { it.pressureHpa },
         )
         TrackStartResult.Started
     }
@@ -225,7 +274,13 @@ class TrackRepositoryImpl @Inject constructor(
         finalizeSession(leftover).toFinishResult()
     }
 
-    override suspend fun list(): List<TrackSession> = store.sessions().also { notifyIfReset() }
+    override suspend fun list(): List<TrackSession> = store.sessions()
+        .map { record ->
+            // 文件大小现读一次：库里没有这一列（它是派生事实，存了会与磁盘漂移），
+            // 列表行要显示“3939 B / 1.2 MiB”，没有文件就是 null → 界面显示横线
+            record.copy(gpxBytes = privateGpx(record)?.length())
+        }
+        .also { notifyIfReset() }
 
     override suspend fun load(id: Long): TrackLoadResult {
         val record = try {
@@ -310,7 +365,98 @@ class TrackRepositoryImpl @Inject constructor(
             }
         }
 
+    override suspend fun share(id: Long): TrackShareResult = withContext(dispatchers.io) {
+        val record = try {
+            store.session(id)
+        } catch (e: Exception) {
+            return@withContext TrackShareResult.Failed(
+                TrackError.ExportFailed(e.message ?: e.javaClass.simpleName),
+            )
+        } ?: return@withContext TrackShareResult.Failed(TrackError.ExportFailed("这条轨迹已经不存在了"))
+
+        val file = privateGpx(record) ?: run {
+            // 还没有定稿文件（记录中，或停止时没生成成功）：现算一份到 cache/share，
+            // 绝不写 tracks/ 的定稿文件名——那会把半截数据变成“定稿”
+            val points = try {
+                store.points(id)
+            } catch (e: Exception) {
+                return@withContext TrackShareResult.Failed(
+                    TrackError.ExportFailed(e.message ?: e.javaClass.simpleName),
+                )
+            }
+            if (points.size < MIN_POINTS_FOR_GPX) {
+                return@withContext TrackShareResult.Failed(TrackError.NothingRecorded)
+            }
+            try {
+                val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
+                // 分享用的临时件只留最近一份：这里没有“分享结束”的回调，唯一能保证不越积越多
+                // 的办法就是下一次生成前把旧的全部删掉（cache 会被系统回收，但不该指望它）
+                dir.listFiles()?.forEach { stale -> stale.delete() }
+                val target = File(dir, "${record.name}${TrackPaths.GPX_SUFFIX}")
+                target.outputStream().use { sink -> writer.writeTo(sink, record, points, statsOf(record, points)) }
+                target
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@withContext TrackShareResult.Failed(
+                    TrackError.ExportFailed(e.message ?: e.javaClass.simpleName),
+                )
+            }
+        }
+        try {
+            // authority 用运行期包名拼：debug 变体是 com.fshake.mapboard.debug，
+            // 与 manifest 里的 ${applicationId}.fileprovider 一致
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}${FILE_PROVIDER_SUFFIX}",
+                file,
+            )
+            TrackShareResult.Ready(
+                uri = uri.toString(),
+                fileName = file.name,
+                mimeType = GPX_MIME_TYPE,
+            )
+        } catch (e: Exception) {
+            Timber.w(e, "生成分享链接失败：%s", file.name)
+            TrackShareResult.Failed(TrackError.ExportFailed(e.message ?: "无法生成分享链接"))
+        }
+    }
+
+    /**
+     * 导入外部 GPX。
+     *
+     * 不进 [operationMutex]：它不改会话状态机（只新建一条历史会话），而解析一个大文件
+     * 可能几百毫秒到几秒；加锁会让“记录中导入一个 GPX”卡住停止按钮。
+     */
+    override suspend fun importGpx(uri: String): TrackImportResult = withContext(dispatchers.io) {
+        // 读 content uri 与整文件 DOM 解析都必须离开主线程：调用方（TrackViewModel）的作用域
+        // 是 Unconfined，几十 MB 的 GPX 在 UI 线程解析会明显卡顿甚至 ANR
+        importer.import(uri)
+    }
+
     override suspend fun findUnfinished(): TrackSession? = store.unfinishedSession()
+
+    override suspend fun pointInfo(sessionId: Long, pointIndex: Int): TrackPointInfo? {
+        val points = try {
+            store.points(sessionId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "读取轨迹点失败，气泡不显示")
+            return null
+        }
+        val point = points.getOrNull(pointIndex) ?: return null
+        // 累计距离按全量点重放（与面板总里程同口径），只取需要的那一项
+        val distance = TrackMath.cumulativeDistances(points).getOrNull(pointIndex) ?: 0.0
+        return TrackPointInfo(
+            seq = point.seq,
+            timeUtc = point.timeUtc,
+            speedMps = point.speedMps,
+            altitudeMeters = point.altitudeMeters,
+            accuracyMeters = point.accuracyMeters,
+            distanceMeters = distance,
+        )
+    }
 
     /**
      * 只重生成私有 GPX，不改会话状态。
@@ -397,6 +543,8 @@ class TrackRepositoryImpl @Inject constructor(
         mutableSession.value = TrackSessionState.Stopping
         collectJob?.cancelAndJoin()
         collectJob = null
+        // 传感器先停再定稿：定稿要写 GPX，而“最后一条气压读数”不该在文件写完之后还留在界面上
+        stopSensors()
         return try {
             finalizeSession(recording.session)
         } finally {
@@ -473,12 +621,29 @@ class TrackRepositoryImpl @Inject constructor(
         accumulator: TrackStatsAccumulator,
         firstSeq: Int,
         firstPointStartsSegment: Boolean = false,
+        basePressureHpa: Double? = null,
     ) {
         collectJob?.cancel()
+        // 气压基准与“最近一条读数”都随新会话重置：留着上一个会话的基准，续记/重开之后
+        // 第一个点的相对高差会从旧轨迹的起点算起，直接差出几十米
+        pressureBaseHpa = basePressureHpa
+        latestBarometer = null
+        startSensors()
         // 调试注入器开的自定义 provider 必须排在 gps/fused 之前，否则它会被“一直报同一个
         // 错误坐标但每秒都在回调”的真实 provider 饿死（模拟器实测：100 秒 0 个点）。
         // 真实设备上不存在这个 provider，这条偏好等于没写。
-        val filter = TrackPointFilter(preferredProviders = listOf(SimulatedTrackInjector.PROVIDER))
+        //
+        // 来源策略在记录开始时读一次：记录中改设置不该让“半条轨迹用一种策略、半条用另一种”，
+        // 那会让同一条轨迹前后两段的点密度突然变化。
+        val highAccuracyOnly = settingsRepository.settings.value.onlyHighAccuracySource
+        val filter = TrackPointFilter(
+            preferredProviders = listOf(SimulatedTrackInjector.PROVIDER),
+            sourcePolicy = if (highAccuracyOnly) {
+                SourcePolicy.HIGH_ACCURACY_ONLY
+            } else {
+                SourcePolicy.PREFER_BEST
+            },
+        )
         var nextSeq = firstSeq
         var lastStatsFlushAt = Instant.now()
         var firstAcceptedSeen = false
@@ -510,7 +675,32 @@ class TrackRepositoryImpl @Inject constructor(
                     // 都会跳过这一次距离
                     val startsSegment = decision.providerChanged || (firstPointStartsSegment && !firstAcceptedSeen)
                     firstAcceptedSeen = true
-                    val point = raw.toTrackPoint(nextSeq, startsSegment)
+                    // 气压只在“读数与这个点相差不超过 5 秒”时才带上：传感器停了（省电、被系统
+                    // 回收）以后不能拿几分钟前的气压当成此刻的气压，那会让高差曲线出现平台
+                    val reading = pressureFor(raw.timeUtc)
+                    val delta = reading?.let { current ->
+                        val base = pressureBaseHpa ?: current.pressureHpa.also { pressureBaseHpa = it }
+                        PressureAltitude.deltaMeters(current.pressureHpa, base)
+                    }
+                    val point = raw.toTrackPoint(
+                        seq = nextSeq,
+                        startsSegment = startsSegment,
+                        pressureHpa = reading?.pressureHpa,
+                        pressureDeltaMeters = delta,
+                    )
+                    if (reading != null && delta != null) {
+                        // 面板显示的是“最近一次落库点”的气压，不是传感器最新值：
+                        // 传感器每 200 ms 一报，界面没必要跟着抖
+                        mutableBarometer.value = BarometerState(
+                            pressureHpa = reading.pressureHpa,
+                            deltaMeters = delta,
+                            timeUtc = reading.timeUtc,
+                        )
+                    } else {
+                        // 读数过期（传感器停报、熄屏被回收）就把状态清空：接口承诺 null 表示
+                        // “没有可用读数”，一直留着几分钟前的数字等于骗人
+                        mutableBarometer.value = null
+                    }
                     store.appendPoint(record.id, point)
                     // 落库成功了才对外发布：叠加层据此画线，画出来的必须就是库里的那些点
                     mutableAcceptedPoint.value = point
@@ -549,6 +739,10 @@ class TrackRepositoryImpl @Inject constructor(
                 mutableSession.update { current ->
                     if (current is TrackSessionState.Recording) TrackSessionState.Idle else current
                 }
+                // 协程就此退出，不会再有人调 stop()：状态已经不是 Recording，stop() 会直接返回。
+                // 传感器与 GNSS 监听必须在这里注销，否则一直挂到进程结束，界面还继续刷新的
+                // 卫星数与气压值——那是“数据库已经写坏了，面板看起来还在正常工作”的假象。
+                stopSensors()
             }
         }
     }
@@ -607,7 +801,12 @@ class TrackRepositoryImpl @Inject constructor(
         TrackStopResult.Nothing -> TrackFinishResult.Failed(TrackError.LeftoverMissing)
     }
 
-    private fun LocationSample.toTrackPoint(seq: Int, startsSegment: Boolean): TrackPoint = TrackPoint(
+    private fun LocationSample.toTrackPoint(
+        seq: Int,
+        startsSegment: Boolean,
+        pressureHpa: Double? = null,
+        pressureDeltaMeters: Double? = null,
+    ): TrackPoint = TrackPoint(
         seq = seq,
         latitude = latitude,
         longitude = longitude,
@@ -616,7 +815,59 @@ class TrackRepositoryImpl @Inject constructor(
         speedMps = speedMps,
         timeUtc = timeUtc,
         startsSegment = startsSegment,
+        verticalAccuracyMeters = verticalAccuracyMeters,
+        pressureHpa = pressureHpa,
+        pressureDeltaMeters = pressureDeltaMeters,
     )
+
+    /**
+     * 离 [timeUtc] 最近的气压读数；超过 [PRESSURE_MAX_AGE_MS]（含时钟倒退）就算没有。
+     *
+     * 时间用墙钟两侧对比（传感器读数的时间也是墙钟）：两者都来自 `Instant.now()`，
+     * 不需要额外换算；系统时间被改过时会整体偏移，这时宁可丢掉读数也不写一个错的高差。
+     */
+    private fun pressureFor(timeUtc: Instant): BarometerReading? {
+        val reading = latestBarometer ?: return null
+        val age = timeUtc.toEpochMilli() - reading.timeUtc.toEpochMilli()
+        if (age > PRESSURE_MAX_AGE_MS || age < -PRESSURE_MAX_AGE_MS) {
+            return null
+        }
+        return reading
+    }
+
+    /**
+     * 起 GNSS 与气压两条收集协程。
+     *
+     * 两条都只在记录期间订阅：没记录时卫星数与气压没有任何用途，常驻只会白耗电。
+     * 任一传感器缺席（平板常见的组合：无 GPS 硬件 + 无气压计）都不影响记录，
+     * 只有那一格不显示。
+     */
+    private fun startSensors() {
+        sensorJob?.cancel()
+        mutableGnss.value = null
+        mutableBarometer.value = null
+        sensorJob = scope.launch {
+            launch {
+                runCatching { gnssMonitor.snapshots().collect { snapshot -> mutableGnss.value = snapshot } }
+                    .onFailure { Timber.w(it, "GNSS 状态流中断") }
+            }
+            if (barometerSource.isAvailable()) {
+                launch {
+                    runCatching { barometerSource.readings().collect { latestBarometer = it } }
+                        .onFailure { Timber.w(it, "气压流中断") }
+                }
+            }
+        }
+    }
+
+    /** 停掉传感器收集并清空展示状态（停记之后那一格不该还留着最后一条读数）。 */
+    private suspend fun stopSensors() {
+        sensorJob?.cancelAndJoin()
+        sensorJob = null
+        latestBarometer = null
+        mutableGnss.value = null
+        mutableBarometer.value = null
+    }
 
     private companion object {
         /** 会话行统计回写间隔：进程被杀时最多丢 30 秒的“进度”，点行本身逐条落库不丢。 */
@@ -627,5 +878,22 @@ class TrackRepositoryImpl @Inject constructor(
 
         /** 采点丢弃原因的汇总节拍。 */
         const val DROP_LOG_INTERVAL_MS = 30_000L
+
+        /**
+         * 气压读数与点的最大时差：超过它就当“这个点没有气压”。
+         *
+         * 5 秒是采点下限（2 秒）的两倍半：一次采点偶尔被写库拖慢也不会丢读数，
+         * 而传感器不再上报时又能很快停止写高差。
+         */
+        const val PRESSURE_MAX_AGE_MS = 5_000L
+
+        /** 分享时现算 GPX 的暂存目录（相对 `cacheDir`），与 `tracks/` 严格分开。 */
+        const val SHARE_DIR = "share"
+
+        /** FileProvider 的 authority 后缀；manifest 里写的是 `${applicationId}.fileprovider`。 */
+        const val FILE_PROVIDER_SUFFIX = ".fileprovider"
+
+        /** GPX 的 MIME：系统分享面板靠它筛能接收的应用。 */
+        const val GPX_MIME_TYPE = "application/gpx+xml"
     }
 }

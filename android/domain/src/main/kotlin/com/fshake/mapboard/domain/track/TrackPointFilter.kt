@@ -50,6 +50,11 @@ class TrackPointFilter(
      * 真实设备上不存在这个 provider，传空列表即可。
      */
     private val preferredProviders: List<String> = emptyList(),
+    /**
+     * 来源策略。默认 [SourcePolicy.PREFER_BEST]（与 A4 行为一致）；
+     * 打开设置里的“只用高精度来源”后换成 [SourcePolicy.HIGH_ACCURACY_ONLY]。
+     */
+    private val sourcePolicy: SourcePolicy = SourcePolicy.PREFER_BEST,
 ) {
 
     /** 每个来源各自的锚点。 */
@@ -74,15 +79,22 @@ class TrackPointFilter(
     private var sessionStarted = false
 
     fun offer(sample: LocationSample): TrackPointDecision {
+        // 严格档：低精度来源连“还活着”都不记。若先写 arrival，network 会把自己抬成当前
+        // 供数来源，把 gps 挤掉——那就成了“越严格越没点”的反效果。
+        if (sourcePolicy == SourcePolicy.HIGH_ACCURACY_ONLY && !isHighAccuracy(sample.provider)) {
+            return TrackPointDecision.rejected(RejectReason.LOW_ACCURACY_SOURCE)
+        }
+
+        // 先记“这个来源还活着”。放在精度判断之前是有意的：即使这颗采样因为太近、静止或
+        // 精度被丢，它仍然证明优先来源在供数，低优先级的来源就不该趁机接手。反过来先判
+        // 精度，室内 gps 连续只报粗定位超过 15 秒就会被误判成“断供”（2026-12-05 复核发现）。
+        arrivalByProvider[sample.provider] = sample.timeUtc
+
         val accuracy = sample.accuracyMeters
         // 100 m 的定位对轨迹没有意义（大致位置、基站定位就这个量级），到界即丢。
         if (accuracy != null && accuracy >= maxAccuracyMeters) {
             return TrackPointDecision.rejected(RejectReason.INACCURATE)
         }
-
-        // 先记“这个来源还活着”。放在最前面是有意的：即使这颗采样因为太近、静止或精度
-        // 被丢，它仍然证明优先来源在供数，低优先级的来源就不该趁机接手。
-        arrivalByProvider[sample.provider] = sample.timeUtc
 
         val active = activeProvider(sample.timeUtc)
         if (active != null && active != sample.provider) {
@@ -210,6 +222,13 @@ class TrackPointFilter(
             ?.key
     }
 
+    /** 严格档下算不算“高精度来源”：`gps`/`fused`，以及调用方指定的调试注入器。 */
+    private fun isHighAccuracy(provider: String): Boolean {
+        val name = provider.lowercase()
+        if (name == PROVIDER_GPS || name == PROVIDER_FUSED) return true
+        return preferredProviders.any { it.equals(name, ignoreCase = true) }
+    }
+
     /** 越小越优先。名单外的来源排在最后（不认识的一律当兜底）。 */
     private fun priorityOf(provider: String): Int {
         val name = provider.lowercase()
@@ -291,6 +310,9 @@ enum class RejectReason {
     /** 精度太差（≥ `maxAccuracyMeters`）。 */
     INACCURATE,
 
+    /** 严格档拒绝：来源是 `network`（基站/Wi-Fi 定位），精度量级不够记录用。 */
+    LOW_ACCURACY_SOURCE,
+
     /** 这个来源不是当前供数的来源（更好的来源还活着）。 */
     INACTIVE_PROVIDER,
 
@@ -308,6 +330,25 @@ enum class RejectReason {
 
     /** 会话刚开始，这颗是“确认点”，还没正式落库。 */
     NEEDS_CONFIRMATION,
+}
+
+/**
+ * 采点策略的“来源档”。
+ *
+ * 两档而不是三档：用户只提了“只用高精度来源”这一个开关，做三档（gps-only / gps+fused / 全开）
+ * 会让设置页承担解释成本，而真正常用的是两端。
+ */
+enum class SourcePolicy {
+    /** 三路定位都参与，按 `gps > fused > network` 粘滞选一个（默认，A4 行为）。 */
+    PREFER_BEST,
+
+    /**
+     * 只接受 `gps` / `fused`（以及调试注入器）的采样。
+     *
+     * `network` 的采样只用来画蓝点，不落库；只在 network 可用时这次记录不会产点，
+     * 界面显示“等待定位…”。适合“宁可没有轨迹，也不要一条漂移线”的场合。
+     */
+    HIGH_ACCURACY_ONLY,
 }
 
 /**

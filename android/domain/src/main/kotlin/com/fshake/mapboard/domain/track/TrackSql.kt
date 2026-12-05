@@ -13,7 +13,7 @@ object TrackSql {
 
     const val DB_NAME: String = "tracks.db"
 
-    const val DATABASE_VERSION: Int = 2
+    const val DATABASE_VERSION: Int = 3
 
     const val TABLE_SESSION: String = "track_session"
     const val TABLE_POINT: String = "track_point"
@@ -70,7 +70,29 @@ object TrackSql {
         /** 1 = 这个点开启了新分段（定位来源刚切换），统计时跳过与上一点的距离。 */
         const val STARTS_SEGMENT = "starts_segment"
 
-        val ALL: List<String> = listOf(SESSION_ID, SEQ, LAT, LON, ELE, ACCURACY, SPEED, TIME, STARTS_SEGMENT)
+        /** 垂直精度（米），v3 新增；null = provider 没报。 */
+        const val VERTICAL_ACCURACY = "vacc_m"
+
+        /** 绝对气压（hPa），v3 新增；null = 无传感器或读数过期。 */
+        const val PRESSURE_HPA = "pressure_hpa"
+
+        /** 相对本会话首个气压点的高差（米），v3 新增。 */
+        const val PRESSURE_DELTA = "pressure_delta_m"
+
+        val ALL: List<String> = listOf(
+            SESSION_ID,
+            SEQ,
+            LAT,
+            LON,
+            ELE,
+            ACCURACY,
+            SPEED,
+            TIME,
+            STARTS_SEGMENT,
+            VERTICAL_ACCURACY,
+            PRESSURE_HPA,
+            PRESSURE_DELTA,
+        )
     }
 
     val CREATE_STATEMENTS: List<String> = listOf(
@@ -102,6 +124,9 @@ object TrackSql {
             ${PointColumns.SPEED} REAL,
             ${PointColumns.TIME} INTEGER NOT NULL,
             ${PointColumns.STARTS_SEGMENT} INTEGER NOT NULL DEFAULT 0,
+            ${PointColumns.VERTICAL_ACCURACY} REAL,
+            ${PointColumns.PRESSURE_HPA} REAL,
+            ${PointColumns.PRESSURE_DELTA} REAL,
             PRIMARY KEY (${PointColumns.SESSION_ID}, ${PointColumns.SEQ})
         )
         """.trimIndent(),
@@ -123,14 +148,30 @@ object TrackSql {
     val ADD_STARTS_SEGMENT: String =
         "ALTER TABLE $TABLE_POINT ADD COLUMN ${PointColumns.STARTS_SEGMENT} INTEGER NOT NULL DEFAULT 0"
 
+    /** v2 → v3 的三条增量列：一条一条写，升级时按顺序执行，绝不重建表。 */
+    val ADD_VERTICAL_ACCURACY: String =
+        "ALTER TABLE $TABLE_POINT ADD COLUMN ${PointColumns.VERTICAL_ACCURACY} REAL"
+
+    val ADD_PRESSURE_HPA: String =
+        "ALTER TABLE $TABLE_POINT ADD COLUMN ${PointColumns.PRESSURE_HPA} REAL"
+
+    val ADD_PRESSURE_DELTA: String =
+        "ALTER TABLE $TABLE_POINT ADD COLUMN ${PointColumns.PRESSURE_DELTA} REAL"
+
+    /** v2 → v3 的升级语句序列；`TrackDb.onUpgrade` 逐条执行。 */
+    val UPGRADE_V2_TO_V3: List<String> = listOf(
+        ADD_VERTICAL_ACCURACY,
+        ADD_PRESSURE_HPA,
+        ADD_PRESSURE_DELTA,
+    )
+
     val INSERT_SESSION: String =
         "INSERT INTO $TABLE_SESSION (${SessionColumns.NAME}, ${SessionColumns.STARTED_AT}, " +
             "${SessionColumns.STATUS}) VALUES (?, ?, ?)"
 
     val INSERT_POINT: String =
-        "INSERT INTO $TABLE_POINT (${PointColumns.SESSION_ID}, ${PointColumns.SEQ}, ${PointColumns.LAT}, " +
-            "${PointColumns.LON}, ${PointColumns.ELE}, ${PointColumns.ACCURACY}, ${PointColumns.SPEED}, " +
-            "${PointColumns.TIME}, ${PointColumns.STARTS_SEGMENT}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO $TABLE_POINT (${PointColumns.ALL.joinToString(", ")}) " +
+            "VALUES (${PointColumns.ALL.joinToString(", ") { "?" }})"
 
     val UPDATE_STATS: String =
         "UPDATE $TABLE_SESSION SET ${SessionColumns.DISTANCE} = ?, ${SessionColumns.DURATION} = ?, " +

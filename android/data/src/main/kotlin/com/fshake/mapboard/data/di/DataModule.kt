@@ -14,6 +14,8 @@ import com.fshake.mapboard.data.ftpserver.FtpServerRepositoryImpl
 import com.fshake.mapboard.data.ftpserver.FtpsServerFactory
 import com.fshake.mapboard.data.ftpserver.MinaFtpsServer
 import com.fshake.mapboard.data.inbox.InboxRepositoryImpl
+import com.fshake.mapboard.data.location.AndroidBarometerSource
+import com.fshake.mapboard.data.location.AndroidGnssMonitor
 import com.fshake.mapboard.data.location.AndroidLocationSource
 import com.fshake.mapboard.data.map.EsriStyleFactory
 import com.fshake.mapboard.data.map.MapRepositoryImpl
@@ -29,9 +31,11 @@ import com.fshake.mapboard.data.track.TrackPaths
 import com.fshake.mapboard.data.track.TrackRepositoryImpl
 import com.fshake.mapboard.data.track.TrackStoreImpl
 import com.fshake.mapboard.domain.AppDispatchers
+import com.fshake.mapboard.domain.repo.BarometerSource
 import com.fshake.mapboard.domain.repo.BasemapRepository
 import com.fshake.mapboard.domain.repo.FeatureRepository
 import com.fshake.mapboard.domain.repo.FtpServerRepository
+import com.fshake.mapboard.domain.repo.GnssMonitor
 import com.fshake.mapboard.domain.repo.InboxRepository
 import com.fshake.mapboard.domain.repo.LocationSource
 import com.fshake.mapboard.domain.repo.MapRepository
@@ -159,6 +163,16 @@ object DataModule {
     @Provides
     @Singleton
     fun provideTrackRepository(impl: TrackRepositoryImpl): TrackRepository = impl
+
+    // ---- 传感器（A4.1）：气压与 GNSS 状态，都只在记录期间被订阅 ----
+
+    @Provides
+    @Singleton
+    fun provideBarometerSource(impl: AndroidBarometerSource): BarometerSource = impl
+
+    @Provides
+    @Singleton
+    fun provideGnssMonitor(impl: AndroidGnssMonitor): GnssMonitor = impl
 
     // ---- 文件通道（A3）：收件箱与 FTP 状态机 ----
 

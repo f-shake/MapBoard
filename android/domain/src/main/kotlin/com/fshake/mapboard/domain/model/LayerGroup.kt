@@ -11,8 +11,8 @@ enum class GroupVisibility {
  * 图层面板里的一个分组。
  *
  * 分组名来自 `layers.json` 的 `Group`；没有分组的图层统一归到 [UNGROUPED]，
- * 且这一组永远排在最前（与现版一致）。展开状态完全由偏好决定，
- * 未分组那一组只是“默认展开”（见 `LayerPrefs.expandedGroups` 的默认值），收起同样生效。
+ * 且这一组永远排在最前（与现版一致）。展开状态由偏好决定：
+ * **默认全部展开**（偏好里从没存过展开集合时用 [allExpanded] 兜底），收起同样生效。
  */
 data class LayerGroup(
     val name: String,
@@ -25,6 +25,13 @@ data class LayerGroup(
 object LayerGroups {
 
     const val UNGROUPED: String = "（无）"
+
+    /**
+     * “全部展开”对应的展开集合：偏好里 `expandedGroups` 为空时用它当默认值
+     * （用户 2026-12-05 要求图层分组默认全部展开）。
+     */
+    fun allExpanded(entries: List<LayerEntry>): Set<String> =
+        entries.mapNotNullTo(LinkedHashSet()) { it.info.group?.takeIf(String::isNotBlank) } + UNGROUPED
 
     fun build(entries: List<LayerEntry>, expandedGroups: Set<String>): List<LayerGroup> {
         val grouped = LinkedHashMap<String, MutableList<LayerEntry>>()

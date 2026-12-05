@@ -13,6 +13,15 @@ data class MapSettings(
     val maxScale: Double = DEFAULT_MAX_SCALE,
     val selectedBasemap: BasemapRef = BasemapRef.DEFAULT,
     val customBasemaps: List<CustomBasemap> = emptyList(),
+    /**
+     * 只用高精度来源记录轨迹。
+     *
+     * 关闭（默认）：三路定位都参与记录，按 `gps > fused > network` 粘滞选一个。
+     * 打开：`network` 的采样只画蓝点、不落库；只有高精度来源消失时才真的没有点。
+     */
+    val onlyHighAccuracySource: Boolean = false,
+    /** 速度显示单位：默认 km/h（野外看 km/h 更直观），可在设置页切到 m/s。 */
+    val speedUnit: SpeedUnit = SpeedUnit.KILOMETERS_PER_HOUR,
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_MB: Int = 512

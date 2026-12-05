@@ -2,13 +2,15 @@ package com.fshake.mapboard.domain.usecase
 
 import com.fshake.mapboard.domain.error.FileChannelError
 import com.fshake.mapboard.domain.model.InboxFile
+import com.fshake.mapboard.domain.repo.FtpDirectory
 import com.fshake.mapboard.domain.repo.FtpServerRepository
 import com.fshake.mapboard.domain.repo.FtpStartResult
 import com.fshake.mapboard.domain.repo.InboxRepository
 
-/** 打开 FTP：成功返回带地址的 Running，失败返回原因。 */
+/** 打开 FTP：成功返回带地址的 Running，失败返回原因。[directory] 决定对外暴露哪个目录。 */
 class StartFtpUseCase(private val repository: FtpServerRepository) {
-    suspend fun run(): FtpStartResult = repository.start()
+    suspend fun run(directory: FtpDirectory = FtpDirectory.MAP_PACKAGE): FtpStartResult =
+        repository.start(directory)
 }
 
 /** 关闭 FTP。重复调用是空操作。 */

@@ -1,5 +1,10 @@
 package com.fshake.mapboard.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
@@ -27,6 +32,19 @@ fun MapBoardNavHost(
         navController = navController,
         startDestination = MapRoute,
         modifier = modifier,
+        // Navigation Compose 的默认转场是淡入淡出（700ms），看起来像“渐隐渐现”，
+        // 和 Android 原生页面“从右滑入”的观感差很远。这里给一个短距离滑入 + 淡入（220ms）：
+        // 有方向感，又不会让地图页每次都整块平移。
+        enterTransition = {
+            slideInHorizontally(animationSpec = tween(220), initialOffsetX = { it / 5 }) +
+                fadeIn(animationSpec = tween(220))
+        },
+        exitTransition = { fadeOut(animationSpec = tween(160)) },
+        popEnterTransition = { fadeIn(animationSpec = tween(160)) },
+        popExitTransition = {
+            slideOutHorizontally(animationSpec = tween(220), targetOffsetX = { it / 5 }) +
+                fadeOut(animationSpec = tween(220))
+        },
     ) {
         composable<MapRoute> { entry ->
             MapScreen(

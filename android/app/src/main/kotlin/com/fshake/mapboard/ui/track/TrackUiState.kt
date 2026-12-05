@@ -1,6 +1,9 @@
 package com.fshake.mapboard.ui.track
 
 import com.fshake.mapboard.domain.error.TrackError
+import com.fshake.mapboard.domain.model.GnssSnapshot
+import com.fshake.mapboard.domain.model.SpeedUnit
+import com.fshake.mapboard.domain.model.TrackPointInfo
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
 import com.fshake.mapboard.ui.UiText
@@ -8,6 +11,42 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+/**
+ * 气压计的两项读数。
+ *
+ * [pressureHpa] 是绝对气压，[deltaMeters] 是相对本轨迹第一个有气压读数的点的高差。
+ * 两者分开存、分开显示：用户要求“仅保存气压绝对值以及相对第一个点的高度差”，不拿它
+ * 去改 GPS 海拔。
+ */
+data class BarometerUi(
+    val pressureHpa: Double,
+    val deltaMeters: Double,
+)
+
+/**
+ * 点轨迹时弹出的气泡。
+ *
+ * 锚点用 dp（Compose 的 offset 收 dp）：Esri 的点击回调给的是像素，换算由宿主做——
+ * ViewModel 不碰 density。
+ */
+data class TrackCalloutUi(
+    val anchorXDp: Float,
+    val anchorYDp: Float,
+    val info: TrackPointInfo,
+)
+
+/**
+ * 待分享的 GPX。
+ *
+ * 界面拿到它就去发 `ACTION_SEND`，发完必须立刻清掉（`TrackViewModel.clearShare`）——
+ * 它留在状态里的话，每次重组都会再弹一次系统分享面板。
+ */
+data class ShareFileUi(
+    val uri: String,
+    val fileName: String,
+    val mimeType: String,
+)
 
 /**
  * 轨迹抽屉与浮条的展示状态。
@@ -40,6 +79,18 @@ data class TrackUiState(
     val message: UiText? = null,
     val error: TrackError? = null,
     val pendingStartBlocked: Boolean = false,
+    /** GNSS 卫星状态；null = 不在记录，或设备没有 GPS 硬件（界面整格不显示）。 */
+    val gnss: GnssSnapshot? = null,
+    /** 气压读数；null = 无传感器或还没有读数（界面整格不显示）。 */
+    val barometer: BarometerUi? = null,
+    /** 速度显示单位（跟随设置），抽屉/气泡/图例统一用它。 */
+    val speedUnit: SpeedUnit = SpeedUnit.KILOMETERS_PER_HOUR,
+    /** 点中轨迹点后的气泡；null = 没有气泡。 */
+    val callout: TrackCalloutUi? = null,
+    /** 待分享的文件；界面发出去之后立刻清空。 */
+    val shareFile: ShareFileUi? = null,
+    /** 当前**已显示**在地图上的轨迹（可以同时多条）。 */
+    val visibleIds: Set<Long> = emptySet(),
 ) {
     /** 正在记录（含续记）。浮条据此决定显不显示。 */
     val recording: Boolean get() = session is TrackSessionState.Recording
@@ -64,6 +115,8 @@ data class TrackRowUi(
     val durationMillis: Long,
     val unfinished: Boolean,
     val gpxMissing: Boolean,
+    /** 私有 GPX 的字节数；null = 文件不存在（或还没生成）。列表行据此显示大小。 */
+    val gpxBytes: Long? = null,
 )
 
 /**

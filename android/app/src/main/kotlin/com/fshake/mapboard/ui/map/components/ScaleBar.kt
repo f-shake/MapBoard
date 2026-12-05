@@ -6,16 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fshake.mapboard.domain.tiles.ScaleText
-import com.fshake.mapboard.ui.theme.MbCorners
 import com.fshake.mapboard.ui.theme.MbSpacing
 
 /**
@@ -48,7 +45,7 @@ fun ScaleBar(
                 .padding(top = 2.dp)
                 .width(spec.widthDp.dp)
                 .height(2.dp)
-                .background(color, RoundedCornerShape(MbCorners.extraSmall)),
+                .background(color, MaterialTheme.shapes.extraSmall),
         )
         Text(
             text = ratio,
@@ -65,7 +62,7 @@ fun ScaleBarScrim(modifier: Modifier = Modifier, content: @Composable () -> Unit
     Box(
         modifier = modifier.background(
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-            shape = RoundedCornerShape(MbCorners.small),
+            shape = MaterialTheme.shapes.small,
         ),
     ) {
         content()

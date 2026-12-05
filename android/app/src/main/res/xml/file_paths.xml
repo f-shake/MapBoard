@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  分享用的文件路径白名单。
+
+  - `files/tracks/`：已经定稿的私有 GPX（直接分享，不复制）
+  - `cache/share/`：记录中/未定稿时现算的那份（导出与分享都不会碰 tracks/ 的定稿名）
+
+  两处都只读：FileProvider 本身不写文件，只是把路径映射成 content:// uri。
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path
+        name="tracks"
+        path="tracks/" />
+    <cache-path
+        name="share"
+        path="share/" />
+</paths>

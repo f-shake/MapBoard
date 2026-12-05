@@ -14,10 +14,13 @@ import com.fshake.mapboard.domain.repo.MapRepository
 import com.fshake.mapboard.domain.repo.TrackDeleteResult
 import com.fshake.mapboard.domain.repo.TrackExportResult
 import com.fshake.mapboard.domain.repo.TrackFinishResult
+import com.fshake.mapboard.domain.repo.TrackImportResult
 import com.fshake.mapboard.domain.repo.TrackLoadResult
 import com.fshake.mapboard.domain.repo.TrackRepository
+import com.fshake.mapboard.domain.repo.TrackShareResult
 import com.fshake.mapboard.domain.repo.TrackStartResult
 import com.fshake.mapboard.domain.repo.TrackStopResult
+import com.fshake.mapboard.domain.repo.SettingsRepository
 import com.fshake.mapboard.domain.track.SpeedSmoother
 import com.fshake.mapboard.domain.track.TrackColorScale
 import com.fshake.mapboard.domain.track.TrackMath
@@ -63,6 +66,7 @@ class TrackViewModel @Inject constructor(
     private val repository: TrackRepository,
     private val serviceLauncher: TrackServiceLauncher,
     private val mapRepository: MapRepository,
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     private val colorScale = TrackColorScale()
@@ -115,6 +119,12 @@ class TrackViewModel @Inject constructor(
         lastAppendedTime = latest?.timeUtc
         collectRepository()
         scope.launch { loadInitial() }
+        // 速度单位跟着设置走：抽屉、气泡、图例都读 state.speedUnit，不在各处直接查设置
+        scope.launch {
+            settingsRepository.settings.collect { settings ->
+                _state.update { it.copy(speedUnit = settings.speedUnit) }
+            }
+        }
     }
 
     /** 面板打开时调用：记录中列表里会多出正在写的那一行，未结束会话也可能刚被别处改掉。 */
@@ -272,18 +282,52 @@ class TrackViewModel @Inject constructor(
         _state.update {
             it.copy(
                 selectedId = null,
+                visibleIds = emptySet(),
                 legendRange = null,
+                // 叠加被清掉了，气泡指向的点已经不存在
+                callout = null,
                 message = UiText.Literal(TrackNotice.Hidden.userMessage()),
             )
         }
         scope.launch {
             try {
-                mapRepository.clearTrack()
+                mapRepository.clearTracks()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // 地图还没挂上时清叠加会抛，但界面状态仍要回到“没有叠加”
                 Timber.w(e, "清除轨迹叠加失败")
+            }
+        }
+    }
+
+    /**
+     * 从系统文件选择器导入一份 GPX。
+     *
+     * 导入成功后立刻显示并缩放到它：用户从别的 App 拿一条轨迹过来，目的就是看它。
+     */
+    fun importGpx(uri: String) {
+        if (_state.value.busy) {
+            return
+        }
+        launchAction {
+            when (val result = repository.importGpx(uri)) {
+                is TrackImportResult.Imported -> {
+                    refreshSessions()
+                    showLoadedSession(result.sessionId)
+                    _state.update {
+                        it.copy(
+                            message = UiText.Res(
+                                R.string.track_import_done,
+                                listOf(result.name, result.pointCount),
+                            ),
+                        )
+                    }
+                }
+
+                is TrackImportResult.Failed -> _state.update {
+                    it.copy(message = UiText.Literal(result.error.userMessage()))
+                }
             }
         }
     }
@@ -297,15 +341,21 @@ class TrackViewModel @Inject constructor(
         launchAction {
             when (val result = deleteUseCase.run(id)) {
                 TrackDeleteResult.Deleted -> {
-                    if (_state.value.selectedId == id) {
-                        try {
-                            mapRepository.clearTrack()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Timber.w(e, "清除已删除轨迹的叠加失败")
-                        }
-                        _state.update { it.copy(selectedId = null, legendRange = null) }
+                    // 不管它是不是“当前选中”的那一条，都要把叠加清掉：多条轨迹同时显示时，
+                    // 每一行都有删除入口，只清选中那条会让已删轨迹的线留在图上，还能被点出气泡
+                    try {
+                        mapRepository.clearTrack(id.toString())
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.w(e, "清除已删除轨迹的叠加失败")
+                    }
+                    _state.update {
+                        it.copy(
+                            selectedId = if (it.selectedId == id) null else it.selectedId,
+                            visibleIds = it.visibleIds - id,
+                            legendRange = if (it.selectedId == id) null else it.legendRange,
+                        )
                     }
                     if (_state.value.leftover?.id == id) {
                         _state.update { it.copy(leftover = null) }
@@ -396,6 +446,78 @@ class TrackViewModel @Inject constructor(
     }
 
     /**
+     * 点中轨迹线：查那个点的详情并开气泡。
+     *
+     * 索引与 [trackId] 来自地图侧的几何命中（[MapRepository.identifyTrack]）：多条轨迹同时
+     * 显示时，必须按命中的那条去查，否则会查出另一条轨迹上的点。查不到就不开气泡，也不清掉
+     * 已有的那张——用户点空白才关。
+     */
+    fun showPointInfo(anchorXDp: Float, anchorYDp: Float, trackId: String, pointIndex: Int) {
+        val sessionId = trackId.toLongOrNull() ?: _state.value.selectedId ?: return
+        scope.launch {
+            val info = try {
+                repository.pointInfo(sessionId, pointIndex)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "读取轨迹点详情失败")
+                null
+            }
+            if (info != null) {
+                _state.update {
+                    it.copy(callout = TrackCalloutUi(anchorXDp, anchorYDp, info))
+                }
+            }
+        }
+    }
+
+    /**
+     * 分享一条 GPX。
+     *
+     * 与导出分开：导出让用户挑存哪儿，分享交给系统面板（微信、邮件、网盘）。
+     * 仓储会把文件变成 `content://` uri（没有定稿文件时现算一份到 cache），
+     * 界面拿到 uri 立刻发 `ACTION_SEND`，然后调 [clearShare]。
+     */
+    fun share(id: Long) {
+        if (_state.value.busy) {
+            return
+        }
+        launchAction {
+            when (val result = repository.share(id)) {
+                is TrackShareResult.Ready -> _state.update {
+                    it.copy(
+                        shareFile = ShareFileUi(
+                            uri = result.uri,
+                            fileName = result.fileName,
+                            mimeType = result.mimeType,
+                        ),
+                    )
+                }
+
+                is TrackShareResult.Failed -> _state.update {
+                    it.copy(message = UiText.Literal(result.error.userMessage()))
+                }
+            }
+        }
+    }
+
+    /** 分享面板发出去了：清掉待分享状态，避免重组时重复弹出。 */
+    fun clearShare() {
+        if (_state.value.shareFile == null) {
+            return
+        }
+        _state.update { it.copy(shareFile = null) }
+    }
+
+    /** 关掉气泡（点地图空白、点气泡右上叉、打开抽屉）。 */
+    fun dismissCallout() {
+        if (_state.value.callout == null) {
+            return
+        }
+        _state.update { it.copy(callout = null) }
+    }
+
+    /**
      * 宿主在“FINE 没拿到”时调用。
      *
      * 权限申请发生在 Compose 层（ViewModel 不碰 Context），但文案与“去设置”的引导
@@ -447,6 +569,23 @@ class TrackViewModel @Inject constructor(
         }
         scope.launch {
             repository.acceptedPoint.collect { onAccepted(it) }
+        }
+        // 卫星与气压：仓储只在记录期间发布，停记后自己会变回 null，界面那一格随之消失
+        scope.launch {
+            repository.gnss.collect { snapshot ->
+                _state.update { it.copy(gnss = snapshot) }
+            }
+        }
+        scope.launch {
+            repository.barometer.collect { reading ->
+                _state.update {
+                    it.copy(
+                        barometer = reading?.let { state ->
+                            BarometerUi(pressureHpa = state.pressureHpa, deltaMeters = state.deltaMeters)
+                        },
+                    )
+                }
+            }
         }
         scope.launch {
             repository.notice.collect { notice ->
@@ -524,6 +663,12 @@ class TrackViewModel @Inject constructor(
                 session = session,
                 // 停止后不再跟随：跟着一个已经停下的位置没有意义，还会让用户以为还在定位
                 follow = if (recording != null) current.follow else false,
+                // 记录中的那条也是“已显示”的一条：多轨迹显示时它不特殊，只是会自动变长
+                visibleIds = if (recording != null) {
+                    current.visibleIds + recording.session.id
+                } else {
+                    current.visibleIds
+                },
                 leftover = if (recording != null) {
                     current.leftover?.takeIf { it.id != recording.session.id }
                 } else {
@@ -560,7 +705,12 @@ class TrackViewModel @Inject constructor(
         speedsKmh += kmh
         val level = colorScale.level(speedSmoother.add(kmh), currentScale)
         try {
-            mapRepository.appendTrackPoint(point.asGeoPoint(), level, point.startsSegment)
+            mapRepository.appendTrackPoint(
+                trackId = recording.session.id.toString(),
+                point = point.asGeoPoint(),
+                level = level,
+                newSegment = point.startsSegment,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -569,7 +719,12 @@ class TrackViewModel @Inject constructor(
         }
     }
 
-    /** 读一条轨迹并把它变成叠加层；历史打开与续记共用。 */
+    /**
+     * 读一条轨迹并把它变成叠加层；历史打开与续记共用。
+     *
+     * 缩放由 `mapRepository.showTrack` 内部完成（`MapRuntime.showTrack` → `fitPoints`），
+     * 这里不需要也不该有“要不要缩放”的开关。
+     */
     private suspend fun showLoadedSession(id: Long) {
         when (val result = loadUseCase.run(id)) {
             is TrackLoadResult.Loaded -> {
@@ -591,13 +746,16 @@ class TrackViewModel @Inject constructor(
                 val levels = smoothed.map { colorScale.level(it, scale) }
                 // 分段起点要一起交出去：库里那两个来源的点之间差着几公里，连起来是假线
                 mapRepository.showTrack(
-                    points.map { it.asGeoPoint() },
-                    levels,
-                    points.map { it.startsSegment },
+                    trackId = id.toString(),
+                    points = points.map { it.asGeoPoint() },
+                    levels = levels,
+                    segmentStarts = points.map { it.startsSegment },
                 )
                 _state.update {
                     it.copy(
                         selectedId = id,
+                        // 多显示：这一条加入已显示集合，其它已显示的轨迹不动
+                        visibleIds = it.visibleIds + id,
                         stats = result.geometry.stats,
                         legend = colorScale.legendColors(),
                         // 一个点算不出速度分布，图例先不显示，免得写一个 0.0 – 1.0 的假区间
@@ -613,7 +771,12 @@ class TrackViewModel @Inject constructor(
         }
     }
 
-    /** 新记录开始：清掉上一条叠加与上一条速度分布，从空线重新长。 */
+    /**
+     * 新记录开始：清掉上一条速度分布，从空线重新长。
+     *
+     * 刻意**不清**地图上已经显示的其它轨迹（多条一起看是这个功能的意义），
+     * 只重置“着色用的样本”与“主轨迹指向”。
+     */
     private suspend fun beginLiveOverlay() {
         speedsKmh.clear()
         speedSmoother.reset()
@@ -622,12 +785,7 @@ class TrackViewModel @Inject constructor(
         // speedMps，就会拿“两条轨迹之间”的位移算速度，首点的颜色与图例都被污染
         lastPoint = null
         lastAppendedTime = null
-        _state.update { it.copy(stats = null, liveStats = null, legendRange = null) }
-        try {
-            mapRepository.clearTrack()
-        } catch (e: Exception) {
-            Timber.w(e, "重置轨迹叠加失败")
-        }
+        _state.update { it.copy(stats = null, liveStats = null, legendRange = null, callout = null) }
     }
 
     /** 速度分布变了就重算色带两端，图例跟着走；记录中每接受一个点都会到这里。 */
@@ -693,6 +851,7 @@ class TrackViewModel @Inject constructor(
         // 少于两颗点是按 E4 刻意不生成文件的，不算“文件缺失”：否则列表会给一个永远
         // 重试成功的出口（retryGpx 对 <2 点直接返回失败）
         gpxMissing = status == TrackStatus.COMPLETED && gpxFile == null && stats.pointCount >= 2,
+        gpxBytes = gpxBytes,
     )
 
     /**

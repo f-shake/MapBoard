@@ -5,8 +5,10 @@ import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.error.FileChannelError
 import com.fshake.mapboard.domain.error.FileChannelNotice
 import com.fshake.mapboard.domain.model.FtpServerState
+import com.fshake.mapboard.domain.repo.FtpDirectory
 import com.fshake.mapboard.domain.repo.FtpServerRepository
 import com.fshake.mapboard.domain.repo.FtpStartResult
+import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.concurrent.atomic.AtomicReference
@@ -72,7 +74,16 @@ class FtpServerRepositoryImpl internal constructor(
 
     private var server: FtpsServer? = null
 
-    override suspend fun start(): FtpStartResult {
+    /**
+     * 这次对外暴露哪个目录。
+     *
+     * [runServer] 由前台服务调用，拿不到界面选的参数，只能靠这里事先记下（同一个进程里的
+     * 单例）。运行中不给换目录——原版也是把整组单选禁掉的。
+     */
+    private var directory: FtpDirectory = FtpDirectory.MAP_PACKAGE
+
+    override suspend fun start(directory: FtpDirectory): FtpStartResult {
+        this.directory = directory
         val current = state.value
         if (current is FtpServerState.Running) {
             return FtpStartResult.Started(current)
@@ -104,6 +115,20 @@ class FtpServerRepositoryImpl internal constructor(
     }
 
     /**
+     * [FtpDirectory] → 实际目录。
+     *
+     * “地图包目录”就是收件箱（`files/inbox`）：电脑传上来的包落在这里，文件抽屉里能直接导入。
+     */
+    private fun rootDirFor(directory: FtpDirectory): File = when (directory) {
+        FtpDirectory.MAP_PACKAGE -> appFiles.inbox
+        FtpDirectory.MAP_DATA -> appFiles.data
+        FtpDirectory.TRACKS -> appFiles.tracks
+        FtpDirectory.LOGS -> appFiles.logs
+        FtpDirectory.APP_DATA -> appFiles.filesDir
+        FtpDirectory.APP_CACHE -> appFiles.cacheDir
+    }
+
+    /**
      * 前台服务里调用：真正启动 MINA。
      *
      * 幂等：服务重建或 onStartCommand 重入时不该再起第二个 MINA 实例（端口会直接冲突）。
@@ -114,7 +139,8 @@ class FtpServerRepositoryImpl internal constructor(
         if (server != null) {
             return@withLock true
         }
-        val config = FtpServerConfig(rootDir = appFiles.inbox, port = FtpServerConfig.DEFAULT_PORT)
+        val root = rootDirFor(directory).apply { mkdirs() }
+        val config = FtpServerConfig(rootDir = root, port = FtpServerConfig.DEFAULT_PORT)
         val instance = try {
             serverFactory.create(config)
         } catch (e: CancellationException) {

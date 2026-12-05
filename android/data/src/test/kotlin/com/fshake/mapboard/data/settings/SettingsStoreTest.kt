@@ -4,6 +4,7 @@ import com.fshake.mapboard.domain.model.BasemapKind
 import com.fshake.mapboard.domain.model.BasemapRef
 import com.fshake.mapboard.domain.model.CustomBasemap
 import com.fshake.mapboard.domain.model.MapSettings
+import com.fshake.mapboard.domain.model.SpeedUnit
 import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -31,6 +32,7 @@ class SettingsStoreTest {
             tileCacheEnabled = false,
             tileCacheLimitMb = 128,
             maxScale = 500.0,
+            speedUnit = SpeedUnit.METERS_PER_SECOND,
             selectedBasemap = BasemapRef(BasemapKind.Custom, "custom-2"),
             customBasemaps = listOf(
                 CustomBasemap("custom-1", "我的瓦片", "https://x/{z}/{x}/{y}.png"),
@@ -41,6 +43,28 @@ class SettingsStoreTest {
         store.write(settings)
 
         assertEquals(settings, store.read())
+        // 单独再断一次单位：整个 MapSettings 相等时，单位映射反了也能被别的字段盖过去
+        assertEquals(SpeedUnit.METERS_PER_SECOND, store.read().speedUnit)
+    }
+
+    @Test
+    fun speedUnitDefaultsToKilometersPerHourWhenKeyIsMissing() {
+        val file = File(temp, "no-unit.json")
+        file.writeText("""{"canRotate":true}""", Charsets.UTF_8)
+
+        assertEquals(SpeedUnit.KILOMETERS_PER_HOUR, SettingsStore(file).read().speedUnit)
+    }
+
+    @Test
+    fun unknownSpeedUnitFallsBackToKilometersPerHour() {
+        val file = File(temp, "bad-unit.json")
+        file.writeText("""{"speedUnit":"mps "}""", Charsets.UTF_8)
+
+        assertEquals(
+            SpeedUnit.KILOMETERS_PER_HOUR,
+            SettingsStore(file).read().speedUnit,
+            "认不出的值要退回默认，不能静默当成 m/s",
+        )
     }
 
     @Test

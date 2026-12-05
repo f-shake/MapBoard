@@ -2,6 +2,7 @@ package com.fshake.mapboard.ui.files
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,11 +15,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fshake.mapboard.R
 import com.fshake.mapboard.domain.model.FtpServerState
+import com.fshake.mapboard.domain.repo.FtpDirectory
 import com.fshake.mapboard.ui.formatBytes
 import com.fshake.mapboard.ui.theme.MbSpacing
 
@@ -46,7 +55,9 @@ fun FilesPanel(
     state: FilesUiState,
     onStartFtp: () -> Unit,
     onStopFtp: () -> Unit,
+    onSelectDirectory: (FtpDirectory) -> Unit,
     onRefresh: () -> Unit,
+    onPickExternal: () -> Unit,
     onImport: (String) -> Unit,
     onDelete: (String) -> Unit,
     onDismissError: () -> Unit,
@@ -61,7 +72,17 @@ fun FilesPanel(
             state = state,
             onStartFtp = onStartFtp,
             onStopFtp = onStopFtp,
+            onSelectDirectory = onSelectDirectory,
         )
+        HorizontalDivider(modifier = Modifier.padding(vertical = MbSpacing.md))
+        // 两条进来的路并列摆：一边是“从系统里挑一个本机文件”，一边是“电脑通过 FTP 传上来”。
+        // 用户不知道 FTP 面板在哪（原来它藏在另一颗“文件”按钮后面），所以这里连标题都不省
+        OutlinedButton(
+            onClick = onPickExternal,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.files_action_pick_external))
+        }
         HorizontalDivider(modifier = Modifier.padding(vertical = MbSpacing.md))
         InboxSection(
             state = state,
@@ -147,6 +168,7 @@ private fun FtpSection(
     state: FilesUiState,
     onStartFtp: () -> Unit,
     onStopFtp: () -> Unit,
+    onSelectDirectory: (FtpDirectory) -> Unit,
 ) {
     val running = state.ftp as? FtpServerState.Running
     Column(
@@ -183,6 +205,51 @@ private fun FtpSection(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        // 对外暴露哪个目录：一行显示当前值，点开再选。原版是六个单选平铺，占掉半屏、
+        // 和抽屉里其它控件也不搭；运行中不给换（换目录只对下一次启动生效）
+        var dirMenuOpen by remember { mutableStateOf(false) }
+        val currentDirLabel = FTP_DIRECTORY_LABELS
+            .first { it.first == state.ftpDirectory }
+            .second
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = running == null) { dirMenuOpen = true }
+                .padding(vertical = MbSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.files_ftp_dir_title),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Box {
+                Text(
+                    text = stringResource(currentDirLabel),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (running == null) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                DropdownMenu(
+                    expanded = dirMenuOpen,
+                    onDismissRequest = { dirMenuOpen = false },
+                ) {
+                    FTP_DIRECTORY_LABELS.forEach { (directory, labelRes) ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(labelRes)) },
+                            onClick = {
+                                dirMenuOpen = false
+                                onSelectDirectory(directory)
+                            },
+                        )
+                    }
+                }
+            }
         }
 
         // 启动中或正在开关时才禁用：连点两次会让前台服务收到两次 start，
@@ -343,3 +410,13 @@ private const val DETAIL_SEPARATOR = " · "
 private val STATUS_DOT_SIZE = 8.dp
 
 private val ADDRESS_LETTER_SPACING = 0.5.sp
+
+/** 六个对外目录与它们的文案，顺序照原版 `FtpView.xaml` 的单选组。 */
+private val FTP_DIRECTORY_LABELS = listOf(
+    FtpDirectory.MAP_PACKAGE to R.string.files_ftp_dir_package,
+    FtpDirectory.MAP_DATA to R.string.files_ftp_dir_data,
+    FtpDirectory.TRACKS to R.string.files_ftp_dir_tracks,
+    FtpDirectory.LOGS to R.string.files_ftp_dir_logs,
+    FtpDirectory.APP_DATA to R.string.files_ftp_dir_app_data,
+    FtpDirectory.APP_CACHE to R.string.files_ftp_dir_app_cache,
+)

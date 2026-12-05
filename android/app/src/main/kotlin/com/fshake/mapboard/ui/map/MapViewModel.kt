@@ -17,11 +17,13 @@ import com.fshake.mapboard.domain.model.ProjectState
 import com.fshake.mapboard.domain.prefs.LayerPrefs
 import com.fshake.mapboard.domain.repo.BasemapRepository
 import com.fshake.mapboard.domain.repo.FeatureRepository
+import com.fshake.mapboard.domain.repo.FollowMode
 import com.fshake.mapboard.domain.repo.ImportResult
 import com.fshake.mapboard.domain.repo.MapRepository
 import com.fshake.mapboard.domain.repo.ProjectLoadResult
 import com.fshake.mapboard.domain.repo.ProjectRepository
 import com.fshake.mapboard.domain.repo.SettingsRepository
+import com.fshake.mapboard.domain.repo.TrackHit
 import com.fshake.mapboard.domain.usecase.ImportPackageUseCase
 import com.fshake.mapboard.domain.usecase.LoadProjectUseCase
 import com.fshake.mapboard.domain.usecase.SaveViewpointUseCase
@@ -83,8 +85,8 @@ class MapViewModel @Inject constructor(
         bootstrap()
     }
 
-    fun attachProxy(proxy: com.arcgismaps.toolkit.geoviewcompose.MapViewProxy) {
-        mapViewBinding.attachProxy(proxy)
+    fun attachProxy(proxy: com.arcgismaps.toolkit.geoviewcompose.MapViewProxy, density: Float) {
+        mapViewBinding.attachProxy(proxy, density)
     }
 
     /**
@@ -103,22 +105,61 @@ class MapViewModel @Inject constructor(
         mapViewBinding.setFollowEnabled(enabled)
     }
 
-    /** 轨迹叠加层列表，交给 Compose 的 `MapView(graphicsOverlays = …)`。 */
+    /** 轨迹叠加层列表（可同时多条），交给 Compose 的 `MapView(graphicsOverlays = …)`。 */
     val trackOverlays get() = mapViewBinding.trackOverlays
 
     /**
-     * “定位”按钮：把地图挪到当前蓝点，比例尺不变。
+     * “定位”按钮（单击）：把地图挪到当前蓝点，并进入跟随。
      *
-     * 蓝点还没出来时挪不动（`mapLocation` 为空），必须说一句——否则用户点了没有任何反应，
-     * 只会以为按钮坏了（计划 E13 的“等待定位…”）。
+     * 与原版一致（`MapPage.xaml.cs` 里单击设 `AutoPanMode = Recenter`）：单击的语义是
+     * “带我去我现在的位置并跟着我”。蓝点还没出来时挪不动，必须说一句——否则用户点了
+     * 没有任何反应，只会以为按钮坏了（计划 E13 的“等待定位…”）。
      */
-    fun centerOnLocation() {
+    fun locate() {
         viewModelScope.launch {
             val centered = mapViewBinding.centerOnLocation()
-            if (!centered) {
+            if (centered) {
+                mapRepository.setFollowMode(FollowMode.RECENTER)
+            } else {
                 _state.update { it.copy(message = UiText.Res(R.string.track_state_waiting)) }
             }
         }
+    }
+
+    /** 长按“定位”后选择的模式（定位 / 导航 / 指南针）。 */
+    fun setFollowMode(mode: FollowMode) {
+        mapRepository.setFollowMode(mode)
+    }
+
+    /** 当前量算状态；null = 没在测量。 */
+    val measure get() = mapViewBinding.measure
+
+    fun startMeasure(isArea: Boolean) {
+        mapViewBinding.startMeasure(isArea)
+    }
+
+    fun stopMeasure() {
+        mapViewBinding.stopMeasure()
+    }
+
+    /** 测量模式下点地图：加一个量算点。 */
+    fun addMeasurePoint(xDp: Float, yDp: Float) {
+        mapViewBinding.addMeasurePoint(xDp, yDp)
+    }
+
+    /**
+     * 点选轨迹线。命中返回最近顶点，未命中返回 null（调用方据此关气泡或继续做要素识别）。
+     *
+     * 吞掉异常（计划 E5）：`identifyTrack` 在几何投影失败、地图还没就绪时会抛，
+     * 它只是一个“锦上添花”的查询，不该让整次点击变成一次错误提示。
+     */
+    suspend fun identifyTrack(xDp: Float, yDp: Float): TrackHit? = try {
+        mapRepository.identifyTrack(xDp, yDp)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.w(e, "轨迹点选失败")
+        null
     }
 
     /** 启动：读设置 → 读工程 → 建图层 → 恢复视点 → 起底图。 */
@@ -162,7 +203,7 @@ class MapViewModel @Inject constructor(
                 hasProject = loaded.hasProject,
                 packageName = loaded.packageName,
                 layers = entries,
-                groups = LayerGroups.build(entries, prefs.expandedGroups),
+                groups = LayerGroups.build(entries, expandedFor(entries)),
                 selectedIndex = loaded.selectedIndex,
                 unavailableNotice = unavailableNotice(entries),
                 // 换包后旧摘要卡指向的图层可能已经不在了，属性表也查不到
@@ -233,16 +274,19 @@ class MapViewModel @Inject constructor(
     }
 
     fun toggleGroupExpanded(name: String) {
+        // 从“全部展开”的默认态收起一组时，必须先把兜底集合落成真实偏好：
+        // 否则只存下这一组，其余组会因为集合里没有它们而被当成收起
+        val effective = expandedFor(project.layers)
         prefs = prefs.copy(
-            expandedGroups = if (name in prefs.expandedGroups) {
-                prefs.expandedGroups - name
-            } else {
-                prefs.expandedGroups + name
-            },
+            expandedGroups = if (name in effective) effective - name else effective + name,
         )
         _state.update { it.copy(groups = LayerGroups.build(project.layers, prefs.expandedGroups)) }
         persistPrefs()
     }
+
+    /** 展开集合：偏好里有就用偏好，从没存过（空）按“全部展开”算。 */
+    private fun expandedFor(layers: List<LayerEntry>): Set<String> =
+        prefs.expandedGroups.ifEmpty { LayerGroups.allExpanded(layers) }
 
     fun setGrouped(grouped: Boolean) {
         _state.update { it.copy(grouped = grouped) }

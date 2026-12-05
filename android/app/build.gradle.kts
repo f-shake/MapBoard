@@ -183,6 +183,9 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.material3)
+    // A4.1：工具栏/轨迹/设置的图标。BOM 把该工件 pin 在 1.7.8，debug 不跑 R8 会带上全量图标，
+    // release 由 minify 按引用裁掉——代价只有 debug 包变大，换来的是不必自绘 14 个图标。
+    implementation(libs.compose.material.icons.extended)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 

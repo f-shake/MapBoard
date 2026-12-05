@@ -5,6 +5,7 @@ import com.fshake.mapboard.domain.error.FileChannelNotice
 import com.fshake.mapboard.domain.model.FtpServerState
 import com.fshake.mapboard.domain.model.InboxFile
 import com.fshake.mapboard.domain.model.InboxFileKind
+import com.fshake.mapboard.domain.repo.FtpDirectory
 import com.fshake.mapboard.domain.repo.FtpServerRepository
 import com.fshake.mapboard.domain.repo.FtpStartResult
 import com.fshake.mapboard.domain.repo.InboxRepository
@@ -68,10 +69,13 @@ private class FakeFtpServerRepository : FtpServerRepository {
     var startCalls = 0
     var stopCalls = 0
 
+    val requestedDirectories = mutableListOf<FtpDirectory>()
+
     private var notice: FileChannelNotice? = null
 
-    override suspend fun start(): FtpStartResult {
+    override suspend fun start(directory: FtpDirectory): FtpStartResult {
         startCalls++
+        requestedDirectories += directory
         return startResult
     }
 

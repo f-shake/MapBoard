@@ -20,14 +20,20 @@ class GpxFormatTest {
         latitude: Double = 29.8712345,
         altitude: Double? = 12.3,
         time: Instant = Instant.parse("2026-12-05T06:30:14Z"),
+        accuracy: Float? = 5f,
+        speed: Double? = 1.5,
+        pressure: Double? = null,
+        pressureDelta: Double? = null,
     ) = TrackPoint(
         seq = 1,
         latitude = latitude,
         longitude = longitude,
         altitudeMeters = altitude,
-        accuracyMeters = 5f,
-        speedMps = 1.5,
+        accuracyMeters = accuracy,
+        speedMps = speed,
         timeUtc = time,
+        pressureHpa = pressure,
+        pressureDeltaMeters = pressureDelta,
     )
 
     private val stats = TrackStats(
@@ -135,5 +141,67 @@ class GpxFormatTest {
         val text = GpxFormat.header("a&b<c>", startedAt, stats)
 
         assertTrue(text.contains("<name>a&amp;b&lt;c&gt;</name>"))
+    }
+
+    // ---- 点级 <extensions> ----
+
+    @Test
+    fun pointWritesSingleLayerExtensionsInFixedOrder() {
+        val text = GpxFormat.pointLine(point(pressure = 1013.25, pressureDelta = -1.5))
+
+        assertEquals(1, Regex("<extensions>").findAll(text).count(), "只能有一层 extensions")
+        assertEquals(1, Regex("</extensions>").findAll(text).count())
+        assertTrue(
+            text.indexOf("<accuracy>") < text.indexOf("<vspeed>") &&
+                text.indexOf("<vspeed>") < text.indexOf("<pressure>") &&
+                text.indexOf("<pressure>") < text.indexOf("<pressureDelta>"),
+            "扩展项顺序固定，回读与对账才可比",
+        )
+        assertTrue(text.contains("<accuracy>5.0</accuracy>"))
+        assertTrue(text.contains("<vspeed>1.5</vspeed>"))
+        assertTrue(text.contains("<pressure>1013.25</pressure>"))
+        assertTrue(text.contains("<pressureDelta>-1.5</pressureDelta>"))
+    }
+
+    @Test
+    fun extensionsOnlyCarryValuesThatExist() {
+        val text = GpxFormat.pointLine(point(accuracy = null, speed = null, pressure = 1002.0))
+
+        assertTrue(!text.contains("<accuracy>"))
+        assertTrue(!text.contains("<vspeed>"))
+        assertTrue(text.contains("<pressure>1002.00</pressure>"))
+        assertTrue(!text.contains("<pressureDelta>"))
+    }
+
+    @Test
+    fun extensionsAreOmittedWhenNothingToWrite() {
+        val text = GpxFormat.pointLine(
+            point(accuracy = null, speed = null, pressure = null, pressureDelta = null),
+        )
+
+        assertTrue(!text.contains("<extensions>"), "四项全空时不写空元素")
+    }
+
+    @Test
+    fun extensionsKeepDotDecimalUnderGermanLocale() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.GERMANY)
+            val text = GpxFormat.pointLine(point(pressure = 1013.25, pressureDelta = -1.5))
+
+            assertTrue(text.contains("<pressure>1013.25</pressure>"), "气压是两位小数、点号")
+            assertTrue(text.contains("<pressureDelta>-1.5</pressureDelta>"))
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun extensionsAreIndentedOneLevelDeeperThanTime() {
+        val text = GpxFormat.pointLine(point(pressure = 1013.25))
+
+        assertTrue(text.contains("\t\t\t\t<extensions>\n"), "extensions 与 <time> 同级")
+        assertTrue(text.contains("\t\t\t\t\t<pressure>"), "扩展项再缩进一级")
+        assertTrue(text.contains("\t\t\t\t</extensions>\n"))
     }
 }

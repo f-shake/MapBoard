@@ -40,6 +40,21 @@
         </activity>
 
         <!--
+            分享 GPX 用：把 files/tracks 与 cache/share 下的文件映射成 content:// uri。
+            grantUriPermissions 让接收方能临时读（FLAG_GRANT_READ_URI_PERMISSION），
+            exported=false + 无 intent-filter：只能由本应用主动授权，不能被外部随意枚举。
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!--
             FTP 前台服务。dataSync 类型：系统允许它在后台长期存在，但 API 35+ 有 6 小时上限，
             到点回调 onTimeout 由服务自己停掉。stopWithTask 保持默认（false）：
             划掉任务不该静默掐断一个正在传包的连接，停服务靠通知栏的“停止”。

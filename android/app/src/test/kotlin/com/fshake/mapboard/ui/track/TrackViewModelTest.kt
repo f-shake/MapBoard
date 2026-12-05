@@ -5,24 +5,33 @@ import com.fshake.mapboard.contract.layers.MapViewExtent
 import com.fshake.mapboard.data.track.TrackServiceLauncher
 import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.error.TrackNotice
+import com.fshake.mapboard.domain.model.BarometerState
 import com.fshake.mapboard.domain.model.GeoPoint
+import com.fshake.mapboard.domain.model.GnssSnapshot
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.LocationSample
+import com.fshake.mapboard.domain.model.MapSettings
 import com.fshake.mapboard.domain.model.ProjectState
 import com.fshake.mapboard.domain.model.TrackGeometry
 import com.fshake.mapboard.domain.model.TrackPoint
+import com.fshake.mapboard.domain.model.TrackPointInfo
 import com.fshake.mapboard.domain.model.TrackSession
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
 import com.fshake.mapboard.domain.model.TrackStatus
 import com.fshake.mapboard.domain.repo.ExportTarget
+import com.fshake.mapboard.domain.repo.FollowMode
 import com.fshake.mapboard.domain.repo.IdentifyHit
 import com.fshake.mapboard.domain.repo.MapRepository
+import com.fshake.mapboard.domain.repo.SettingsRepository
 import com.fshake.mapboard.domain.repo.TrackDeleteResult
 import com.fshake.mapboard.domain.repo.TrackExportResult
 import com.fshake.mapboard.domain.repo.TrackFinishResult
+import com.fshake.mapboard.domain.repo.TrackImportResult
+import com.fshake.mapboard.domain.repo.TrackHit
 import com.fshake.mapboard.domain.repo.TrackLoadResult
+import com.fshake.mapboard.domain.repo.TrackShareResult
 import com.fshake.mapboard.domain.repo.TrackRepository
 import com.fshake.mapboard.domain.repo.TrackStartResult
 import com.fshake.mapboard.domain.repo.TrackStopResult
@@ -91,7 +100,8 @@ class TrackViewModelTest {
         assertTrue(f.launcher.started)
         assertEquals(3L, state.selectedId)
         assertFalse(state.busy)
-        assertEquals(1, f.map.clearTrackCalls, "开始新记录前要清掉上一条叠加")
+        // 开始新记录不再清地图：多条轨迹可以同时显示，刚记录的这条只是新增一条
+        assertEquals(0, f.map.clearTracksCalls, "开始记录不该把已经显示的其它轨迹一起关掉")
     }
 
     @Test
@@ -219,7 +229,7 @@ class TrackViewModelTest {
 
         vm.hideTrack()
 
-        assertEquals(1, f.map.clearTrackCalls)
+        assertEquals(1, f.map.clearTracksCalls, "关闭全部轨迹要走 clearTracks")
         assertNull(vm.state.value.selectedId)
         val message = vm.state.value.message
         assertTrue(message is UiText.Literal)
@@ -435,6 +445,92 @@ class TrackViewModelTest {
 
         assertNull(vm.state.value.message, "忙的时候发起的导出要被忽略，不能弹出“已导出”")
     }
+
+    // ---- 点轨迹气泡 / 列表大小 / 卫星气压（A4.1） ----
+
+    private fun pointInfo(seq: Int = 421) = TrackPointInfo(
+        seq = seq,
+        timeUtc = Instant.parse("2026-12-05T06:40:12Z"),
+        speedMps = 1.5,
+        altitudeMeters = 12.3,
+        accuracyMeters = 5f,
+        distanceMeters = 1_240.0,
+    )
+
+    @Test
+    fun showPointInfoPublishesCalloutForSelectedSession() {
+        val f = Fixture()
+        val vm = f.viewModel()
+        f.repository.pointInfoResult = pointInfo()
+        vm.select(1)
+
+        vm.showPointInfo(anchorXDp = 100f, anchorYDp = 200f, trackId = "1", pointIndex = 3)
+
+        val callout = vm.state.value.callout
+        assertNotNull(callout)
+        assertEquals(421, callout!!.info.seq)
+        assertEquals(100f, callout.anchorXDp)
+        assertEquals(1L to 3, f.repository.pointInfoCalls.single())
+    }
+
+    @Test
+    fun calloutIsClearedWhenTrackIsHidden() {
+        val f = Fixture()
+        val vm = f.viewModel()
+        f.repository.pointInfoResult = pointInfo()
+        vm.select(1)
+        vm.showPointInfo(10f, 20f, "1", 0)
+        assertNotNull(vm.state.value.callout)
+
+        vm.hideTrack()
+
+        assertNull(vm.state.value.callout, "叠加被清掉后气泡指向的点已经不存在")
+    }
+
+    @Test
+    fun missingPointInfoLeavesStateWithoutCallout() {
+        val f = Fixture()
+        val vm = f.viewModel()
+        f.repository.pointInfoResult = null
+        vm.select(1)
+
+        vm.showPointInfo(10f, 20f, "1", 99)
+
+        assertNull(vm.state.value.callout, "查不到点只是不弹气泡，不是错误")
+    }
+
+    @Test
+    fun rowsCarryGpxBytesFromRepository() {
+        val f = Fixture()
+        val vm = f.viewModel()
+        f.repository.sessions = listOf(
+            trackSession(1, TrackStatus.COMPLETED).copy(gpxBytes = 3_939L),
+            trackSession(2, TrackStatus.COMPLETED).copy(gpxFile = null, gpxBytes = null),
+        )
+
+        vm.onOpened()
+
+        val rows = vm.state.value.sessions.associateBy { it.id }
+        assertEquals(3_939L, rows.getValue(1).gpxBytes)
+        assertNull(rows.getValue(2).gpxBytes, "没有文件的行走显示横线，而不是 0 B")
+    }
+
+    @Test
+    fun gnssAndBarometerStatesAreMirrored() {
+        val f = Fixture()
+        val vm = f.viewModel()
+
+        f.repository.gnss.value = GnssSnapshot(satellitesInView = 12, satellitesInFix = 9)
+        f.repository.barometer.value = BarometerState(
+            pressureHpa = 1013.2,
+            deltaMeters = -1.5,
+            timeUtc = Instant.parse("2026-12-05T06:40:12Z"),
+        )
+
+        assertEquals(9, vm.state.value.gnss?.satellitesInFix)
+        assertEquals(1013.2, vm.state.value.barometer!!.pressureHpa, 1e-6)
+        assertEquals(-1.5, vm.state.value.barometer!!.deltaMeters, 1e-6)
+    }
 }
 
 /** 一套互相独立的测试替身，每个用例各建一份，避免用例之间串状态。 */
@@ -442,8 +538,23 @@ private class Fixture {
     val repository = FakeTrackRepository()
     val launcher = FakeTrackServiceLauncher()
     val map = FakeMapRepository()
+    val settings = FakeSettingsRepository()
 
-    fun viewModel() = TrackViewModel(repository, launcher, map)
+    fun viewModel() = TrackViewModel(repository, launcher, map, settings)
+}
+
+/** 设置替身：只用到“速度单位”这一个读值。 */
+private class FakeSettingsRepository(
+    initial: MapSettings = MapSettings.DEFAULT,
+) : SettingsRepository {
+
+    override val settings = MutableStateFlow(initial)
+
+    override suspend fun load() = Unit
+
+    override suspend fun update(transform: (MapSettings) -> MapSettings) {
+        settings.value = transform(settings.value)
+    }
 }
 
 private class FakeTrackServiceLauncher : TrackServiceLauncher {
@@ -469,6 +580,12 @@ private class FakeTrackRepository : TrackRepository {
     override val marker = MutableStateFlow<LocationSample?>(null)
     override val acceptedPoint = MutableStateFlow<TrackPoint?>(null)
     override val notice = MutableStateFlow<TrackNotice?>(null)
+    override val gnss = MutableStateFlow<GnssSnapshot?>(null)
+    override val barometer = MutableStateFlow<BarometerState?>(null)
+
+    /** 点轨迹查详情：默认 null（相当于没这个点）。 */
+    var pointInfoResult: TrackPointInfo? = null
+    val pointInfoCalls = mutableListOf<Pair<Long, Int>>()
 
     var recordingSession: TrackSession = trackSession(id = 1, status = TrackStatus.RECORDING)
     var sessions: List<TrackSession> = emptyList()
@@ -562,6 +679,22 @@ private class FakeTrackRepository : TrackRepository {
 
     override suspend fun findUnfinished(): TrackSession? = unfinished
 
+    override suspend fun pointInfo(sessionId: Long, pointIndex: Int): TrackPointInfo? {
+        pointInfoCalls += sessionId to pointIndex
+        return pointInfoResult
+    }
+
+    var shareResult: TrackShareResult = TrackShareResult.Ready(
+        uri = "content://test/1.gpx",
+        fileName = "1.gpx",
+        mimeType = "application/gpx+xml",
+    )
+
+    override suspend fun share(id: Long): TrackShareResult = shareResult
+
+    override suspend fun importGpx(uri: String): TrackImportResult =
+        TrackImportResult.Failed(TrackError.LoadFailed("test"))
+
     override suspend fun onServiceStopped() = Unit
 }
 
@@ -576,25 +709,40 @@ private class FakeMapRepository : MapRepository {
     val shownSegmentStarts = mutableListOf<List<Boolean>>()
     val appendedPoints = mutableListOf<Pair<GeoPoint, Int>>()
     val appendedSegments = mutableListOf<Boolean>()
+    val shownTrackIds = mutableListOf<String>()
+    val appendedTrackIds = mutableListOf<String>()
     var clearTrackCalls = 0
+    var clearTracksCalls = 0
 
     override suspend fun showTrack(
+        trackId: String,
         points: List<GeoPoint>,
         levels: List<Int>,
         segmentStarts: List<Boolean>,
     ): Boolean {
+        shownTrackIds += trackId
         shownTracks += points to levels
         shownSegmentStarts += segmentStarts
         return true
     }
 
-    override suspend fun appendTrackPoint(point: GeoPoint, level: Int, newSegment: Boolean) {
+    override suspend fun appendTrackPoint(
+        trackId: String,
+        point: GeoPoint,
+        level: Int,
+        newSegment: Boolean,
+    ) {
+        appendedTrackIds += trackId
         appendedPoints += point to level
         appendedSegments += newSegment
     }
 
-    override suspend fun clearTrack() {
+    override suspend fun clearTrack(trackId: String) {
         clearTrackCalls += 1
+    }
+
+    override suspend fun clearTracks() {
+        clearTracksCalls += 1
     }
 
     override val followEnabled = MutableStateFlow(false)
@@ -614,6 +762,10 @@ private class FakeMapRepository : MapRepository {
     override fun setMaxScale(value: Double) = unsupported()
 
     override suspend fun identify(xDp: Float, yDp: Float): IdentifyHit? = unsupported()
+
+    override suspend fun identifyTrack(xDp: Float, yDp: Float): TrackHit? = unsupported()
+
+    override fun setFollowMode(mode: FollowMode) = unsupported()
 
     override suspend fun selectFeature(layerId: LayerId, objectId: Long): Boolean = unsupported()
 

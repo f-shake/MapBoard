@@ -51,6 +51,34 @@ data class IdentifyHit(
 )
 
 /**
+ * 点中轨迹线时命中的一个点。
+ *
+ * [trackId] 区分是哪一条轨迹：多条轨迹可以同时显示，点哪条就要弹哪条的点。
+ * 只回索引与坐标：气泡要显示的统计信息由 `TrackRepository.pointInfo` 现查，
+ * 地图侧不该同时承担“查库”的职责。
+ */
+data class TrackHit(
+    val trackId: String,
+    val pointIndex: Int,
+    val latitude: Double,
+    val longitude: Double,
+)
+
+/**
+ * 定位显示的工作模式。
+ *
+ * 对应原版长按“定位”弹出的三项：定位（[RECENTER]）、导航（[NAVIGATION]）、
+ * 指南针（[COMPASS]），加上关闭（[OFF]）。单击定位按钮 = [RECENTER]，与长按菜单里的
+ * “定位”是同一个动作——原版就是这么做的，用户点一次就想要地图跟着走。
+ */
+enum class FollowMode {
+    OFF,
+    RECENTER,
+    NAVIGATION,
+    COMPASS,
+}
+
+/**
  * 工程仓储：文件系统那一侧。
  *
  * 只负责“把工程读出来/写进去”，不碰 Esri、不碰 Compose。
@@ -106,6 +134,15 @@ interface MapRepository {
     /** 点选：容差按 dp 给，实现负责换算。 */
     suspend fun identify(xDp: Float, yDp: Float): IdentifyHit?
 
+    /**
+     * 点选轨迹线：命中时返回离点击位置最近的**顶点**。
+     *
+     * 为什么要找顶点而不是直接用点击坐标：气泡显示的是“这一个点”的时间/速度/海拔，
+     * 点在线段中间时没有“这一个点”，只能就近取一个。容差与要素识别一致（10dp）。
+     * 轨迹没有叠加时返回 null。
+     */
+    suspend fun identifyTrack(xDp: Float, yDp: Float): TrackHit?
+
     suspend fun selectFeature(layerId: LayerId, objectId: Long): Boolean
 
     fun clearSelection()
@@ -115,6 +152,9 @@ interface MapRepository {
     /**
      * 用一条轨迹重建叠加层；[levels] 与 [points] 等长，是每个点的速度色级。
      *
+     * [trackId] 标识这条轨迹（用会话 id 的字符串）：多条轨迹可以同时显示，每条一个
+     * 独立的叠加层，重复调用同一个 id 是“替换这一条”，不动别的。
+     *
      * 色级而不是“速度值”：Esri 的线符号是单色的，颜色只能按色级分组成若干条折线，
      * 所以分组这件事在领域层就算好，`:data` 只负责按键放点。
      *
@@ -123,6 +163,7 @@ interface MapRepository {
      * 缺省为空表示整条轨迹一段到底。
      */
     suspend fun showTrack(
+        trackId: String,
         points: List<GeoPoint>,
         levels: List<Int>,
         segmentStarts: List<Boolean> = emptyList(),
@@ -133,14 +174,23 @@ interface MapRepository {
      *
      * [newSegment] 为真时这个点与上一个点之间不连线——理由同 [showTrack]。
      */
-    suspend fun appendTrackPoint(point: GeoPoint, level: Int, newSegment: Boolean = false)
+    suspend fun appendTrackPoint(
+        trackId: String,
+        point: GeoPoint,
+        level: Int,
+        newSegment: Boolean = false,
+    )
 
-    /** 清掉轨迹叠加；不碰要素图层与底图。
+    /** 清掉一条轨迹的叠加；不碰其它轨迹、要素图层与底图。 */
+    suspend fun clearTrack(trackId: String)
+
+    /**
+     * 清掉**全部**轨迹叠加（“关闭全部轨迹”）。
      *
      * 挂起函数是有意的：叠加层是 Esri 的 `GraphicsOverlay`，只能在主线程动。调用方（界面
-     * 状态机的协程）经常刚从 IO 线程回来——`clearTrack` 若按同步放行，就会在后台线程清图形。
+     * 状态机的协程）经常刚从 IO 线程回来——若按同步放行，就会在后台线程清图形。
      */
-    suspend fun clearTrack()
+    suspend fun clearTracks()
 
     /**
      * 当前的“跟随蓝点”是否真的开着。
@@ -149,6 +199,14 @@ interface MapRepository {
      * 不读回来的话开关会一直显示“跟随中”，而地图早就不跟了。这个流是 SDK 的真实状态的镜像。
      */
     val followEnabled: StateFlow<Boolean>
+
+    /**
+     * 切换定位显示模式（对应原版长按“定位”的三项菜单）。
+     *
+     * 与 `MapRepositoryImpl.setFollowEnabled(Boolean)` 并存：布尔版是抽屉里“跟随”开关的入口，
+     * 只能表达开/关；这里要表达开成哪一种。
+     */
+    fun setFollowMode(mode: FollowMode)
 
     fun clear()
 }

@@ -5,6 +5,7 @@ import com.fshake.mapboard.domain.model.BasemapKind
 import com.fshake.mapboard.domain.model.BasemapRef
 import com.fshake.mapboard.domain.model.CustomBasemap
 import com.fshake.mapboard.domain.model.MapSettings
+import com.fshake.mapboard.domain.model.SpeedUnit
 import com.fshake.mapboard.domain.tiles.TileUrlTemplate
 import java.io.File
 import kotlinx.serialization.json.Json
@@ -39,6 +40,12 @@ class SettingsStore(private val file: File) {
                 ?: MapSettings.DEFAULT.maxScale,
             selectedBasemap = readBasemap(root["selectedBasemap"]) ?: BasemapRef.DEFAULT,
             customBasemaps = readCustom(root["customBasemaps"]),
+            onlyHighAccuracySource = bool(root, "onlyHighAccuracySource")
+                ?: MapSettings.DEFAULT.onlyHighAccuracySource,
+            speedUnit = when ((root["speedUnit"] as? JsonPrimitive)?.content) {
+                "mps" -> SpeedUnit.METERS_PER_SECOND
+                else -> MapSettings.DEFAULT.speedUnit
+            },
         )
     }
 
@@ -49,6 +56,10 @@ class SettingsStore(private val file: File) {
         merged["tileCacheEnabled"] = JsonPrimitive(settings.tileCacheEnabled)
         merged["tileCacheLimitMb"] = JsonPrimitive(settings.tileCacheLimitMb)
         merged["maxScale"] = JsonPrimitive(settings.maxScale)
+        merged["onlyHighAccuracySource"] = JsonPrimitive(settings.onlyHighAccuracySource)
+        merged["speedUnit"] = JsonPrimitive(
+            if (settings.speedUnit == SpeedUnit.METERS_PER_SECOND) "mps" else "kmh",
+        )
         merged["selectedBasemap"] = buildJsonObject {
             put("kind", if (settings.selectedBasemap.kind == BasemapKind.Builtin) "builtin" else "custom")
             put("id", settings.selectedBasemap.id)

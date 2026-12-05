@@ -16,11 +16,18 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.shareIn
 import timber.log.Timber
 
 /**
@@ -55,7 +62,7 @@ class AndroidLocationSource @Inject constructor(
      * `TrackError.LocationServicesOff` 或 `NoLocationProvider`，而不是给一条永远空着的流。
      */
     @SuppressLint("MissingPermission")
-    override fun samples(): Flow<LocationSample> = callbackFlow {
+    private fun rawSamples(): Flow<LocationSample> = callbackFlow {
         val providerPlan = plan()
         if (providerPlan !is ProviderPlanResult.Register) {
             close(LocationUnavailableException(providerPlan))
@@ -103,6 +110,45 @@ class AndroidLocationSource @Inject constructor(
         .buffer(capacity = SAMPLE_BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
+     * 采样共享：记录协程与蓝点桥共用这一条上游流，每个 provider 只注册一份监听。
+     *
+     * 为什么要共享：A4 时 `samples()` 是冷流，`TrackRepositoryImpl` 与 `LocationDisplayBridge`
+     * 各收集一次，等于同一个 provider 被注册两遍（同一条 GPS 数据被处理两次，注销也两份）。
+     * 设备日志里 `requestLocationUpdates` 出现两次就是它。
+     *
+     * 参数：
+     * - `replay = 1`：蓝点桥晚订阅时立刻拿到最后一颗，不用等下一个回调；
+     * - `WhileSubscribed(5s)`：记录停止、蓝点也停之后 5 秒才注销 provider——两者都不用时
+     *   不该常驻耗电，但短暂切换（例如停止后马上又打开面板）不必重新握手。
+     *
+     * **上游不可用时不能让热流结束**：`shareIn` 的上游只要结束一次（无论正常返回还是失败），
+     * 这个热流就永久停了——之后定位重新打开也不会再注册（热流不重试），等于“关一次定位就
+     * 再也记不了”。所以定位不可用在这里转成**有限退避后的重新订阅**，而不是收成正常结束：
+     * 订阅者还在时按 1→30 秒退避重试，订阅者走了 `WhileSubscribed` 会把整条链取消。
+     */
+    private val shareScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val sharedSamples: Flow<LocationSample> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        rawSamples()
+            .retryWhen { error, attempt ->
+                if (error !is LocationUnavailableException) {
+                    return@retryWhen false
+                }
+                val wait = retryDelayMillis(attempt)
+                Timber.i("定位不可用（%s），%d 毫秒后重试", error.reason, wait)
+                delay(wait)
+                true
+            }
+            .shareIn(
+                scope = shareScope,
+                started = SharingStarted.WhileSubscribed(stopTimeoutMillis = SHARE_STOP_TIMEOUT_MS),
+                replay = 1,
+            )
+    }
+
+    override fun samples(): Flow<LocationSample> = sharedSamples
+
+    /**
      * 一次性查询可用性，不订阅。
      *
      * 与 [samples] 共用 [ProviderPlan]，保证“界面说可用”和“流真的注册了哪些”口径一致；
@@ -148,6 +194,12 @@ class AndroidLocationSource @Inject constructor(
         override fun onProviderDisabled(provider: String) = Unit
     }
 
+    /** 指数退避：1s、2s、4s、8s、16s、30s、30s……（`attempt` 从 0 起）。 */
+    private fun retryDelayMillis(attempt: Long): Long {
+        val shift = attempt.coerceAtMost(5L).toInt()
+        return minOf(RETRY_BASE_MS shl shift, RETRY_MAX_MS)
+    }
+
     private companion object {
         /** 1 秒一次：比采点下限（2 秒）密，留给过滤策略决定是否落库。 */
         const val UPDATE_INTERVAL_MS = 1_000L
@@ -157,6 +209,15 @@ class AndroidLocationSource @Inject constructor(
 
         /** 采样缓冲槽数：约 1 分钟的 1 Hz 采样，够采点协程在写库上卡一下而不丢位置。 */
         const val SAMPLE_BUFFER = 64
+
+        /** 订阅者全部消失后多久注销 provider：够覆盖“停记录→立刻重开”这种瞬时切换。 */
+        const val SHARE_STOP_TIMEOUT_MS = 5_000L
+
+        /** 定位不可用时的重试间隔起点；每次失败翻倍，封顶 [RETRY_MAX_MS]。 */
+        const val RETRY_BASE_MS = 1_000L
+
+        /** 重试间隔上限：用户开着蓝点在设置里慢慢开定位，也不该每秒醒一次。 */
+        const val RETRY_MAX_MS = 30_000L
     }
 }
 
@@ -180,4 +241,6 @@ private fun Location.toSample(): LocationSample = LocationSample(
     bearingDegrees = if (hasBearing()) bearing.toDouble() else null,
     timeUtc = Instant.ofEpochMilli(time),
     provider = provider.orEmpty(),
+    // 0 表示 provider 不知道（API 26 起 hasVerticalAccuracy 才可靠）；当成 null 而不是“0 米精度”
+    verticalAccuracyMeters = if (hasVerticalAccuracy()) verticalAccuracyMeters.takeIf { it > 0f } else null,
 )

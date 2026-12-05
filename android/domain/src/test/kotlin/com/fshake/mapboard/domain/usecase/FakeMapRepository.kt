@@ -5,8 +5,10 @@ import com.fshake.mapboard.domain.model.GeoPoint
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.ProjectState
+import com.fshake.mapboard.domain.repo.FollowMode
 import com.fshake.mapboard.domain.repo.IdentifyHit
 import com.fshake.mapboard.domain.repo.MapRepository
+import com.fshake.mapboard.domain.repo.TrackHit
 import com.fshake.mapboard.contract.layers.LayerInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -25,9 +27,15 @@ class FakeMapRepository : MapRepository {
     /** 轨迹叠加：记下调用参数，便于用例断言“画了什么”。 */
     val shownTracks = mutableListOf<Pair<List<GeoPoint>, List<Int>>>()
     val shownSegmentStarts = mutableListOf<List<Boolean>>()
+    val shownTrackIds = mutableListOf<String>()
     val appendedPoints = mutableListOf<Pair<GeoPoint, Int>>()
     val appendedSegments = mutableListOf<Boolean>()
+    val appendedTrackIds = mutableListOf<String>()
     var clearTrackCalls = 0
+
+    /** 被清掉的轨迹 id：多条轨迹同时显示时，“清 A 不能顺手清 B”要靠它断言。 */
+    val clearedTrackIds = mutableListOf<String>()
+    var clearTracksCalls = 0
 
     override suspend fun loadLayers(state: ProjectState): List<LayerEntry> = layersResult
 
@@ -54,6 +62,11 @@ class FakeMapRepository : MapRepository {
 
     override suspend fun identify(xDp: Float, yDp: Float): IdentifyHit? = identifyHit
 
+    /** 点轨迹：默认“没点中”，需要时由用例设 [trackHit]。 */
+    var trackHit: TrackHit? = null
+
+    override suspend fun identifyTrack(xDp: Float, yDp: Float): TrackHit? = trackHit
+
     override suspend fun selectFeature(layerId: LayerId, objectId: Long): Boolean = true
 
     override fun clearSelection() = Unit
@@ -61,25 +74,52 @@ class FakeMapRepository : MapRepository {
     override suspend fun currentViewpoint(): MapViewExtent? = viewpoint
 
     override suspend fun showTrack(
+        trackId: String,
         points: List<GeoPoint>,
         levels: List<Int>,
         segmentStarts: List<Boolean>,
     ): Boolean {
+        shownTrackIds += trackId
         shownTracks += points to levels
         shownSegmentStarts += segmentStarts
         return true
     }
 
-    override suspend fun appendTrackPoint(point: GeoPoint, level: Int, newSegment: Boolean) {
+    override suspend fun appendTrackPoint(
+        trackId: String,
+        point: GeoPoint,
+        level: Int,
+        newSegment: Boolean,
+    ) {
+        appendedTrackIds += trackId
         appendedPoints += point to level
         appendedSegments += newSegment
     }
 
-    override suspend fun clearTrack() {
+    override suspend fun clearTrack(trackId: String) {
         clearTrackCalls += 1
+        clearedTrackIds += trackId
+    }
+
+    override suspend fun clearTracks() {
+        clearTracksCalls += 1
     }
 
     override val followEnabled = MutableStateFlow(false)
+
+    /** 定位模式切换的记录，便于断言长按菜单真的传到了地图侧。 */
+    var lastFollowMode: FollowMode = FollowMode.OFF
+
+    /**
+     * 与真实实现对齐：`setFollowMode` 会推进 SDK 的 autoPanMode，而 `followEnabled` 读的就是它。
+     *
+     * 早先这里只记 `lastFollowMode`、`followEnabled` 永远为 false，于是任何靠这个 fake 断言
+     * “点过定位之后在跟随”的用例都必然失败（或反过来必然通过），契约是假的。
+     */
+    override fun setFollowMode(mode: FollowMode) {
+        lastFollowMode = mode
+        followEnabled.value = mode != FollowMode.OFF
+    }
 
     override fun setMaxScale(value: Double) {
         maxScaleCalls += value

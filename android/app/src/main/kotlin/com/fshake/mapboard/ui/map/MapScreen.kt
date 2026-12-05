@@ -1,22 +1,28 @@
 package com.fshake.mapboard.ui.map
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
+import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -41,7 +47,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
@@ -51,29 +60,45 @@ import com.arcgismaps.toolkit.geoviewcompose.rememberLocationDisplay
 import com.fshake.mapboard.R
 import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.model.ImportSource
+import com.fshake.mapboard.domain.model.MeasureState
+import com.fshake.mapboard.domain.repo.FollowMode
 import com.fshake.mapboard.service.FtpPermissions
 import com.fshake.mapboard.service.TrackPermissions
 import com.fshake.mapboard.ui.SystemBarIcons
+import com.fshake.mapboard.ui.components.MbCallout
+import com.fshake.mapboard.ui.components.MbFloatSurface
+import com.fshake.mapboard.ui.design.DesignDemo
 import com.fshake.mapboard.ui.basemap.BasemapPanel
 import com.fshake.mapboard.ui.basemap.BasemapViewModel
 import com.fshake.mapboard.ui.files.FilesPanel
 import com.fshake.mapboard.ui.files.FilesViewModel
 import com.fshake.mapboard.ui.layers.LayerPanel
-import com.fshake.mapboard.ui.map.components.MapActions
+import com.fshake.mapboard.ui.map.components.BOTTOM_BAR_HEIGHT
+import com.fshake.mapboard.ui.map.components.BubblePositionStore
+import com.fshake.mapboard.ui.map.components.MapBottomBar
+import com.fshake.mapboard.ui.map.components.MapSideTools
 import com.fshake.mapboard.ui.map.components.MapSurface
 import com.fshake.mapboard.ui.map.components.ScaleBar
 import com.fshake.mapboard.ui.map.components.ScaleBarScrim
 import com.fshake.mapboard.ui.map.components.SelectionCard
-import com.fshake.mapboard.ui.map.components.TrackBar
 import com.fshake.mapboard.ui.project.EmptyProject
 import com.fshake.mapboard.ui.project.ImportDialog
 import com.fshake.mapboard.ui.project.PACKAGE_MIME_TYPES
 import com.fshake.mapboard.ui.project.displayNameOf
+import com.fshake.mapboard.ui.measureAreaText
+import com.fshake.mapboard.ui.measureLengthText
 import com.fshake.mapboard.ui.resolve
 import com.fshake.mapboard.ui.theme.MbSpacing
+import com.fshake.mapboard.ui.track.TrackCalloutUi
+import com.fshake.mapboard.ui.track.TrackBubble
 import com.fshake.mapboard.ui.track.TrackPanel
 import com.fshake.mapboard.ui.track.TrackViewModel
+import com.fshake.mapboard.ui.track.formatTrackPointTime
+import com.fshake.mapboard.ui.track.trackPointInfoRows
+import com.fshake.mapboard.ui.trackDurationText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /**
  * 主地图页：地图 + 浮层按钮 + 底部抽屉（图层/底图）+ 摘要卡。
@@ -91,23 +116,87 @@ fun MapScreen(
     viewModel: MapViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // 地图底下是深色影像 → 白色图标；空工程与加载中是浅色底 → 深色图标
-    SystemBarIcons(lightIcons = !state.hasProject)
     val basemapViewModel: BasemapViewModel = hiltViewModel()
     val basemapState by basemapViewModel.state.collectAsStateWithLifecycle()
     val filesViewModel: FilesViewModel = hiltViewModel()
     val filesState by filesViewModel.state.collectAsStateWithLifecycle()
     val trackViewModel: TrackViewModel = hiltViewModel()
-    val trackState by trackViewModel.state.collectAsStateWithLifecycle()
+    val realTrackState by trackViewModel.state.collectAsStateWithLifecycle()
+    // 设计演示（仅 debug）：用固定数据替换轨迹状态，好在地图上评审横幅/抽屉/气泡，
+    // 不必先造一条真轨迹。开关由 MainActivity 从 adb extra 打开。
+    val demo = DesignDemo.enabled.value
+    val trackState = if (demo) DesignDemo.state(DesignDemo.recording.value) else realTrackState
+    val measureState by viewModel.measure.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // 窗口尺寸用 LocalWindowInfo 而不是 Configuration.screenWidthDp/HeightDp：
+    // 后者在 targetSdk 34+ 把系统栏也算进“屏幕”，分屏/手势导航时与 Compose 真正拿到的
+    // 区域对不上，lint 也直接判错（ConfigurationScreenWidthHeight）。这里统一换算成 dp。
+    val density = LocalDensity.current
+    val windowSizePx = LocalWindowInfo.current.containerSize
+    val windowWidth = with(density) { windowSizePx.width.toDp() }
+    val windowHeight = with(density) { windowSizePx.height.toDp() }
+    val windowWidthDp = windowWidth.value.roundToInt()
+    val windowHeightDp = windowHeight.value.roundToInt()
+    // 手机竖屏：功能栏贴底通栏；平板/横屏：右下角胶囊。地图操作（放大/缩小/定位）始终在右下。
+    val useBottomBar = MapLayout.useBottomBar(windowWidthDp, windowHeightDp)
+    // 地图底图偏深 → 白色状态栏图标；空工程/加载中是浅底 → 深色图标
+    SystemBarIcons(lightIcons = !state.hasProject)
+    // 点轨迹的气泡：真实路径由 TrackViewModel 持有（要走仓储查那个点），演示模式用假点
+    var demoCallout by remember { mutableStateOf<TrackCalloutUi?>(null) }
+    // 记录气泡：位置按比例持久化（横竖屏换算后仍在屏内），关掉后由底栏“轨迹”按钮指示
+    val bubbleStore = remember { BubblePositionStore(context) }
+    // 默认落在状态栏下方：贴屏幕顶会被状态栏图标（网速/电池）压住
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // 底栏的“真实高度”= 内容高 + 手势条/导航条内边距：只减 BOTTOM_BAR_HEIGHT 会差出一个导航条，
+    // 气泡正好压进底栏上沿（2026-12-05 复核实测踩到）
+    val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomBarReserve = if (useBottomBar) BOTTOM_BAR_HEIGHT + navigationBottom else 0.dp
+    // 气泡能落的最小/最大 y：上不压状态栏，下不进底栏（关闭叉在右上都点不到）
+    val bubbleMinY = statusBarTop + 8.dp
+    val bubbleMaxY = (windowHeight - BUBBLE_RESTORE_RESERVE_DP.dp).coerceAtLeast(bubbleMinY)
+    var bubbleOffset by remember {
+        mutableStateOf(
+            bubbleStore.load()?.let { (ratioX, ratioY) ->
+                // 旧位置可能落在状态栏里（首版默认 y=40dp 被存了下来），加载时夹回安全区。
+                // x 的上界按卡片真实宽度留：只留 80dp 的话，横屏拖到右缘存下的比例换回竖屏后
+                // 会把卡片右半截（含右上角关闭叉）推到屏外
+                DpOffset(
+                    x = (windowWidth * ratioX)
+                        .coerceIn(0.dp, (windowWidth - BUBBLE_WIDTH_DP).coerceAtLeast(0.dp)),
+                    y = (windowHeight * ratioY).coerceIn(bubbleMinY, bubbleMaxY),
+                )
+            } ?: DpOffset(
+                x = (windowWidthDp - BUBBLE_WIDTH_DP.value.toInt() - 16).coerceAtLeast(8).dp,
+                y = statusBarTop + 8.dp,
+            ),
+        )
+    }
+    var bubbleClosed by rememberSaveable { mutableStateOf(false) }
+    // 拖动停下 500ms 再落盘，避免拖动过程中每帧写一次 SharedPreferences
+    LaunchedEffect(bubbleOffset) {
+        delay(500)
+        bubbleStore.save(
+            bubbleOffset.x.value / windowWidthDp,
+            bubbleOffset.y.value / windowHeightDp,
+        )
+    }
+    // 记录结束（停止/超时/出错）后，下一次开始记录要重新显示气泡
+    LaunchedEffect(trackState.recording) {
+        if (!trackState.recording) {
+            bubbleClosed = false
+        }
+    }
     val notImplementedText = stringResource(R.string.layers_menu_later)
+    val zoomNoLayersText = stringResource(R.string.map_zoom_no_layers)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showLayers by remember { mutableStateOf(false) }
     var showBasemap by remember { mutableStateOf(false) }
     var showFiles by remember { mutableStateOf(false) }
     var showTrack by remember { mutableStateOf(false) }
-    var showProjectMenu by remember { mutableStateOf(false) }
+    var showZoomTargets by remember { mutableStateOf(false) }
+    var showLocateMenu by remember { mutableStateOf(false) }
+    var showMeasureMenu by remember { mutableStateOf(false) }
     // 导出走系统文件选择器：先在面板里记下要导出哪一条，选择器回来了再带 uri 调 VM。
     // 必须可保存：系统文件选择器期间 Activity 可能被重建（旋转、分屏改尺寸），用 remember
     // 会在新组合里读到 null，于是“既没导出也没提示”，用户以为保存成功了。
@@ -118,10 +207,8 @@ fun MapScreen(
     // 从文件通道导入成功后自动打开图层面板：换完包最想看的就是新工程有哪些层
     var openLayersAfterImport by remember { mutableStateOf(false) }
     // 抽屉内容的高度上限：不设上限时内容比屏幕高，列表滚不动、抽屉里的提示也会掉到屏幕外。
-    // 用 LocalWindowInfo 而不是 Configuration.screenHeightDp：后者按 targetSdk 有不同的
-    // inset 语义且会取整，lint 直接判错（ConfigurationScreenWidthHeight）。
-    val windowHeightPx = LocalWindowInfo.current.containerSize.height
-    val sheetMaxHeight = with(LocalDensity.current) { (windowHeightPx * 0.9f).toDp() }
+    // 高度取窗口高度的 90%（[windowHeight] 已按 LocalWindowInfo 算好，理由见上方）。
+    val sheetMaxHeight = windowHeight * 0.9f
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -143,7 +230,7 @@ fun MapScreen(
     // 轨迹：FINE 才是“能记录”的判据（只有大致位置时 GPS 是模糊的，记了也是废点）
     // 继续记录（续记未结束会话）走的是同一道门禁：少了它，权限被撤之后点“继续”会建出一个
     // 永远没有点的“记录中”会话，还起着一个 location 前台服务。
-    // 同样必须可保存：点「继续上次」→ 拉起权限框 → 用户旋转设备 → 结果回调落在新组合里。
+    // 同样必须可保存：点“继续上次”→ 拉起权限框 → 用户旋转设备 → 结果回调落在新组合里。
     // 用 remember 会读到 false，把“续记”退化成“开新记录”，库里于是多出一条 recording 会话。
     var pendingResume by rememberSaveable { mutableStateOf(false) }
     // 用户刚从“去设置”那一趟回来：ON_RESUME 时要重查一次权限（§6.2）。
@@ -178,6 +265,15 @@ fun MapScreen(
             trackViewModel.onLocationPermissionDenied()
         }
     }
+    // 轨迹：从系统文件管理器挑一个 GPX 进来（导入后成为一条普通的历史轨迹）
+    val trackGpxPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            showTrack = false
+            trackViewModel.importGpx(uri.toString())
+        }
+    }
     // 导出：面板先记下要导出哪一条，选择器回来了再带 uri 调 VM（VM 不碰 SAF）
     val trackExportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/gpx+xml"),
@@ -209,7 +305,10 @@ fun MapScreen(
         }
     }
     val startRecording: () -> Unit = { requestStart(false) }
-    // 从系统设置回来重查一次权限（§6.2），不再让用户自己再点一次「开始记录」。
+    // 演示模式下“开始/停止”只切换演示状态，不碰真实仓储（否则会真的建会话、起前台服务）
+    val startTrack: () -> Unit = if (demo) ({ DesignDemo.recording.value = true }) else startRecording
+    val stopTrack: () -> Unit = if (demo) ({ DesignDemo.recording.value = false }) else trackViewModel::stop
+    // 从系统设置回来重查一次权限（§6.2），不再让用户自己再点一次“开始记录”。
     // 用“去过设置”的一次性标志而不是无条件重查：权限框自己的 onResume 也会走到这里，
     // 无条件重查会在用户点“拒绝”之后立刻再弹一次，变成死循环。
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -239,6 +338,24 @@ fun MapScreen(
                 trackViewModel.dismissMessage()
             }
         }
+    }
+
+    // 分享：仓储把 GPX 变成 content:// uri，这里发系统分享面板。发完立刻清状态，
+    // 否则每次重组都会再弹一次面板。
+    val shareFile = trackState.shareFile
+    val shareTitle = stringResource(R.string.track_action_share)
+    LaunchedEffect(shareFile) {
+        if (shareFile == null) {
+            return@LaunchedEffect
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = shareFile.mimeType
+            putExtra(Intent.EXTRA_STREAM, shareFile.uri.toUri())
+            putExtra(Intent.EXTRA_SUBJECT, shareFile.fileName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, shareTitle))
+        trackViewModel.clearShare()
     }
 
     // 导入结束（成功或失败）都要消费掉这个标志位：一直留着 true 的话，下一次随便什么
@@ -293,7 +410,8 @@ fun MapScreen(
                     locationDisplay = locationDisplay,
                     graphicsOverlays = viewModel.trackOverlays,
                     onReady = { proxy ->
-                        viewModel.attachProxy(proxy)
+                        // 密度一起交进去：屏幕坐标是像素，轨迹命中容差要按“视觉 10dp”换算
+                        viewModel.attachProxy(proxy, density.density)
                         // 地图视图就绪后再接定位源：dataSource 一设上，蓝点就开始跟采样走
                         viewModel.attachLocationDisplay(locationDisplay)
                     },
@@ -301,78 +419,82 @@ fun MapScreen(
                     onScale = viewModel::onScaleChanged,
                     onUnitsPerDip = viewModel::onUnitsPerDipChanged,
                     onRotation = viewModel::onRotationChanged,
-                    onTap = viewModel::onTap,
+                    onTap = { x, y ->
+                        Timber.i("地图点击：x=%s y=%s demo=%s", x, y, demo)
+                        // Esri 的 screenCoordinate 是像素（实测 540/1689），而 Compose 的 offset
+                        // 收 dp；不换算会把气泡算到屏幕外
+                        val dpX = with(density) { x.toDp().value }
+                        val dpY = with(density) { y.toDp().value }
+                        if (measureState != null) {
+                            // 测量模式下每次点击都是“加一个量算点”，不再识别要素/轨迹
+                            viewModel.addMeasurePoint(x, y)
+                        } else if (demo) {
+                            demoCallout = TrackCalloutUi(dpX, dpY, DesignDemo.pointInfo())
+                        } else {
+                            // 先看有没有点到轨迹线：命中就弹气泡，没命中才继续做要素识别。
+                            // 顺序反了的话，轨迹被压在图层的面要素下面时永远点不到轨迹点。
+                            trackViewModel.dismissCallout()
+                            scope.launch {
+                                val hit = viewModel.identifyTrack(x, y)
+                                if (hit != null) {
+                                    trackViewModel.showPointInfo(
+                                        anchorXDp = dpX,
+                                        anchorYDp = dpY,
+                                        trackId = hit.trackId,
+                                        pointIndex = hit.pointIndex,
+                                    )
+                                } else {
+                                    viewModel.onTap(x, y)
+                                }
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
-                // 比例尺压在地图左下角（纯裁剪版，无窄条遮挡）
+                // 比例尺压在地图左下角（纯裁剪版，无窄条遮挡）；手机上让到底栏上方
                 ScaleBarScrim(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .safeDrawingPadding()
-                        .padding(MbSpacing.md),
+                        .padding(
+                            start = MbSpacing.md,
+                            bottom = if (useBottomBar) BOTTOM_BAR_HEIGHT + MbSpacing.sm else MbSpacing.lg,
+                        ),
                 ) {
                     ScaleBar(
                         unitsPerDip = state.snapshot.unitsPerDip,
                         scale = state.snapshot.scale,
                     )
                 }
-                // 左上角工程名：点开是工程级动作（换包），没有再占一个浮层按钮
-                if (state.packageName != null) {
-                    Box(
+                // 量算结果：浮在地图上方中间，点一下“测量”结束就消失
+                measureState?.let { measure ->
+                    MeasureCard(
+                        measure = measure,
                         modifier = Modifier
-                            .align(Alignment.TopStart)
+                            .align(Alignment.TopCenter)
                             .safeDrawingPadding()
-                            .padding(start = MbSpacing.page, top = MbSpacing.sm),
-                    ) {
-                        Text(
-                            text = "${state.packageName.orEmpty()} ▾",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable { showProjectMenu = true }
-                                .background(
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                                    shape = MaterialTheme.shapes.small,
-                                )
-                                .padding(horizontal = MbSpacing.sm, vertical = MbSpacing.xs),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        DropdownMenu(
-                            expanded = showProjectMenu,
-                            onDismissRequest = { showProjectMenu = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.map_action_import)) },
-                                onClick = {
-                                    showProjectMenu = false
-                                    picker.launch(PACKAGE_MIME_TYPES)
-                                },
-                            )
-                        }
-                    }
+                            .padding(top = MbSpacing.md),
+                    )
                 }
-                MapActions(
+                // 右侧只留三个地图操作，靠右下（让出底部功能栏）
+                MapSideTools(
                     onZoomIn = { viewModel.zoomBy(3.0) },
                     onZoomInFast = { viewModel.zoomBy(10.0) },
                     onZoomOut = { viewModel.zoomBy(1.0 / 3.0) },
                     onZoomOutFast = { viewModel.zoomBy(1.0 / 10.0) },
-                    onZoomAll = viewModel::zoomToAll,
-                    onLayers = { showLayers = true },
-                    onBasemap = {
-                        basemapViewModel.refresh()
-                        showBasemap = true
-                    },
-                    onFiles = { showFiles = true },
-                    onTrack = {
-                        showTrack = true
-                    },
-                    onLocate = viewModel::centerOnLocation,
-                    onSettings = onOpenSettings,
+                    onLocate = viewModel::locate,
+                    onLocateLongClick = { showLocateMenu = true },
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .safeDrawingPadding(),
+                        .align(Alignment.BottomEnd)
+                        .safeDrawingPadding()
+                        .padding(
+                            end = MbSpacing.md,
+                            bottom = if (useBottomBar) {
+                                BOTTOM_BAR_HEIGHT + MbSpacing.md
+                            } else {
+                                FLOATING_BAR_HEIGHT + MbSpacing.xl
+                            },
+                        ),
                 )
                 state.selection?.let { selection ->
                     SelectionCard(
@@ -383,24 +505,89 @@ fun MapScreen(
                         onClose = viewModel::clearSelection,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .safeDrawingPadding(),
+                            .safeDrawingPadding()
+                            // 让开底部功能栏：否则摘要卡会被它压住一半
+                            .padding(bottom = if (useBottomBar) BOTTOM_BAR_HEIGHT else 0.dp),
                     )
                 }
-                // 记录中：右下角一条紧凑统计，点开抽屉，右侧按钮就地停止。
-                // 读 liveStats 而不是 stats：记录中点开历史轨迹时，stats 会变成那条轨迹的数字，
-                // 浮条是“正在记录”的唯一指示，不能跟着变、也不能冻住。
-                TrackBar(
-                    stats = trackState.liveStats,
+                // 记录气泡：读 liveStats 而不是 stats——记录中点开历史轨迹时 stats 会变成那条
+                // 轨迹的数字，而“正在记录”的唯一指示不能跟着变、也不能冻住。
+                // 可拖动、可关闭；关掉后由底栏“轨迹”按钮的绿点与用时接替指示。
+                if (trackState.recording && !bubbleClosed) {
+                    TrackBubble(
+                        stats = trackState.liveStats,
+                        speedUnit = trackState.speedUnit,
+                        offset = bubbleOffset,
+                        onOffsetChange = { bubbleOffset = it },
+                        onClose = { bubbleClosed = true },
+                        modifier = Modifier.align(Alignment.TopStart),
+                        // 不让气泡被拖到底栏下面（底栏后面的关闭叉点不到）
+                        bottomReserve = bottomBarReserve,
+                    )
+                }
+                // 底部功能栏：手机通栏、平板右下胶囊。导入也从这里进（不再有工程名菜单）。
+                MapBottomBar(
                     recording = trackState.recording,
-                    onOpen = {
+                    recordDuration = trackState.liveStats?.let { trackDurationText(it.durationMillis) },
+                    floating = !useBottomBar,
+                    measuring = measureState != null,
+                    // 没在测量时先选“长度 / 面积”；测量中再点一下就结束
+                    onMeasure = {
+                        if (measureState == null) {
+                            showMeasureMenu = true
+                        } else {
+                            viewModel.stopMeasure()
+                        }
+                    },
+                    onFiles = { showFiles = true },
+                    onLayers = { showLayers = true },
+                    onBasemap = {
+                        basemapViewModel.refresh()
+                        showBasemap = true
+                    },
+                    onTrack = {
+                        // 抽屉与气泡抢同一块屏幕：打开抽屉就把气泡收掉
+                        if (!demo) trackViewModel.dismissCallout()
                         showTrack = true
                     },
-                    onStop = trackViewModel::stop,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .safeDrawingPadding()
-                        .padding(MbSpacing.md),
+                    // 原版点这个按钮会列出可缩放目标让用户选，不是“缩放到当前选中图层”
+                    onZoomToLayer = {
+                        if (state.layers.isEmpty()) {
+                            scope.launch { snackbar.showSnackbar(zoomNoLayersText) }
+                        } else {
+                            showZoomTargets = true
+                        }
+                    },
+                    onSettings = onOpenSettings,
+                    modifier = if (useBottomBar) {
+                        Modifier.align(Alignment.BottomCenter)
+                    } else {
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .safeDrawingPadding()
+                            .padding(end = MbSpacing.md, bottom = MbSpacing.md)
+                    },
                 )
+                // 点轨迹的气泡：真实路径读 TrackViewModel 的 callout；演示模式用假点
+                val callout = if (demo) demoCallout else trackState.callout
+                callout?.let { active ->
+                    // 右侧再让出地图操作与底栏：气泡盖住它们会让用户点不到
+                    val maxLeft = (windowWidthDp - 276 - 68)
+                        .coerceAtLeast(8)
+                        .dp
+                    val left = (active.anchorXDp.dp - 110.dp).coerceIn(8.dp, maxLeft)
+                    val top = (active.anchorYDp.dp - 170.dp).coerceAtLeast(8.dp)
+                    MbCallout(
+                        title = formatTrackPointTime(active.info.timeUtc),
+                        rows = trackPointInfoRows(active.info, trackState.speedUnit),
+                        onClose = {
+                            if (demo) demoCallout = null else trackViewModel.dismissCallout()
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = left, y = top),
+                    )
+                }
             }
 
             state.loading -> Box(
@@ -415,7 +602,9 @@ fun MapScreen(
             hostState = snackbar,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .safeDrawingPadding(),
+                .safeDrawingPadding()
+                // 让开底部功能栏：否则提示条会被底栏压住
+                .padding(bottom = if (useBottomBar) BOTTOM_BAR_HEIGHT else 0.dp),
         )
     }
 
@@ -536,7 +725,14 @@ fun MapScreen(
                         }
                     },
                     onStopFtp = filesViewModel::stopFtp,
+                    onSelectDirectory = filesViewModel::selectFtpDirectory,
                     onRefresh = filesViewModel::refresh,
+                    onPickExternal = {
+                        // 抽屉先收起：系统选择器是另一个窗口，盖在抽屉上会闪一下再回来
+                        showFiles = false
+                        openLayersAfterImport = true
+                        picker.launch(PACKAGE_MIME_TYPES)
+                    },
                     onImport = { name ->
                         showFiles = false
                         openLayersAfterImport = true
@@ -576,32 +772,173 @@ fun MapScreen(
                 TrackPanel(
                     state = trackState,
                     snackbarHostState = sheetSnackbar,
-                    onStart = startRecording,
-                    onStop = trackViewModel::stop,
-                    onResume = { requestStart(true) },
-                    onFinishLeftover = trackViewModel::finishLeftover,
-                    onHide = trackViewModel::hideTrack,
+                    onStart = startTrack,
+                    onStop = stopTrack,
+                    // 演示模式下所有会碰仓储的动作都换成空实现/只切演示状态，
+                    // 否则点“开始记录”会真的建会话、拉权限框、起前台服务
+                    onResume = if (demo) ({ DesignDemo.recording.value = true }) else ({ requestStart(true) }),
+                    onFinishLeftover = if (demo) ({}) else trackViewModel::finishLeftover,
+                    onHide = if (demo) ({ showTrack = false }) else trackViewModel::hideTrack,
                     onSelect = { id ->
-                        trackViewModel.select(id)
-                        // 点开一条历史轨迹的目的就是看它：收起抽屉把地图让出来（计划 §6.5）
-                        showTrack = false
+                        if (demo) {
+                            showTrack = false
+                        } else {
+                            trackViewModel.select(id)
+                            // 点开一条历史轨迹的目的就是看它：收起抽屉把地图让出来（计划 §6.5）
+                            showTrack = false
+                        }
                     },
-                    onDelete = trackViewModel::delete,
+                    onDelete = if (demo) ({ _: Long -> }) else trackViewModel::delete,
                     onExport = { id ->
-                        pendingExportId = id
-                        val name = trackState.sessions.firstOrNull { it.id == id }?.name ?: "track"
-                        trackExportPicker.launch("$name.gpx")
+                        if (!demo) {
+                            pendingExportId = id
+                            val name = trackState.sessions.firstOrNull { it.id == id }?.name ?: "track"
+                            trackExportPicker.launch("$name.gpx")
+                        }
                     },
-                    onRetryGpx = trackViewModel::retryGpx,
+                    onRetryGpx = if (demo) ({ _: Long -> }) else trackViewModel::retryGpx,
+                    onShare = if (demo) ({ _: Long -> }) else trackViewModel::share,
+                    // GPX 的 MIME 在文件管理器之间不统一（有的报 octet-stream），所以多列几个
+                    onImportGpx = if (demo) {
+                        ({})
+                    } else {
+                        ({
+                            trackGpxPicker.launch(
+                                arrayOf(
+                                    "application/gpx+xml",
+                                    "application/xml",
+                                    "text/xml",
+                                    "application/octet-stream",
+                                ),
+                            )
+                        })
+                    },
                     onToggleFollow = { enabled ->
-                        if (enabled != trackState.follow) trackViewModel.toggleFollow()
+                        if (!demo && enabled != trackState.follow) trackViewModel.toggleFollow()
                     },
-                    onDismissMessage = trackViewModel::dismissMessage,
+                    onDismissMessage = if (demo) ({}) else trackViewModel::dismissMessage,
                     onBack = trackViewModel::dismissBlocked,
                     modifier = Modifier.safeDrawingPadding(),
                 )
             }
         }
+    }
+
+    // 缩放到图层：与其他面板统一成底部抽屉（原来是一个居中的列表对话框，
+    // 在小屏上弹窗会盖住多半张地图，也和另外四个抽屉不是一套交互）
+    if (showZoomTargets) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showZoomTargets = false },
+            sheetState = sheetState,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = sheetMaxHeight)
+                    .safeDrawingPadding()
+                    .padding(horizontal = MbSpacing.page),
+            ) {
+                Text(
+                    text = stringResource(R.string.map_action_zoom_layer),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(vertical = MbSpacing.sm),
+                )
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = MbSpacing.md),
+                ) {
+                    MenuRow(
+                        text = stringResource(R.string.map_action_zoom_all),
+                        onClick = {
+                            showZoomTargets = false
+                            viewModel.zoomToAll()
+                        },
+                    )
+                    // 只列已经打开的图层：缩放到一个看不见的图层等于“点了没反应”
+                    val zoomable = state.layers.filter { it.visible }
+                    if (zoomable.isEmpty()) {
+                        Text(
+                            text = zoomNoLayersText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = MbSpacing.sm),
+                        )
+                    }
+                    zoomable.forEach { layer ->
+                        MenuRow(
+                            text = layer.displayName,
+                            onClick = {
+                                showZoomTargets = false
+                                viewModel.zoomToLayer(layer.id)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // 测量：与“文件”“缩放到”一致的底部抽屉，先选长度还是面积（原版就是这么二选一），再点地图加点
+    if (showMeasureMenu) {
+        val measureSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showMeasureMenu = false },
+            sheetState = measureSheetState,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .safeDrawingPadding()
+                    .padding(horizontal = MbSpacing.page, vertical = MbSpacing.sm),
+            ) {
+                Text(
+                    text = stringResource(R.string.measure_menu_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(vertical = MbSpacing.sm),
+                )
+                MenuRow(stringResource(R.string.measure_menu_length)) {
+                    showMeasureMenu = false
+                    viewModel.startMeasure(isArea = false)
+                }
+                MenuRow(stringResource(R.string.measure_menu_area)) {
+                    showMeasureMenu = false
+                    viewModel.startMeasure(isArea = true)
+                }
+            }
+        }
+    }
+
+    // 长按“定位”：原版弹“定位 / 导航 / 指南针”三选，直接映射到 Esri 的 autoPanMode
+    if (showLocateMenu) {
+        AlertDialog(
+            onDismissRequest = { showLocateMenu = false },
+            title = { Text(stringResource(R.string.map_locate_mode_title)) },
+            text = {
+                Column {
+                    MenuRow(stringResource(R.string.map_locate_follow)) {
+                        showLocateMenu = false
+                        viewModel.setFollowMode(FollowMode.RECENTER)
+                    }
+                    MenuRow(stringResource(R.string.map_locate_navigation)) {
+                        showLocateMenu = false
+                        viewModel.setFollowMode(FollowMode.NAVIGATION)
+                    }
+                    MenuRow(stringResource(R.string.map_locate_compass)) {
+                        showLocateMenu = false
+                        viewModel.setFollowMode(FollowMode.COMPASS)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLocateMenu = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
     // 轨迹的失败要分两类：权限/定位关掉需要引导去设置，其余给一个“知道了”就够
@@ -675,3 +1012,75 @@ fun MapScreen(
 /** 属性表“定位”用的两个键，必须与属性表页写入的一致。 */
 const val KEY_LOCATE_LAYER: String = "locateLayerId"
 const val KEY_LOCATE_OBJECT: String = "locateObjectId"
+
+/**
+ * 量算结果卡。
+ *
+ * 放在地图上方中间而不是底部：底部已经被功能栏与摘要卡占着，而量算时用户的眼睛在
+ * 地图上，数值贴着地图顶端最容易同时看到。
+ */
+@Composable
+private fun MeasureCard(measure: MeasureState, modifier: Modifier = Modifier) {
+    MbFloatSurface(modifier = modifier, shape = MaterialTheme.shapes.medium) {
+        Column(modifier = Modifier.padding(horizontal = MbSpacing.md, vertical = MbSpacing.sm)) {
+            Text(
+                text = stringResource(
+                    if (measure.isArea) R.string.measure_title_area else R.string.measure_title_length,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = if (measure.isArea) {
+                    measureAreaText(measure.areaSquareMeters).resolve()
+                } else {
+                    measureLengthText(measure.lengthMeters).resolve()
+                },
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                text = stringResource(R.string.measure_point_count, measure.pointCount),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // 结束测量的入口只有一个“测量”按钮，卡片里必须说清楚，否则用户会一直点地图
+            Text(
+                text = stringResource(R.string.measure_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * 对话框里的一行可选条目：左对齐、整行可点。
+ *
+ * 不用 `TextButton`：它默认把文字居中，一串图层名看起来像一排链接，也看不出这是一份清单。
+ */
+@Composable
+private fun MenuRow(text: String, onClick: () -> Unit) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .padding(horizontal = MbSpacing.sm, vertical = MbSpacing.md),
+    )
+}
+
+/** 气泡默认宽度，用来估算初始位置（实际宽度由内容决定）。 */
+private val BUBBLE_WIDTH_DP = 220.dp
+
+/**
+ * 恢复持久化位置时给底部留的余量：气泡本身的高度（三行约 96dp）+ 底栏。
+ *
+ * 底部不加这道：横屏把气泡拖到底存下的比例，换回竖屏后气泡会整个落到底栏下面。
+ */
+private val BUBBLE_RESTORE_RESERVE_DP = 96f + 88f
+
+/** 平板/横屏时右下胶囊的高度（与 MapBottomBar 的项高一致）。 */
+private val FLOATING_BAR_HEIGHT = 64.dp

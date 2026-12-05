@@ -1,7 +1,7 @@
 package com.fshake.mapboard.ui
 
 import com.fshake.mapboard.R
-import com.fshake.mapboard.domain.track.GpxFormat
+import com.fshake.mapboard.domain.model.SpeedUnit
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -40,21 +40,63 @@ fun trackDistanceText(meters: Double): UiText =
     }
 
 /**
- * 轨迹速度：统一给 km/h。
+ * 轨迹速度：按设置给一种单位（默认 km/h），一位小数。
  *
- * 野外看 km/h 更直观（现版浮条两种都给，但一个数字旁边挂两个单位只会更难读）；
- * GPX 里仍然只存 m/s 的派生值，两种口径互不干扰。
+ * 原 MAUI 版浮条同时给 `x.x m/s` 与 `y.y km/h` 两种，一个数字后面跟两个单位更难读；
+ * 单位由设置页决定，这里只负责格式化。
  */
-fun trackSpeedText(metersPerSecond: Double?): UiText =
+fun trackSpeedText(
+    metersPerSecond: Double?,
+    unit: SpeedUnit = SpeedUnit.KILOMETERS_PER_HOUR,
+): UiText =
     if (metersPerSecond == null || !metersPerSecond.isFinite()) {
         UiText.Res(R.string.track_unit_unknown)
+    } else if (unit == SpeedUnit.METERS_PER_SECOND) {
+        UiText.Res(R.string.track_unit_mps, listOf(oneDecimal(metersPerSecond)))
     } else {
         UiText.Res(R.string.track_unit_kmh, listOf(oneDecimal(metersPerSecond * 3.6)))
     }
 
-/** 时长没有单位歧义，直接给 `hh:mm:ss`。 */
-fun trackDurationText(millis: Long): String = GpxFormat.formatDuration(millis)
+/**
+ * 轨迹时长（界面口径）：不足 1 小时只显示 `mm:ss`，有小时用 `h:mm:ss`（小时不补零，
+ * 到 10 小时自然两位）。
+ *
+ * 与 GPX 里的时长（[GpxFormat.formatDuration] 的 `HH:MM:SS`）分开：GPX 是元数据、要定长；
+ * 界面上的时间越短越好，`00:25:12` 在底栏里既宽又像“从零开始”，`25:12` 才是用户读得懂的量。
+ */
+fun trackDurationText(millis: Long): String {
+    val totalSeconds = (millis / 1000).coerceAtLeast(0)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
+    }
+}
 
 fun trackPointsText(count: Int): UiText = UiText.Res(R.string.track_unit_points, listOf(count))
+
+/**
+ * 量算长度：1 km 以下用米、以上用一位小数的公里（与轨迹里程同一套阈值）。
+ *
+ * 单独一个函数而不是复用 [trackDistanceText]：量算结果经常只有几米到几十米，
+ * 这里要保留整数米，而轨迹里程的语义不同（未来若要改口径，两者不该互相牵连）。
+ */
+fun measureLengthText(meters: Double): UiText =
+    if (meters >= 1_000.0) {
+        UiText.Res(R.string.track_unit_km, listOf(oneDecimal(meters / 1_000.0)))
+    } else {
+        UiText.Res(R.string.track_unit_m, listOf(meters.roundToInt().toString()))
+    }
+
+/** 量算面积：1 km² 以下用 m²，以上用一位小数的 km²。 */
+fun measureAreaText(squareMeters: Double): UiText =
+    if (squareMeters >= 1_000_000.0) {
+        UiText.Res(R.string.measure_unit_km2, listOf(oneDecimal(squareMeters / 1_000_000.0)))
+    } else {
+        UiText.Res(R.string.measure_unit_m2, listOf(squareMeters.roundToInt().toString()))
+    }
 
 private fun oneDecimal(value: Double): String = String.format(Locale.US, "%.1f", value)

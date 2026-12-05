@@ -6,6 +6,7 @@ import com.fshake.mapboard.domain.error.FileChannelNotice
 import com.fshake.mapboard.domain.model.FtpServerState
 import com.fshake.mapboard.domain.model.InboxFile
 import com.fshake.mapboard.domain.model.InboxFileKind
+import com.fshake.mapboard.domain.repo.FtpDirectory
 import com.fshake.mapboard.domain.repo.FtpServerRepository
 import com.fshake.mapboard.domain.repo.FtpStartResult
 import com.fshake.mapboard.domain.repo.InboxRepository
@@ -265,10 +266,14 @@ private class FakeFtpServerRepository : FtpServerRepository {
     var startCalls = 0
     var stopCalls = 0
 
+    /** 每次 start 请求的目录，用来断言“界面选的目录真的传下去了”。 */
+    val requestedDirectories = mutableListOf<FtpDirectory>()
+
     private var pendingNotice: FileChannelNotice? = null
 
-    override suspend fun start(): FtpStartResult {
+    override suspend fun start(directory: FtpDirectory): FtpStartResult {
         startCalls++
+        requestedDirectories += directory
         startException?.let { throw it }
         val result = startResult
         // 真实实现会先改状态再返回结果，这里照做，让 ViewModel 的两条路径（订阅与返回值）都走到

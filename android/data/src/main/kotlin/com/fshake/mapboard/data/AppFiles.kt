@@ -11,8 +11,8 @@ import java.io.File
  *
  * 主构造器接收 filesDir，纯 JVM 单测可以直接给临时目录；Android 侧用 Context 构造。
  */
-class AppFiles(val filesDir: File) {
-    constructor(context: Context) : this(context.filesDir)
+class AppFiles(val filesDir: File, val cacheDir: File = File(filesDir, "cache")) {
+    constructor(context: Context) : this(context.filesDir, context.cacheDir)
 
     /** 运行日志：mapboard.log 与轮转出来的历史文件。 */
     val logs: File = File(filesDir, "logs")

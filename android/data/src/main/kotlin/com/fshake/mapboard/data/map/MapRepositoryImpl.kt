@@ -14,11 +14,14 @@ import com.fshake.mapboard.domain.model.GeoPoint
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.LocationSample
+import com.fshake.mapboard.domain.model.MeasureState
 import com.fshake.mapboard.domain.model.ProjectState
 import com.fshake.mapboard.domain.model.TrackSessionState
+import com.fshake.mapboard.domain.repo.FollowMode
 import com.fshake.mapboard.domain.repo.IdentifyHit
 import com.fshake.mapboard.domain.repo.LocationSource
 import com.fshake.mapboard.domain.repo.MapRepository
+import com.fshake.mapboard.domain.repo.TrackHit
 import com.fshake.mapboard.domain.repo.TrackRepository
 import com.fshake.mapboard.domain.track.TrackMath
 import javax.inject.Inject
@@ -55,10 +58,10 @@ class MapRepositoryImpl @Inject constructor(
     val arcGISMap: ArcGISMap get() = runtime.arcGISMap
 
     /**
-     * 轨迹叠加层，交给 Compose 的 `MapView(graphicsOverlays = …)`。
+     * 叠加层（轨迹 + 量算），交给 Compose 的 `MapView(graphicsOverlays = …)`。
      *
-     * 200.8.3 的叠加层属于 GeoView 而不是 `ArcGISMap`（后者没有 `graphicsOverlays`），
-     * 所以只能由 `:app` 在 Compose 那一层把它传进去；列表本身恒定一条，里面的图形随记录增删。
+     * 是恒定列表：`MapView` 只在首次组合时消费它，动态挂层在 200.8.3 上不生效
+     * （见 `MapRuntime.trackOverlay` 的说明）。多条轨迹靠共享层里的图形区分。
      */
     val trackOverlays: List<GraphicsOverlay> get() = runtime.trackOverlays
 
@@ -72,8 +75,8 @@ class MapRepositoryImpl @Inject constructor(
         LocationDisplayBridge(location, track, dispatchers)
     }
 
-    fun attachProxy(proxy: MapViewProxy) {
-        runtime.attachProxy(proxy)
+    fun attachProxy(proxy: MapViewProxy, density: Float) {
+        runtime.attachProxy(proxy, density)
     }
 
     /** 地图范围变化时由 Compose 侧回填，用于保存视点。 */
@@ -101,8 +104,28 @@ class MapRepositoryImpl @Inject constructor(
         runtime.setFollowEnabled(enabled)
     }
 
+    override fun setFollowMode(mode: FollowMode) {
+        runtime.setFollowMode(mode)
+    }
+
     /** “定位”按钮：把视点挪到蓝点；还没有蓝点时返回 false。 */
     suspend fun centerOnLocation(): Boolean = runtime.centerOnLocation()
+
+    /** 当前量算状态；null = 没在测量。 */
+    val measure: StateFlow<MeasureState?> get() = runtime.measure
+
+    fun startMeasure(isArea: Boolean) {
+        runtime.startMeasure(isArea)
+    }
+
+    fun stopMeasure() {
+        runtime.stopMeasure()
+    }
+
+    /** 在地图上加一个量算点（屏幕坐标，dp 口径与点击事件一致）。 */
+    fun addMeasurePoint(xDp: Float, yDp: Float) {
+        runtime.addMeasurePointAt(xDp, yDp)
+    }
 
     override suspend fun loadLayers(state: ProjectState): List<LayerEntry> = runtime.loadLayers(state)
 
@@ -124,6 +147,8 @@ class MapRepositoryImpl @Inject constructor(
 
     override suspend fun identify(xDp: Float, yDp: Float): IdentifyHit? = runtime.identify(xDp, yDp)
 
+    override suspend fun identifyTrack(xDp: Float, yDp: Float): TrackHit? = runtime.identifyTrack(xDp, yDp)
+
     override suspend fun selectFeature(layerId: LayerId, objectId: Long): Boolean =
         runtime.selectFeature(layerId, objectId)
 
@@ -139,24 +164,37 @@ class MapRepositoryImpl @Inject constructor(
      * 时不会额外调度。
      */
     override suspend fun showTrack(
+        trackId: String,
         points: List<GeoPoint>,
         levels: List<Int>,
         segmentStarts: List<Boolean>,
-    ): Boolean = withContext(dispatchers.main) { runtime.showTrack(points, levels, segmentStarts) }
+    ): Boolean = withContext(dispatchers.main) {
+        runtime.showTrack(trackId, points, levels, segmentStarts)
+    }
 
     /** 记录中追加一个点；同 [showTrack] 的理由切主线程。 */
-    override suspend fun appendTrackPoint(point: GeoPoint, level: Int, newSegment: Boolean) {
-        withContext(dispatchers.main) { runtime.appendTrackPoint(point, level, newSegment) }
+    override suspend fun appendTrackPoint(
+        trackId: String,
+        point: GeoPoint,
+        level: Int,
+        newSegment: Boolean,
+    ) {
+        withContext(dispatchers.main) { runtime.appendTrackPoint(trackId, point, level, newSegment) }
     }
 
     /**
-     * 清掉轨迹叠加。
+     * 清掉一条轨迹的叠加。
      *
      * 和 [showTrack] 一样要切主线程：调用方多半刚从 IO 线程回来（例如删除轨迹后清叠加），
      * 而 `GraphicsOverlay` 只能在主线程改。
      */
-    override suspend fun clearTrack() {
-        withContext(dispatchers.main) { runtime.clearTrack() }
+    override suspend fun clearTrack(trackId: String) {
+        withContext(dispatchers.main) { runtime.clearTrack(trackId) }
+    }
+
+    /** 缩放到某一条已显示的轨迹（多条同时显示时，点某一行只缩放到那一条）。 */
+    override suspend fun clearTracks() {
+        withContext(dispatchers.main) { runtime.clearTracks() }
     }
 
     override val followEnabled: StateFlow<Boolean> get() = runtime.followEnabled

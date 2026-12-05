@@ -140,6 +140,19 @@ class SimulatedTrackInjector @Inject constructor(
     companion object {
         const val PROVIDER = "mapboard_debug"
 
+        /**
+         * 清掉上一次进程被强杀时留下的 test provider。
+         *
+         * 为什么必须做：这个 provider 名在 `TrackPointFilter` 里是**优先来源**，残留下来之后
+         * 真实的 `gps` 采样会全被判成 `INACTIVE_PROVIDER` 丢掉——表现为“记录中但一颗点都不落库”。
+         * 进程退出时 `stop()` 正常会摘掉它，但强杀、崩溃、`am force-stop` 都走不到那里。
+         */
+        fun removeLeftoverProvider(context: Context) {
+            val manager = context.getSystemService(LocationManager::class.java) ?: return
+            runCatching { manager.removeTestProvider(PROVIDER) }
+                .onFailure { Timber.w(it, "清理残留模拟 provider 失败") }
+        }
+
         /** 触发开关：`files/spike/inject-track`。 */
         const val FLAG_PATH = "spike/inject-track"
 

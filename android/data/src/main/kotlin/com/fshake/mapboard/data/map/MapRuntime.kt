@@ -1,6 +1,5 @@
 package com.fshake.mapboard.data.map
 
-import android.os.SystemClock
 import com.arcgismaps.Color
 import com.arcgismaps.data.Feature
 import com.arcgismaps.data.Geodatabase
@@ -16,8 +15,12 @@ import com.arcgismaps.location.LocationDisplayAutoPanMode
 import com.arcgismaps.mapping.ArcGISMap
 import com.arcgismaps.mapping.layers.FeatureLayer
 import com.arcgismaps.mapping.layers.Layer
+import com.arcgismaps.mapping.symbology.SimpleFillSymbol
+import com.arcgismaps.mapping.symbology.SimpleFillSymbolStyle
 import com.arcgismaps.mapping.symbology.SimpleLineSymbol
 import com.arcgismaps.mapping.symbology.SimpleLineSymbolStyle
+import com.arcgismaps.mapping.symbology.SimpleMarkerSymbol
+import com.arcgismaps.mapping.symbology.SimpleMarkerSymbolStyle
 import com.arcgismaps.mapping.view.DoubleXY
 import com.arcgismaps.mapping.view.Graphic
 import com.arcgismaps.mapping.view.GraphicsOverlay
@@ -35,18 +38,19 @@ import com.fshake.mapboard.domain.model.GeometryKind
 import com.fshake.mapboard.domain.model.LayerAvailability
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerId
+import com.fshake.mapboard.domain.model.MeasureState
 import com.fshake.mapboard.domain.map.ExtentUnion
 import com.fshake.mapboard.domain.model.ProjectState
+import com.fshake.mapboard.domain.repo.FollowMode
 import com.fshake.mapboard.domain.repo.IdentifyHit
+import com.fshake.mapboard.domain.repo.TrackHit
 import com.fshake.mapboard.domain.style.LabelPlanner
 import com.fshake.mapboard.domain.style.RendererPlanner
 import com.fshake.mapboard.domain.style.SymbolPlanner
-import com.fshake.mapboard.domain.track.RunBoundary
-import com.fshake.mapboard.domain.track.TrackPalette
-import com.fshake.mapboard.domain.track.TrackRunPlan
+import com.fshake.mapboard.domain.track.MeasureMath
+import com.fshake.mapboard.domain.track.TrackMath
 import com.arcgismaps.data.Field
 import com.arcgismaps.data.FieldType
-import com.arcgismaps.mapping.view.IdentifyLayerResult
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -55,7 +59,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,6 +89,14 @@ class MapRuntime @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var proxy: MapViewProxy? = null
+
+    /**
+     * 屏幕密度（dp → px）。
+     *
+     * 轨迹命中容差要按“视觉 10dp”算，而 `screenToLocation` 吃的是**像素**；不换算就等于
+     * 10 像素（420dpi 机器上约 3.6dp），同一处点要素能中、点轨迹线点不中。
+     */
+    private var density: Float = 1f
     private var pendingExtent: MapViewExtent? = null
     private var geodatabase: Geodatabase? = null
     private var basemapLayer: Layer? = null
@@ -106,17 +117,6 @@ class MapRuntime @Inject constructor(
     val followEnabled: StateFlow<Boolean> = mutableFollowEnabled.asStateFlow()
 
     /**
-     * 轨迹叠加层。名字固定 `track`：诊断与截图对比时按它认层。
-     *
-     * 200.8.3 的 `GraphicsOverlay` 挂在 GeoView（或 Compose 的 `MapView` 参数）上，
-     * 不在地图上，所以这里持有实例、由 `:app` 把 [trackOverlays] 传进 `MapView`。
-     */
-    private val trackOverlay: GraphicsOverlay = GraphicsOverlay().apply { id = TRACK_OVERLAY_ID }
-
-    /** 交给 Compose `MapView(graphicsOverlays = …)` 的叠加层列表（恒定一条，内容自己变）。 */
-    val trackOverlays: List<GraphicsOverlay> = listOf(trackOverlay)
-
-    /**
      * 折线几何的坐标系。
      *
      * 输入是经纬度，所以几何建在 WGS84 上、按（经度, 纬度）放点，投影交给渲染端——
@@ -125,37 +125,13 @@ class MapRuntime @Inject constructor(
      */
     private val trackSpatialReference: SpatialReference = SpatialReference.wgs84()
 
-    /** 轨迹的全部点、色级与“分段起点”标记：只有超过段数上限要重新分段时才需要重放。 */
-    private val trackPoints = ArrayList<GeoPoint>()
-    private val trackLevels = ArrayList<Int>()
-    private val trackBreaks = ArrayList<Boolean>()
-
-    /** 已经建好的色级连续段，按时间顺序；一条折线一个 Graphic。 */
-    private val trackRuns = ArrayList<TrackRun>()
-
-    /** 当前（最后）一段；段内追加点，换色级时新建一段。 */
-    private var trackRun: TrackRun? = null
-
-    /**
-     * 6 秒兜底重建的定时任务（见 [scheduleRebuild]）。
-     *
-     * 只在有新点进来时才判断节流不够用：点停下来之后最后几个点会一直留在 builder 里不显示。
-     */
-    private var trackRebuildJob: Job? = null
-
-    /**
-     * 色级归并倍数：1 = 原样，[COARSENED_LEVEL_DIVISOR] = 归并成 8 档。
-     *
-     * 只在段数超过 [MAX_TRACK_RUNS] 时从 1 变成 4，且只变一次（见 [coarsenLevelsIfNeeded]）。
-     */
-    private var trackLevelDivisor: Int = 1
-
     private val layers = LinkedHashMap<String, FeatureLayer>()
     private val metas = LinkedHashMap<String, LayerEntry>()
     private val loaded = HashSet<String>()
 
-    fun attachProxy(value: MapViewProxy) {
+    fun attachProxy(value: MapViewProxy, density: Float) {
         proxy = value
+        this.density = density
         // 恢复视点可能发生在 Compose 挂载之前：先记下，等代理就位再补一次
         pendingExtent?.let { extent ->
             pendingExtent = null
@@ -424,7 +400,9 @@ class MapRuntime @Inject constructor(
         }
         val result = table.queryFeatures(params).getOrNull() ?: return false
         val feature = result.iterator().nextOrNull() ?: return false
-        layer.clearSelection()
+        // 清的是**全部图层**的选中：属性表对 B 图层“定位”时，A 图层上一次点选的高亮必须一起
+        // 灭掉，否则图上同时亮着两个要素，而摘要卡只剩一个（2026-12-05 复核发现）
+        clearSelection()
         layer.selectFeature(feature)
         return true
     }
@@ -550,100 +528,174 @@ class MapRuntime @Inject constructor(
 
     // ---- 轨迹叠加层 ----
 
+    /** 已显示的轨迹，按 id（会话 id 的字符串）索引；顺序即创建顺序。 */
+    private val trackLayers = LinkedHashMap<String, TrackLayer>()
+
     /**
-     * 用一整条轨迹重建叠加层（历史轨迹、停止后定稿都走它），并缩放到这条轨迹的范围。
+     * 所有轨迹共用的叠加层。
      *
-     * [levels] 与 [points] 等长，每项是该点的速度色级（0 最慢 … 31 最快）。色级相同的
-     * 相邻点连成一段、一段一条折线：Esri 的线符号是单色的，颜色只能靠拆成多条折线来表达。
-     * 段数通常几十到几百，与点数无关；色级反复穿越时**不能**把一个色级的全部点连成一条，
-     * 那会把轨迹连出并不存在的直线。
+     * 为什么是“一个恒定层、多条轨迹往里加图形”而不是“每条轨迹一个层”：Compose 的
+     * `MapView` 只在首次组合时消费 `graphicsOverlays` 参数，列表后面再变它不会把新层挂上去
+     * （设备实测：导入两条轨迹后一条线都看不见，而缩放正常）。恒定层不依赖那个行为。
+     */
+    private val trackOverlay = GraphicsOverlay().apply { id = TRACK_OVERLAY_ID }
+
+    /** 量算图形的叠加层：点、折线、面都画在这一层，与轨迹分开，避免“关全部轨迹”把它清掉。 */
+    private val measureOverlay = GraphicsOverlay().apply { id = MEASURE_OVERLAY_ID }
+
+    /** 各种叠加层：轨迹一个、量算一个，都是恒定的，`MapView` 只挂一次。 */
+    val trackOverlays: List<GraphicsOverlay> = listOf(trackOverlay, measureOverlay)
+
+    /**
+     * 用一整条轨迹重建某一条叠加层（历史轨迹、导入的 GPX、停止后定稿都走它）。
      *
-     * [segmentStarts] 同样是逐点标记：为真的点开启了新分段（换了定位来源），与上一点之间
-     * 不连线。规则本身在 [TrackRunPlan] 里，有 JVM 单测。
-     *
-     * 缩放（F11）放在这里而不是调用方：打开一条历史轨迹的唯一目的就是看它，
-     * 谁算的点、谁就知道该看哪儿。
-     *
-     * 返回是否真的画出了东西：只有 1 个点时折线是退化几何、实际什么都不显示，
-     * 所以也返回 false，让调用方可以提示“点太少”。
+     * [trackId] 相同就是“替换这一条”，不同则新增一条——多条轨迹因此可以同时显示。
+     * 缩放由调用方决定（打开一条轨迹的唯一目的就是看它，见 `TrackViewModel`）。
      */
     suspend fun showTrack(
+        trackId: String,
         points: List<GeoPoint>,
         levels: List<Int>,
         segmentStarts: List<Boolean> = emptyList(),
     ): Boolean {
-        clearTrackState()
-        if (points.isEmpty()) {
-            return false
+        val layer = layerOf(trackId)
+        val visible = layer.show(points, levels, segmentStarts)
+        if (visible) {
+            // 打开一条轨迹的唯一目的就是看它：谁算的点、谁就知道该看哪儿
+            fitPoints(layer.fitPoints())
         }
-        points.forEachIndexed { index, point ->
-            trackPoints += point
-            // 色级缺失按最慢端处理：宁可颜色保守，也不要因为一条缺失的色级整条不画
-            trackLevels += levels.getOrElse(index) { 0 }
-            trackBreaks += segmentStarts.getOrElse(index) { false }
-        }
-        rebuildRuns()
-        coarsenLevelsIfNeeded()
-        fitToTrack(points)
-        return trackRuns.any { it.pointCount >= 2 }
+        return visible
     }
 
     /**
-     * 记录中追加一个点，叠加层随之延长（[level] 是它的色级）。
+     * 记录中追加一个点。
      *
-     * 换色级时不是“只给新段加点”，而是让新旧两段**共享边界点**：新点先补进旧段末尾，
-     * 新段再以上一个点开头。少这一步，4dp 的线在颜色交界处会留下一个像素级的缺口
-     * （斜着走时看得见）。反过来，[newSegment] 为真时两段之间**不能**共享点——那是换了
-     * 定位来源，两个坐标之间本来就不该有线。接法统一由 [TrackRunPlan.boundary] 决定。
+     * [trackId] 对应的层不存在时自动建一个：记录开始那一刻界面可能还没来得及 show，
+     * 第一个点就得有位子放。
      */
-    suspend fun appendTrackPoint(point: GeoPoint, level: Int, newSegment: Boolean = false) {
-        trackPoints += point
-        trackLevels += level
-        trackBreaks += newSegment
-        val current = trackRun
-        val target = effectiveLevel(level)
-        when (TrackRunPlan.boundary(target, current?.level, newSegment)) {
-            RunBoundary.BREAK -> {
-                // 第一个点，或换了来源。上一段可能还有已 add 但没进几何的点（CONTINUE 分支按
-                // 3 点 / 6 秒节流），先把它画出来收尾——否则兜底任务的身份校验已经不成立
-                // （trackRun 换人了），那几个点就再也不会出现，线上比库里短一截。
-                val now = SystemClock.elapsedRealtime()
-                cancelPendingRebuild()
-                current?.rebuild(now)
-                trackRun = startRun(target).also { it.add(point) }
-            }
-
-            RunBoundary.SHARE_PREVIOUS -> {
-                val now = SystemClock.elapsedRealtime()
-                current?.add(point)
-                // 段结束了：这一段的形状以后不会再变，强制重建一次，别把缺口留到下一次节流
-                cancelPendingRebuild()
-                current?.rebuild(now)
-                val run = startRun(target)
-                trackPoints.getOrNull(trackPoints.size - 2)?.let(run::add)
-                run.add(point)
-                run.rebuild(now)
-                trackRun = run
-                coarsenLevelsIfNeeded()
-            }
-
-            RunBoundary.CONTINUE -> {
-                val now = SystemClock.elapsedRealtime()
-                current?.add(point)
-                if (current != null && needsRebuild(current, now)) {
-                    cancelPendingRebuild()
-                    current.rebuild(now)
-                } else {
-                    // 点可能就此停下来（记录结束、原地不动），兜底定时把最后几个点画出来
-                    current?.let(::scheduleRebuild)
-                }
-            }
-        }
+    suspend fun appendTrackPoint(
+        trackId: String,
+        point: GeoPoint,
+        level: Int,
+        newSegment: Boolean = false,
+    ) {
+        layerOf(trackId).append(point, level, newSegment)
     }
 
-    /** 清掉轨迹叠加；不碰要素图层与底图（记录中导入地图包也不该把轨迹清掉，反之亦然）。 */
-    fun clearTrack() {
-        clearTrackState()
+    /** 清掉一条轨迹的叠加；不碰其它轨迹、要素图层与底图。 */
+    fun clearTrack(trackId: String) {
+        val layer = trackLayers.remove(trackId) ?: return
+        layer.clear()
+    }
+
+    /** 清掉全部轨迹叠加（“关闭全部轨迹”）。 */
+    fun clearTracks() {
+        trackLayers.values.forEach { it.clear() }
+        trackLayers.clear()
+        // 共享层里可能还有“层已不在、图形残留”的情况（异常路径），一并清干净
+        trackOverlay.graphics.clear()
+    }
+
+    /** 取或建一条轨迹层，并把新层同步给 Compose。 */
+    private fun layerOf(trackId: String): TrackLayer = trackLayers.getOrPut(trackId) {
+        TrackLayer(trackId, scope, trackSpatialReference, trackOverlay)
+    }
+
+    // ---- 量算 ----
+
+    private val mutableMeasure = MutableStateFlow<MeasureState?>(null)
+
+    /** 当前量算状态；null = 没在测量。界面据此显示数值卡片。 */
+    val measure: StateFlow<MeasureState?> = mutableMeasure.asStateFlow()
+
+    private val measurePoints = ArrayList<GeoPoint>()
+    private var measureIsArea = false
+
+    /** 开始量算（[isArea] 为真量面积，否则量长度），清掉上一次的点。 */
+    fun startMeasure(isArea: Boolean) {
+        measureIsArea = isArea
+        measurePoints.clear()
+        measureOverlay.graphics.clear()
+        mutableMeasure.value = MeasureState(
+            isArea = isArea,
+            pointCount = 0,
+            lengthMeters = 0.0,
+            areaSquareMeters = 0.0,
+        )
+    }
+
+    /** 结束量算并清掉图形。 */
+    fun stopMeasure() {
+        measurePoints.clear()
+        measureOverlay.graphics.clear()
+        mutableMeasure.value = null
+    }
+
+    /**
+     * 在地图上加一个量算点（屏幕坐标，dp 口径与点击事件一致）。
+     *
+     * 坐标转换在这里做：界面只知道自己被点了一下，不该再碰坐标系。
+     */
+    fun addMeasurePointAt(xDp: Float, yDp: Float) {
+        if (mutableMeasure.value == null) {
+            return
+        }
+        val view = proxy ?: return
+        val point = view.screenToLocationOrNull(DoubleXY(xDp.toDouble(), yDp.toDouble())) ?: return
+        val wgs = toWgs84(point) ?: return
+        measurePoints += GeoPoint(wgs.y, wgs.x)
+        redrawMeasure()
+        mutableMeasure.value = MeasureState(
+            isArea = measureIsArea,
+            pointCount = measurePoints.size,
+            // 面积模式下长度按“闭合周长”算：用户看到的两条数才是同一个图形上的
+            lengthMeters = if (measureIsArea && measurePoints.size >= 3) {
+                MeasureMath.pathLengthMeters(measurePoints + measurePoints.first())
+            } else {
+                MeasureMath.pathLengthMeters(measurePoints)
+            },
+            areaSquareMeters = if (measureIsArea) {
+                MeasureMath.polygonAreaSquareMeters(measurePoints)
+            } else {
+                0.0
+            },
+        )
+    }
+
+    private fun redrawMeasure() {
+        measureOverlay.graphics.clear()
+        if (measurePoints.isEmpty()) {
+            return
+        }
+        val marker = SimpleMarkerSymbol(
+            SimpleMarkerSymbolStyle.Circle,
+            Color(MEASURE_COLOR),
+            MEASURE_MARKER_SIZE,
+        )
+        measurePoints.forEach { point ->
+            measureOverlay.graphics.add(
+                Graphic(Point(point.longitude, point.latitude, trackSpatialReference), marker),
+            )
+        }
+        if (measurePoints.size < 2) {
+            return
+        }
+        val builder = PolylineBuilder(trackSpatialReference)
+        measurePoints.forEach { builder.addPoint(it.longitude, it.latitude) }
+        if (measureIsArea) {
+            // 闭合：面积要的是一个环，不闭合的话用户看到的“面”和算出来的面积对不上
+            builder.addPoint(measurePoints.first().longitude, measurePoints.first().latitude)
+            val outline = SimpleLineSymbol(SimpleLineSymbolStyle.Solid, Color(MEASURE_COLOR), MEASURE_LINE_WIDTH)
+            val fill = SimpleFillSymbol(
+                SimpleFillSymbolStyle.Solid,
+                Color(MEASURE_FILL_COLOR),
+                outline,
+            )
+            measureOverlay.graphics.add(Graphic(builder.toGeometry(), fill))
+        } else {
+            val line = SimpleLineSymbol(SimpleLineSymbolStyle.Solid, Color(MEASURE_COLOR), MEASURE_LINE_WIDTH)
+            measureOverlay.graphics.add(Graphic(builder.toGeometry(), line))
+        }
     }
 
     // ---- 定位显示 ----
@@ -672,7 +724,7 @@ class MapRuntime @Inject constructor(
             }
         }
         // 光把 dataSource 赋给已经启动的 display 不够：实测（2026-12-05 模拟器）蓝点一直不出现，
-        // `display.mapLocation` 始终为 null，连「定位」都不动。原因是我们换数据源时 display 可能
+        // `display.mapLocation` 始终为 null，连“定位”都不动。原因是我们换数据源时 display 可能
         // 已经起来了，SDK 不会为“后换上的数据源”补一次 start。这里显式拉起来，并把状态与错误
         // 记进日志——蓝点这种“静默无效”的失败，没有日志根本查不出来。
         //
@@ -712,15 +764,42 @@ class MapRuntime @Inject constructor(
     private val locationJobs = mutableListOf<Job>()
 
     /**
-     * 跟随开关：开 = 地图跟着蓝点平移（[LocationDisplayAutoPanMode.Recenter]），关 = 不跟。
+     * 跟随开关：开 = 地图跟着蓝点平移，关 = 不跟。
      *
      * 用户手动拖地图时 SDK 会自己退回 `Off`，界面上的开关要读 `autoPanMode` 的 StateFlow
      * 跟上这个变化，不能只信自己记的状态。
+     *
+     * 打开时**只在当前确实是 Off 时才切 Recenter**：长按定位选了“导航/指南针”之后，SDK 的
+     * autoPanMode 已经是那一项、`followEnabled` 随之变真，界面把真值回灌进来时若无条件
+     * 改成 Recenter，用户刚选的模式会被立刻顶掉（2026-12-05 复核发现）。
      */
     fun setFollowEnabled(enabled: Boolean) {
+        if (!enabled) {
+            setFollowMode(FollowMode.OFF)
+            return
+        }
+        val mode = locationDisplay?.autoPanMode?.value
+        if (mode == null || mode == LocationDisplayAutoPanMode.Off) {
+            setFollowMode(FollowMode.RECENTER)
+        }
+    }
+
+    /**
+     * 切换跟随模式（原版长按“定位”的三项：定位 / 导航 / 指南针）。
+     *
+     * 三者都映射到 Esri 的 `autoPanMode`：跟随是 SDK 的行为，自己写平移循环会在手势、
+     * 旋转、动画插入时打架。`Compass` 与 `Navigation` 的区别只在蓝点符号朝向与地图是否
+     * 跟着转向，这些都由 SDK 负责。
+     */
+    fun setFollowMode(mode: FollowMode) {
         val display = locationDisplay ?: return
         display.setAutoPanMode(
-            if (enabled) LocationDisplayAutoPanMode.Recenter else LocationDisplayAutoPanMode.Off,
+            when (mode) {
+                FollowMode.OFF -> LocationDisplayAutoPanMode.Off
+                FollowMode.RECENTER -> LocationDisplayAutoPanMode.Recenter
+                FollowMode.NAVIGATION -> LocationDisplayAutoPanMode.Navigation
+                FollowMode.COMPASS -> LocationDisplayAutoPanMode.CompassNavigation
+            },
         )
     }
 
@@ -737,6 +816,76 @@ class MapRuntime @Inject constructor(
         return proxy?.setViewpointCenter(point, scale)?.isSuccess == true
     }
 
+    suspend fun identifyTrack(xDp: Float, yDp: Float): TrackHit? {
+        val view = proxy ?: return null
+        if (trackLayers.isEmpty()) {
+            return null
+        }
+        val tap = view.screenToLocationOrNull(DoubleXY(xDp.toDouble(), yDp.toDouble())) ?: run {
+            // 坐标口径不对（dp/px 混用）时这里会是 null：先记一行，避免“点了没反应”查不出来
+            Timber.w("轨迹点选：screenToLocation 返回 null（tap=%.0f,%.0f）", xDp, yDp)
+            return null
+        }
+        val tapWgs = toWgs84(tap) ?: return null
+        val tolerance = toleranceMeters(view, tap, xDp, yDp) ?: return null
+        // 多条轨迹同时显示时，取“离点击点最近的那条上的最近点”：谁离手指近就是谁
+        var best: Triple<String, Int, Double>? = null
+        trackLayers.values.forEach { layer ->
+            val hit = layer.nearest(tapWgs.y, tapWgs.x) ?: return@forEach
+            val current = best
+            if (current == null || hit.second < current.third) {
+                best = Triple(layer.id, hit.first, hit.second)
+            }
+        }
+        val hit = best ?: return null
+        Timber.i(
+            "轨迹点选：tap=(%.0f,%.0f) tol=%.3f nearest=%.3f track=%s index=%d",
+            xDp,
+            yDp,
+            tolerance,
+            hit.third,
+            hit.first,
+            hit.second,
+        )
+        if (hit.third > tolerance) {
+            return null
+        }
+        // 只需要回索引与坐标：坐标由图层内部的点表回答，避免把点表整个复制出来
+        return trackLayers[hit.first]?.hitAt(hit.second)
+    }
+
+
+    /** 把地图坐标投回 WGS84（轨迹点都是经纬度）。已经在地理坐标系时原样返回。 */
+    private fun toWgs84(point: Point): Point? {
+        val reference = point.spatialReference
+        if (reference == null || reference.wkid == WGS84_WKID) {
+            return point
+        }
+        return runCatching { GeometryEngine.projectOrNull(point, SpatialReference.wgs84()) }.getOrNull()
+    }
+
+    /**
+     * 10dp 在这张地图上等于多少米。
+     *
+     * 用“点击点”与“向右偏 10dp 的点”两处的地理距离来量：不用 `unitsPerDip` 是因为
+     * 它是 Web Mercator 单位，在高纬度与真实米差一个 `cos(lat)` 的系数，容差会跟着纬度漂。
+     *
+     * [xPx]/[yPx] 是**屏幕像素**，所以偏移量要先乘 [density]；乘完之后 10dp 在任何比例尺下
+     * 都是手指视觉上的 10dp，与 `identify()` 交给 SDK 的 `Dp(10)` 同口径。
+     */
+    private fun toleranceMeters(view: MapViewProxy, tap: Point, xPx: Float, yPx: Float): Double? {
+        val offsetPx = TOLERANCE_DP * density
+        val edge = view.screenToLocationOrNull(DoubleXY((xPx + offsetPx).toDouble(), yPx.toDouble()))
+            ?: return null
+        val edgeWgs = toWgs84(edge) ?: return null
+        val tapWgs = toWgs84(tap) ?: return null
+        val tenDp = TrackMath.distanceMeters(tapWgs.y, tapWgs.x, edgeWgs.y, edgeWgs.x)
+        // 放大到 1:200 这种比例尺时 10dp 只有 0.2 米，比手指的落点误差还小——线宽才 4dp，
+        // 用户几乎不可能点中。给一个 1 米的下限：视觉上仍然只是“贴着线点”，
+        // 但不会因为比例尺太大而永远弹不出气泡（设备实测踩过）。
+        return maxOf(tenDp, TOLERANCE_MIN_METERS)
+    }
+
     // ---- 内部 ----
 
     /**
@@ -745,20 +894,14 @@ class MapRuntime @Inject constructor(
      * 包围盒在 WGS84 上算，再经 [toMapExtent] 投到地图坐标系——与 [zoomToLayer] 同一条路，
      * 不赌 `setViewpointGeometry` 自己会不会投影。失败只记日志：缩放失败不该让轨迹画不出来。
      */
-    private suspend fun fitToTrack(points: List<GeoPoint>) {
+    private suspend fun fitPoints(points: List<GeoPoint>) {
         if (points.size < 2) {
             // 一个点没有“范围”，缩放只会把地图顶到最大比例尺
             return
         }
-        // 只按“点最多的那一段”算范围：跨来源的假点（模拟器上 fused 报的那两颗加州点）
-        // 会把包围盒撑到整个地球，打开一条轨迹时地图一张开就是世界地图。分段规则本身在
-        // TrackRunPlan 里，有单测。
-        val fitRange = TrackRunPlan.segments(trackBreaks).maxByOrNull { it.last - it.first + 1 }
-        val fitPoints = if (fitRange != null && fitRange.last > fitRange.first) {
-            points.subList(fitRange.first, fitRange.last + 1)
-        } else {
-            points
-        }
+        // points 已经是“点最多的那一段”（见 TrackLayer.fitPoints）：跨来源的假点会把
+        // 包围盒撑到整个地球，打开一条轨迹时地图一张开就是世界地图
+        val fitPoints = points
         var minLatitude = fitPoints[0].latitude
         var maxLatitude = minLatitude
         var minLongitude = fitPoints[0].longitude
@@ -812,124 +955,6 @@ class MapRuntime @Inject constructor(
         if (!result.isSuccess) {
             Timber.w("轨迹缩放失败：%s", result.exceptionOrNull()?.message ?: "地图代理已失效")
         }
-    }
-
-    /**
-     * 兜底重建：6 秒内没有新点也要把最后几个点画出来。
-     *
-     * 只在有新点进来时判断节流是不够的——记录停止、或者站在原地点不再来，最后 1~2 个点
-     * 会一直留在 builder 里不显示，地图上看起来“线比库里的点短一截”。
-     * 任务用 [trackRun] 的身份做校验：换段/清空之后旧任务自然什么都不做。
-     */
-    private fun scheduleRebuild(run: TrackRun) {
-        cancelPendingRebuild()
-        trackRebuildJob = scope.launch {
-            delay(TRACK_REDRAW_MILLIS)
-            if (run === trackRun && run.pendingPoints > 0) {
-                run.rebuild(SystemClock.elapsedRealtime())
-            }
-        }
-    }
-
-    private fun cancelPendingRebuild() {
-        trackRebuildJob?.cancel()
-        trackRebuildJob = null
-    }
-
-    /**
-     * 按当前 [trackPoints]/[trackLevels] 整条重新分段。
-     *
-     * 只在两处调用：一次性显示（[showTrack]）与色级归并。记录中的逐点延长走
-     * [appendTrackPoint]，不经过这里——重放 8 小时的点只为加一个点是不可接受的。
-     */
-    private fun rebuildRuns() {
-        cancelPendingRebuild()
-        trackOverlay.graphics.clear()
-        trackRuns.clear()
-        trackRun = null
-        var current: TrackRun? = null
-        var previous: GeoPoint? = null
-        for (index in trackPoints.indices) {
-            val point = trackPoints[index]
-            val level = effectiveLevel(trackLevels[index])
-            val run = current
-            val boundary = TrackRunPlan.boundary(level, run?.level, trackBreaks.getOrElse(index) { false })
-            when (boundary) {
-                RunBoundary.BREAK -> current = startRun(level).also { it.add(point) }
-
-                RunBoundary.SHARE_PREVIOUS -> {
-                    // 旧段补到边界点，新段从上一个点起——两段共享这一个点
-                    run?.add(point)
-                    current = startRun(level).also { next ->
-                        previous?.let(next::add)
-                        next.add(point)
-                    }
-                }
-
-                RunBoundary.CONTINUE -> run?.add(point)
-            }
-            previous = point
-        }
-        val now = SystemClock.elapsedRealtime()
-        trackRuns.forEach { it.rebuild(now) }
-        trackRun = current
-    }
-
-    /** 开一段：一条折线、一个 Graphic、一种颜色。 */
-    private fun startRun(level: Int): TrackRun {
-        val builder = PolylineBuilder(trackSpatialReference)
-        val symbol = SimpleLineSymbol(
-            SimpleLineSymbolStyle.Solid,
-            Color(TrackPalette.colorAt((level + 0.5) / COLOR_LEVELS)),
-            TRACK_LINE_WIDTH,
-        )
-        // 初始几何是空折线：第一段只有一个点时先不画，等第二个点进来再给形状
-        val graphic = Graphic(builder.toGeometry(), symbol)
-        val run = TrackRun(level, graphic, builder)
-        trackRuns += run
-        trackOverlay.graphics.add(graphic)
-        return run
-    }
-
-    /**
-     * 段数超过上限时按 `level / 4` 归并成 8 档重画。
-     *
-     * 极端抖动（速度在某一级边界来回跳）会让段数失控，而一段就是一个 Graphic：上万条
-     * 折线时渲染与几何重建都会卡。宁可颜色粗一点，也不要让 Graphic 数量失控——但只归并
-     * 一次，8 档已经是“还看得出快慢”的下限，再粗整条就一个颜色了。
-     */
-    private fun coarsenLevelsIfNeeded() {
-        if (trackRuns.size <= MAX_TRACK_RUNS || trackLevelDivisor > 1) {
-            return
-        }
-        trackLevelDivisor = COARSENED_LEVEL_DIVISOR
-        Timber.w(
-            "轨迹色级段数过多（%d），按 level/%d 归并成 8 档重画",
-            trackRuns.size,
-            COARSENED_LEVEL_DIVISOR,
-        )
-        rebuildRuns()
-    }
-
-    /** 几何重建节流：每 [TRACK_REDRAW_POINTS] 个点或每 [TRACK_REDRAW_MILLIS] 毫秒一次。 */
-    private fun needsRebuild(run: TrackRun, nowMillis: Long): Boolean =
-        run.pendingPoints >= TRACK_REDRAW_POINTS ||
-            nowMillis - run.lastRebuildAtMillis >= TRACK_REDRAW_MILLIS
-
-    /** 归并后的色级；[trackLevelDivisor] 为 1 时原样返回。 */
-    private fun effectiveLevel(level: Int): Int =
-        if (trackLevelDivisor <= 1) level else level / trackLevelDivisor
-
-    /** 清空叠加层与全部内部状态；不动要素图层与底图。 */
-    private fun clearTrackState() {
-        cancelPendingRebuild()
-        trackOverlay.graphics.clear()
-        trackRuns.clear()
-        trackRun = null
-        trackPoints.clear()
-        trackLevels.clear()
-        trackBreaks.clear()
-        trackLevelDivisor = 1
     }
 
     private suspend fun ensureLoaded(id: String) {
@@ -1051,82 +1076,35 @@ class MapRuntime @Inject constructor(
     private companion object {
         /** identify 的容差（dp），与现版一致。 */
         const val TOLERANCE_DP = 10f
+
+        /** 点轨迹的容差下限（米）：见 `toleranceMeters` 的说明。 */
+        const val TOLERANCE_MIN_METERS = 1.0
         const val LOAD_TIMEOUT_MILLIS = 5_000L
         const val DEFAULT_PADDING = 32.0
         const val SUMMARY_FIELD_COUNT = 3
         const val WEB_MERCATOR_WKID = 102100
 
-        /** 轨迹叠加层的固定名字。 */
-        const val TRACK_OVERLAY_ID = "track"
-
-        /** 速度色级数，与 `TrackColorScale` 的 32 级一致：色级 → 色带位置的换算用它。 */
-        const val COLOR_LEVELS = 32.0
-
-        /** 折线线宽（dp），与现版 GPX 轨迹一致。 */
-        const val TRACK_LINE_WIDTH = 4f
-
-        /**
-         * 几何重建节流：每 3 个点或每 6 秒重建一次折线。
-         *
-         * 2 秒一个点时，不节流就是每点重建一条上万点的折线；节流后最多落后 2 个点
-         * （约 4 秒），静止时 6 秒内必然补上，视觉上仍是连续的。
-         */
-        const val TRACK_REDRAW_POINTS = 3
-        const val TRACK_REDRAW_MILLIS = 6_000L
+        /** WGS84 的 wkid：轨迹点与 GPX 都用它。 */
+        const val WGS84_WKID = 4326
 
         /** 把轨迹缩放进视野时四周留的边距（dp），别让线贴着屏幕边。 */
         const val TRACK_FIT_PADDING = 24.0
 
-        /** 色级段数上限：超过就归并成 8 档（一段一个 Graphic，不能让它失控）。 */
-        const val MAX_TRACK_RUNS = 512
-
-        /** 归并倍数：32 级 / 4 = 8 档。 */
-        const val COARSENED_LEVEL_DIVISOR = 4
-
         /** 蓝点定位日志的抽样间隔：每秒一颗，每 30 颗记一行就足够看出“有没有在动”。 */
         const val BLUE_DOT_LOG_EVERY = 30L
-    }
 
-    /**
-     * 一条“色级连续段”：相邻且色级相同的点共用一条折线、一个 [Graphic]。
-     *
-     * Esri 的几何不可变，改线只能整条重建，所以这里同时持有 builder（累积点）与 graphic
-     * （给渲染用）；重建频率由 [MapRuntime] 的节流决定，[TrackRun] 自己只记账。
-     */
-    private class TrackRun(
-        val level: Int,
-        val graphic: Graphic,
-        private val builder: PolylineBuilder,
-    ) {
+        /** 轨迹叠加层的固定名字：诊断与截图对比时按它认层。 */
+        const val TRACK_OVERLAY_ID = "track"
 
-        /** 已写进 builder 的点数；少于 2 点时折线是退化几何，先不画。 */
-        var pointCount: Int = 0
-            private set
+        /** 量算叠加层的名字（与轨迹层分开）。 */
+        const val MEASURE_OVERLAY_ID = "measure"
 
-        /** 距上一次重建新增的点数。 */
-        var pendingPoints: Int = 0
-            private set
+        /** 量算图形的主色：品牌墨绿；面用它的低透明度填充。 */
+        const val MEASURE_COLOR = 0xFF1D8348.toInt()
+        const val MEASURE_FILL_COLOR = 0x331D8348
 
-        /** 上一次重建的时刻（[SystemClock.elapsedRealtime]）。 */
-        var lastRebuildAtMillis: Long = 0L
-            private set
-
-        /** 追加一个点。坐标顺序是（经度, 纬度），与 WGS84 builder 的 x/y 对应。 */
-        fun add(point: GeoPoint) {
-            builder.addPoint(point.longitude, point.latitude)
-            pointCount++
-            pendingPoints++
-        }
-
-        /** 把当前 builder 的形状整体换给 graphic；单点先跳过（退化几何不画）。 */
-        fun rebuild(nowMillis: Long) {
-            if (pointCount < 2) {
-                return
-            }
-            graphic.geometry = builder.toGeometry()
-            pendingPoints = 0
-            lastRebuildAtMillis = nowMillis
-        }
+        const val MEASURE_MARKER_SIZE = 9f
+        const val MEASURE_LINE_WIDTH = 3f
     }
 }
 

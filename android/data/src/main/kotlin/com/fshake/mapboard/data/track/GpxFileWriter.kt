@@ -122,7 +122,10 @@ class GpxFileWriter @Inject constructor(
     ) {
         val writer = BufferedWriter(OutputStreamWriter(sink, StandardCharsets.UTF_8))
         writer.write(GpxFormat.header(session.name, session.startedAtUtc, stats))
-        points.forEach { point -> writer.write(GpxFormat.pointLine(point)) }
+        points.forEachIndexed { index, point ->
+            if (index > 0 && point.startsSegment) writer.write(GpxFormat.segmentBreak())
+            writer.write(GpxFormat.pointLine(point))
+        }
         writer.write(GpxFormat.footer())
         writer.flush()
     }

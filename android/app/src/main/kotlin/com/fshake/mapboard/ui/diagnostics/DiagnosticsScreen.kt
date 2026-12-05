@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -41,6 +44,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fshake.mapboard.BuildConfig
 import com.fshake.mapboard.R
+import com.fshake.mapboard.ui.components.MbIcon
 import com.fshake.mapboard.ui.theme.MbSpacing
 import kotlinx.coroutines.launch
 
@@ -82,9 +86,11 @@ fun DiagnosticsScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.diagnostics_title)) },
                 navigationIcon = {
-                    // material3 1.4.0 的传递依赖里没有 material-icons-core，这里用文字按钮，与“其余入口一律文字”一致
-                    TextButton(onClick = onBack) {
-                        Text(stringResource(R.string.action_back))
+                    IconButton(onClick = onBack) {
+                        MbIcon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
                     }
                 },
             )
