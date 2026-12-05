@@ -78,6 +78,8 @@
     <string name="files_address_label">地址</string>
     <string name="files_no_address">暂无网络地址：请先连接 Wi-Fi</string>
     <string name="files_hint">端口 2222，匿名登录，只能读写下面选中的目录；开启时不会进入省电</string>
+    <string name="files_notification_denied_hint">通知已关闭：无法从通知栏停止 FTP，请回到本页操作</string>
+    <string name="app_exit_hint">再按一次退出应用</string>
     <string name="files_inbox_title">地图包目录</string>
     <string name="files_ftp_dir_title">对外目录</string>
     <string name="files_ftp_dir_package">地图包目录</string>

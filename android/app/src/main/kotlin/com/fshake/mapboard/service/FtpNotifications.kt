@@ -44,16 +44,16 @@ class FtpNotifications @Inject constructor(
         manager.createNotificationChannel(channel)
     }
 
-    /** 运行中的常驻通知。[addressText] 为空时用 [R.string.ftp_notification_no_address]。 */
-    fun running(addressText: String): Notification {
+    /** 运行中的常驻通知。[endpointText] 是“IP:端口”或“IP:端口 / IP:端口”，空时用无地址文案。 */
+    fun running(endpointText: String): Notification {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle(context.getString(R.string.ftp_notification_title))
             .setContentText(
-                if (addressText.isBlank()) {
+                if (endpointText.isBlank()) {
                     context.getString(R.string.ftp_notification_no_address)
                 } else {
-                    context.getString(R.string.ftp_notification_text, addressText)
+                    context.getString(R.string.ftp_notification_text, endpointText)
                 },
             )
             .setOngoing(true)

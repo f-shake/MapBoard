@@ -23,6 +23,13 @@ data class FilesUiState(
     val error: FileChannelError? = null,
     val deleteTarget: String? = null,
     val busy: Boolean = false,
+    /**
+     * 通知权限被关：抽屉顶部常驻一行说明。
+     *
+     * 与 [message] 分开：一次性提示几秒就消失，而“没有通知栏停止按钮”这件事
+     * 在每次打开面板时都需要看到。
+     */
+    val notificationDenied: Boolean = false,
 )
 
 /**

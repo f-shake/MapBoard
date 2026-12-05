@@ -7,6 +7,7 @@ import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -139,8 +140,8 @@ fun MapScreen(
     val windowHeightDp = windowHeight.value.roundToInt()
     // 手机竖屏：功能栏贴底通栏；平板/横屏：右下角胶囊。地图操作（放大/缩小/定位）始终在右下。
     val useBottomBar = MapLayout.useBottomBar(windowWidthDp, windowHeightDp)
-    // 地图底图偏深 → 白色状态栏图标；空工程/加载中是浅底 → 深色图标
-    SystemBarIcons(lightIcons = !state.hasProject)
+    // 地图底图偏深 → 白色状态栏图标；空工程时背景跟随主题，暗色下也要用白图标
+    SystemBarIcons(lightIcons = !state.hasProject && !isSystemInDarkTheme())
     // 点轨迹的气泡：真实路径由 TrackViewModel 持有（要走仓储查那个点），演示模式用假点
     var demoCallout by remember { mutableStateOf<TrackCalloutUi?>(null) }
     // 记录气泡：位置按比例持久化（横竖屏换算后仍在屏内），关掉后由底栏“轨迹”按钮指示
@@ -221,7 +222,10 @@ fun MapScreen(
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (!granted) {
+        filesViewModel.markNotificationAsked()
+        if (granted) {
+            filesViewModel.onNotificationGranted()
+        } else {
             filesViewModel.onNotificationDenied()
         }
         filesViewModel.startFtp()
@@ -701,8 +705,14 @@ fun MapScreen(
                 filesViewModel.dismissMessage()
             }
         }
-        // 每次打开都重读一次：地址会随 Wi-Fi/热点切换变化，文件列表也可能刚被上传过
-        LaunchedEffect(Unit) { filesViewModel.onOpened() }
+        // 每次打开都重读一次：地址会随 Wi-Fi/热点切换变化，文件列表也可能刚被上传过；
+        // 通知权限状态同理（用户可能刚从系统设置里打开它）。常驻提示只在“问过且仍被拒”时显示。
+        LaunchedEffect(Unit) {
+            filesViewModel.onOpened(
+                !FtpPermissions.hasNotificationPermission(context) &&
+                    filesViewModel.hasAskedNotificationPermission(),
+            )
+        }
         // 关掉抽屉就停掉 1.5 s 轮询，别在后台一直列目录
         DisposableEffect(Unit) { onDispose { filesViewModel.onClosed() } }
         ModalBottomSheet(
@@ -718,7 +728,12 @@ fun MapScreen(
                 FilesPanel(
                     state = filesState,
                     onStartFtp = {
-                        if (FtpPermissions.needsNotificationPermission(context)) {
+                        // 问过就不再问：被拒之后系统本来也不再弹，主动跳过省掉一次无意义的往返。
+                        // 版本判断写在这里是为了让 lint 看得见 API 33 的门禁（判断本身在
+                        // shouldAskNotificationPermission 里也有一份）。
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            filesViewModel.shouldAskNotificationPermission()
+                        ) {
                             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
                             filesViewModel.startFtp()

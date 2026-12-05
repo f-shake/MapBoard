@@ -8,8 +8,9 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import com.fshake.mapboard.data.ftpserver.FtpServerConfig
 import com.fshake.mapboard.data.ftpserver.FtpServerRepositoryImpl
-import com.fshake.mapboard.domain.error.FileChannelNotice
+import com.fshake.mapboard.domain.model.FtpServerState
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -122,7 +123,7 @@ class FtpForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             super.onTimeout(startId, fgsType)
         }
-        repository.postNotice(FileChannelNotice.StoppedByTimeout)
+        repository.handleSystemTimeout()
         stopSelf()
     }
 
@@ -163,7 +164,10 @@ class FtpForegroundService : Service() {
         val addresses = runCatching { repository.localAddresses() }
             .onFailure { Timber.w(it, "读取本机地址失败，通知里先显示无地址") }
             .getOrDefault(emptyList())
-        addressText = addresses.joinToString(ADDRESS_SEPARATOR)
+        // 正文要能“照抄给电脑”：只给 IP 等于少一半信息，端口要从运行态取（A3清单D9）
+        val port = (repository.state.value as? FtpServerState.Running)?.port
+            ?: FtpServerConfig.DEFAULT_PORT
+        addressText = addresses.joinToString(ADDRESS_SEPARATOR) { "$it:$port" }
         showForegroundNotification(addressText)
         return addresses
     }

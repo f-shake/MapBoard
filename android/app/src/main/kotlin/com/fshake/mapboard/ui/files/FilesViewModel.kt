@@ -14,6 +14,7 @@ import com.fshake.mapboard.domain.usecase.DeleteInboxFileUseCase
 import com.fshake.mapboard.domain.usecase.ListInboxUseCase
 import com.fshake.mapboard.domain.usecase.StartFtpUseCase
 import com.fshake.mapboard.domain.usecase.StopFtpUseCase
+import com.fshake.mapboard.service.FtpNotificationPromptStore
 import com.fshake.mapboard.ui.UiText
 import com.fshake.mapboard.ui.formatBytes
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -49,6 +50,7 @@ import timber.log.Timber
 class FilesViewModel @Inject constructor(
     private val ftpRepository: FtpServerRepository,
     private val inboxRepository: InboxRepository,
+    private val promptStore: FtpNotificationPromptStore,
 ) : ViewModel() {
 
     private val startFtpUseCase = StartFtpUseCase(ftpRepository)
@@ -86,14 +88,38 @@ class FilesViewModel @Inject constructor(
         }
     }
 
-    /** 面板打开时调用：拉文件列表、取走一次性提示、重取可用地址、开始定时刷新。 */
-    fun onOpened() {
+    /**
+     * 面板打开时调用：拉文件列表、取走一次性提示、重取可用地址、开始定时刷新。
+     *
+     * [notificationDenied] 由宿主传入（ViewModel 不碰权限API）：为 true 时抽屉顶部
+     * 常驻一行“通知已关闭”，而不是靠几秒后就消失的 Snackbar。
+     */
+    fun onOpened(notificationDenied: Boolean = false) {
+        _state.update { it.copy(notificationDenied = notificationDenied) }
         loadInbox(silent = false)
         scope.launch { refreshAddresses() }
         ftpRepository.takeNotice()?.let { notice ->
             _state.update { it.copy(message = UiText.Literal(notice.userMessage())) }
         }
         startPolling()
+    }
+
+    /** 这次点“打开FTP”要不要先请求通知权限：需要且没问过才问。 */
+    fun shouldAskNotificationPermission(): Boolean = promptStore.shouldAsk()
+
+    /** 是否已经问过通知权限（允许或拒绝都算）。 */
+    fun hasAskedNotificationPermission(): Boolean = promptStore.hasAsked()
+
+    /** 权限结果回来时记下“问过了”；允许与拒绝都记。 */
+    fun markNotificationAsked() {
+        promptStore.markAsked()
+    }
+
+    /**
+     * 面板打开期间权限被授予：常驻提示要立刻消失，不必等关掉再重开抽屉。
+     */
+    fun onNotificationGranted() {
+        _state.update { it.copy(notificationDenied = false) }
     }
 
     /** 面板关闭时调用：停掉定时刷新。 */

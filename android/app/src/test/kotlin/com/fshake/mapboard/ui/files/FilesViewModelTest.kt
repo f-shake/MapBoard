@@ -10,6 +10,7 @@ import com.fshake.mapboard.domain.repo.FtpDirectory
 import com.fshake.mapboard.domain.repo.FtpServerRepository
 import com.fshake.mapboard.domain.repo.FtpStartResult
 import com.fshake.mapboard.domain.repo.InboxRepository
+import com.fshake.mapboard.service.FtpNotificationPromptStore
 import com.fshake.mapboard.ui.UiText
 import com.fshake.mapboard.ui.formatBytes
 import java.time.Instant
@@ -34,9 +35,15 @@ class FilesViewModelTest {
     private val ftp = FakeFtpServerRepository()
     private val inbox = FakeInboxRepository()
 
+    private fun viewModel(
+        ftp: FtpServerRepository = this.ftp,
+        inbox: InboxRepository = this.inbox,
+        promptStore: FtpNotificationPromptStore = FakePromptStore(),
+    ): FilesViewModel = FilesViewModel(ftp, inbox, promptStore)
+
     @Test
     fun initialStateIsStoppedWithoutFiles() {
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
 
         val state = vm.state.value
         assertEquals(FtpServerState.Stopped, state.ftp)
@@ -52,6 +59,30 @@ class FilesViewModelTest {
     }
 
     @Test
+    fun notificationPromptIsSkippedAfterBeingAsked() {
+        val prompt = FakePromptStore(ask = true)
+        val vm = viewModel(ftp, inbox, prompt)
+
+        assertTrue(vm.shouldAskNotificationPermission(), "第一次应当请求通知权限")
+
+        vm.markNotificationAsked()
+
+        assertFalse(vm.shouldAskNotificationPermission(), "问过之后不应再自动请求")
+        assertEquals(1, prompt.markedCalls)
+    }
+
+    @Test
+    fun openedPanelTogglesPersistentNotificationDeniedHint() {
+        val vm = viewModel(ftp, inbox)
+
+        vm.onOpened(notificationDenied = true)
+        assertTrue(vm.state.value.notificationDenied)
+
+        vm.onOpened(notificationDenied = false)
+        assertFalse(vm.state.value.notificationDenied, "权限恢复后常驻提示应消失")
+    }
+
+    @Test
     fun openPanelMapsAddressesAndTakesNotice() = runBlocking {
         ftp.state.value = FtpServerState.Running(listOf("192.168.0.12"), 2222, 1_700_000_000_000L)
         ftp.localAddressList = listOf("192.168.0.12")
@@ -59,7 +90,7 @@ class FilesViewModelTest {
         val millis = 1_700_000_000_000L
         inbox.files += InboxFile("board.mbmpkg", 2_500_000L, millis, InboxFileKind.PACKAGE)
 
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
         // 订阅到 Running 就该把裸 IP + 端口拼成能照抄的地址
         assertEquals(listOf("192.168.0.12:2222"), vm.state.value.addresses)
 
@@ -91,7 +122,7 @@ class FilesViewModelTest {
         ftp.state.value = FtpServerState.Running(listOf("10.0.0.7"), 2121, 1L)
         ftp.localAddressList = emptyList()
 
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
         vm.onOpened()
 
         assertEquals(listOf("10.0.0.7:2121"), vm.state.value.addresses)
@@ -99,7 +130,7 @@ class FilesViewModelTest {
 
     @Test
     fun startFtpSuccessRefreshesAndClearsBusy() = runBlocking {
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
         ftp.startResult = FtpStartResult.Started(FtpServerState.Running(listOf("10.0.0.5"), 2222, 42L))
         inbox.files += InboxFile("a.mbmpkg", 1024L, 0L, InboxFileKind.PACKAGE)
 
@@ -117,7 +148,7 @@ class FilesViewModelTest {
 
     @Test
     fun startFtpFailureExposesError() = runBlocking {
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
         ftp.startResult = FtpStartResult.Failed(FileChannelError.PortInUse)
 
         vm.startFtp()
@@ -129,7 +160,7 @@ class FilesViewModelTest {
 
     @Test
     fun startFtpExceptionBecomesStartFailedError() = runBlocking {
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
         ftp.startException = IllegalStateException("服务起不来")
 
         vm.startFtp()
@@ -141,7 +172,7 @@ class FilesViewModelTest {
     @Test
     fun stopFtpClearsAddressesAndBusy() = runBlocking {
         ftp.state.value = FtpServerState.Running(listOf("192.168.0.12"), 2222, 1L)
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
         assertEquals(listOf("192.168.0.12:2222"), vm.state.value.addresses)
 
         vm.stopFtp()
@@ -157,7 +188,7 @@ class FilesViewModelTest {
     fun stopFtpFailureKeepsStateAndOnlyLogs() = runBlocking {
         ftp.state.value = FtpServerState.Running(listOf("192.168.0.12"), 2222, 1L)
         ftp.stopException = IllegalStateException("停不下来")
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
 
         vm.stopFtp()
 
@@ -170,7 +201,7 @@ class FilesViewModelTest {
     @Test
     fun refreshFailureKeepsPreviousListAndClearsLoading() = runBlocking {
         inbox.files += InboxFile("keep.mbmpkg", 100L, 0L, InboxFileKind.PACKAGE)
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
         vm.refresh()
         assertEquals(1, vm.state.value.files.size)
 
@@ -184,7 +215,7 @@ class FilesViewModelTest {
     @Test
     fun confirmDeleteReportsDeletedAndRefreshes() = runBlocking {
         inbox.files += InboxFile("old.mbmpkg", 1000L, 0L, InboxFileKind.PACKAGE)
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
         vm.refresh()
         assertEquals(1, vm.state.value.files.size)
 
@@ -208,7 +239,7 @@ class FilesViewModelTest {
     fun confirmDeleteFailureReportsLiteralMessage() = runBlocking {
         inbox.files += InboxFile("gone.mbmpkg", 10L, 0L, InboxFileKind.PACKAGE)
         inbox.deleteResult = false
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
         vm.refresh()
         vm.delete("gone.mbmpkg")
 
@@ -222,7 +253,7 @@ class FilesViewModelTest {
 
     @Test
     fun cancelDeleteDropsTarget() = runBlocking {
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
         vm.delete("x.mbmpkg")
 
         vm.cancelDelete()
@@ -233,7 +264,7 @@ class FilesViewModelTest {
 
     @Test
     fun confirmDeleteWithoutTargetDoesNothing() = runBlocking {
-        val vm = FilesViewModel(ftp, inbox)
+        val vm = viewModel(ftp, inbox)
 
         vm.confirmDelete()
 
@@ -324,5 +355,23 @@ private class FakeInboxRepository : InboxRepository {
         }
         files.removeAll { it.name == name }
         return true
+    }
+}
+
+private class FakePromptStore(
+    var ask: Boolean = false,
+) : FtpNotificationPromptStore {
+
+    var markedCalls = 0
+    var asked = false
+
+    override fun shouldAsk(): Boolean = ask
+
+    override fun hasAsked(): Boolean = asked
+
+    override fun markAsked() {
+        markedCalls++
+        asked = true
+        ask = false
     }
 }

@@ -68,6 +68,15 @@ fun FilesPanel(
     // 高度由宿主约束：这里只占满宽度，绝不 fillMaxSize / 不写死高度
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = MbSpacing.page)) {
         Header(state)
+        if (state.notificationDenied) {
+            // 常驻一行而不是靠 Snackbar：用户再打开面板时仍要知道“没有通知栏停止按钮”
+            Text(
+                text = stringResource(R.string.files_notification_denied_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = MbSpacing.sm),
+            )
+        }
         FtpSection(
             state = state,
             onStartFtp = onStartFtp,

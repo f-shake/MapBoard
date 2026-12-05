@@ -2,6 +2,7 @@ package com.fshake.mapboard.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 
 /**
@@ -19,6 +20,14 @@ fun MapBoardTheme(
         colorScheme = if (darkTheme) MbDarkColorScheme else MbLightColorScheme,
         typography = MbTypography,
         shapes = MbShapes,
-        content = content,
-    )
+    ) {
+        // 根 Surface 不是装饰：没有它 LocalContentColor 默认是黑色，
+        // 暗色下所有没显式设色的文字（空状态标题等）都会变成黑字黑底
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+        ) {
+            content()
+        }
+    }
 }

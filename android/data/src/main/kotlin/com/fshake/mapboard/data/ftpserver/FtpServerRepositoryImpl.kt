@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +40,13 @@ class FtpServerRepositoryImpl internal constructor(
     private val serverFactory: FtpsServerFactory,
     private val dispatchers: AppDispatchers,
     private val readyTimeoutMillis: Long,
+    /**
+     * 地址来源。生产为 null（走 [collectNetworkAddresses]）；单测注入固定列表，
+     * 这样“没有可用地址”这条分支不依赖跑测试那台机器的网卡。
+     */
+    private val addressProvider: (() -> List<String>)? = null,
+    /** 地址预检的重试间隔；单测缩到毫秒级，免得每条用例真睡 3 秒。 */
+    private val addressRetryMillis: Long = DEFAULT_ADDRESS_RETRY_MILLIS,
 ) : FtpServerRepository {
 
     /**
@@ -87,6 +96,12 @@ class FtpServerRepositoryImpl internal constructor(
         val current = state.value
         if (current is FtpServerState.Running) {
             return FtpStartResult.Started(current)
+        }
+        // 没有可用地址时启动服务只会让用户看到“已开启”却连不上；先查一次再判
+        if (!hasUsableAddress()) {
+            val error = FileChannelError.NoAddress
+            mutableState.value = FtpServerState.Failed(error)
+            return FtpStartResult.Failed(error)
         }
         // 先落到 Starting 再拉服务：服务可能立刻回调 runServer/onServiceStopped，
         // 晚一步写就会把 Running 盖回 Starting
@@ -217,7 +232,35 @@ class FtpServerRepositoryImpl internal constructor(
         }
     }
 
-    override fun localAddresses(): List<String> = AddressPicker.pick(collectNetworkAddresses())
+    override fun localAddresses(): List<String> =
+        addressProvider?.invoke() ?: AddressPicker.pick(collectNetworkAddresses())
+
+    /**
+     * 地址枚举要等 Wi-Fi 刚连上的那一两秒，所以给一次重试；仍为空才算“没有可用地址”。
+     *
+     * 只重试一次、不做轮询：用户点“打开 FTP”时网络还没就绪，等 3 秒足够；
+     * 一直等下去会让按钮看起来像是卡住了。
+     *
+     * 枚举网卡是阻塞的系统调用（`NetworkInterface.getNetworkInterfaces()`），必须切到 IO：
+     * 调用方是界面点击，`FilesViewModel` 的 scope 是 `Dispatchers.Unconfined`，会就地跑在主线程上。
+     */
+    private suspend fun hasUsableAddress(): Boolean {
+        if (withContext(dispatchers.io) { localAddresses() }.isNotEmpty()) {
+            return true
+        }
+        delay(addressRetryMillis)
+        return withContext(dispatchers.io) { localAddresses() }.isNotEmpty()
+    }
+
+    /**
+     * 系统 6 小时上限回调的业务部分。
+     *
+     * 前台服务负责 `stopSelf()`，这里只发一次性提示；抽成方法是为了让纯 JVM 单测
+     * 能直接验证“超时后用户会看到提示”，而不必真等 6 小时。
+     */
+    fun handleSystemTimeout() {
+        pendingNotice.set(FileChannelNotice.StoppedByTimeout)
+    }
 
     override fun postNotice(notice: FileChannelNotice) {
         pendingNotice.set(notice)
@@ -257,7 +300,12 @@ class FtpServerRepositoryImpl internal constructor(
 
     /** 启动失败时尽力关掉半开的实例；关不掉也不该盖住真正的失败原因。 */
     private suspend fun bestEffortStop(instance: FtpsServer) {
-        runCatching { withContext(dispatchers.io) { instance.stop() } }
+        // 这条路径经常发生在协程已被取消的收尾里（服务销毁、启动中被取消）：
+        // 用 NonCancellable 包住，否则 stop() 会被直接跳过，MINA 的监听活到进程退出，
+        // 之后每次“打开 FTP”都拿到 PortInUse。
+        runCatching {
+            withContext(NonCancellable + dispatchers.io) { instance.stop() }
+        }
     }
 
     private fun detailOf(error: Throwable): String =
@@ -267,6 +315,9 @@ class FtpServerRepositoryImpl internal constructor(
         private const val DEFAULT_READY_TIMEOUT_MILLIS = 10_000L
         private const val LAUNCH_DENIED_DETAIL = "系统不允许在后台启动前台服务，请在前台重试"
         private const val TIMEOUT_DETAIL = "服务没有在 10 秒内就绪"
+
+        /** 连上 Wi-Fi 后地址枚举可能慢一拍，等这么久再判“没有可用地址”。 */
+        private const val DEFAULT_ADDRESS_RETRY_MILLIS = 3_000L
     }
 }
 

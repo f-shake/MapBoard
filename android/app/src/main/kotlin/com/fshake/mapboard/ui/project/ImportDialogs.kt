@@ -42,6 +42,8 @@ fun EmptyProject(
         Text(
             text = stringResource(R.string.map_empty_title),
             style = MaterialTheme.typography.headlineSmall,
+            // 显式给色：空状态是整个界面里唯一没有父级容器的位置，不能靠 LocalContentColor
+            color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
         )
         Text(

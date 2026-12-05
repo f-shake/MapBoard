@@ -9,8 +9,10 @@ import com.fshake.mapboard.logging.CrashReportStore
 import com.fshake.mapboard.logging.CrashReporter
 import com.fshake.mapboard.logging.FileLogTree
 import com.fshake.mapboard.logging.LogFiles
+import com.fshake.mapboard.service.AndroidFtpNotificationPromptStore
 import com.fshake.mapboard.service.AndroidFtpServiceLauncher
 import com.fshake.mapboard.service.AndroidTrackServiceLauncher
+import com.fshake.mapboard.service.FtpNotificationPromptStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -63,4 +65,13 @@ object AppModule {
     @Provides
     @Singleton
     fun provideTrackServiceLauncher(impl: AndroidTrackServiceLauncher): TrackServiceLauncher = impl
+
+    /**
+     * “通知权限问过没有”的持久化实现：界面层只认接口，单测里换假实现。
+     */
+    @Provides
+    @Singleton
+    fun provideFtpNotificationPromptStore(
+        impl: AndroidFtpNotificationPromptStore,
+    ): FtpNotificationPromptStore = impl
 }

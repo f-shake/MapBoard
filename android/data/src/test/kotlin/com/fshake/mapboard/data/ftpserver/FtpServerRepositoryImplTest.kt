@@ -9,7 +9,9 @@ import com.fshake.mapboard.domain.repo.FtpStartResult
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -164,6 +166,43 @@ class FtpServerRepositoryImplTest {
     }
 
     @Test
+    fun startWithoutAddressFailsBeforeLaunchingService() = runBlocking {
+        val launcher = FakeLauncher()
+        val repository = repository(launcher = launcher, addressProvider = { emptyList() })
+
+        val result = repository.start()
+
+        assertEquals(FtpStartResult.Failed(FileChannelError.NoAddress), result)
+        assertEquals(FtpServerState.Failed(FileChannelError.NoAddress), repository.state.value)
+        assertEquals(0, launcher.startCalls, "没有可用地址时不该拉起前台服务")
+    }
+
+    @Test
+    fun cancelledStartStillStopsTheHalfOpenServer() = runBlocking {
+        val server = FakeFtpsServer()
+        val repository = repository(server = server)
+
+        // 服务销毁时启动协程可能已经被取消；此时实例可能已经监听上了，收尾仍必须关掉它
+        val job = launch {
+            cancel()
+            repository.runServer()
+        }
+        job.join()
+
+        assertEquals(1, server.stopCalls, "启动被取消时也必须关掉半开的实例，否则端口一直占着")
+    }
+
+    @Test
+    fun systemTimeoutPostsNotice() {
+        val repository = repository()
+
+        repository.handleSystemTimeout()
+
+        assertEquals(FileChannelNotice.StoppedByTimeout, repository.takeNotice())
+        assertNull(repository.takeNotice(), "同一条提示只能取走一次")
+    }
+
+    @Test
     fun noticeIsKeptOnlyOnceAndLatestWins() {
         val repository = repository()
 
@@ -230,8 +269,18 @@ class FtpServerRepositoryImplTest {
         server: FakeFtpsServer = FakeFtpsServer(),
         factory: FakeFtpsServerFactory = FakeFtpsServerFactory(server),
         readyTimeoutMillis: Long = 5_000L,
+        addressProvider: () -> List<String> = { listOf(TEST_ADDRESS) },
+        addressRetryMillis: Long = 10L,
     ): FtpServerRepositoryImpl =
-        FtpServerRepositoryImpl(appFiles, launcher, factory, testDispatchers(), readyTimeoutMillis)
+        FtpServerRepositoryImpl(
+            appFiles,
+            launcher,
+            factory,
+            testDispatchers(),
+            readyTimeoutMillis,
+            addressProvider,
+            addressRetryMillis,
+        )
 
     /**
      * 纯 JVM 里没有 Android 主线程，`AppDispatchers` 的默认 main 会去摸 Looper，
@@ -242,6 +291,11 @@ class FtpServerRepositoryImplTest {
         default = Dispatchers.Unconfined,
         main = Dispatchers.Unconfined,
     )
+
+    private companion object {
+        /** 单测不依赖跑测试那台机器的网卡：地址由构造器注入。 */
+        const val TEST_ADDRESS = "192.168.1.5"
+    }
 }
 
 private class FakeLauncher(private val accept: Boolean = true) : FtpServiceLauncher {

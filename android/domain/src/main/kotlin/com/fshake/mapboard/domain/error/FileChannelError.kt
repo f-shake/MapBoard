@@ -19,13 +19,13 @@ sealed interface FileChannelError {
     }
 
     /**
-     * 服务起来了但没有可用地址（没连 Wi-Fi / 只有回环）。
+     * 没有可用地址（没连 Wi-Fi / 只有回环）。
      *
-     * 目前没有生产者：FTP 服务端的地址枚举在 A3.1 重做，届时由 `FtpServerRepositoryImpl`
-     * 在枚举结果为空时报它（现在的实现是带着空地址进 `Running`）。
+     * 由 `FtpServerRepositoryImpl.start()` 在拉起前台服务之前报：这种时候根本不启动服务，
+     * 否则用户会看到一个连不上的“运行中”。
      */
     data object NoAddress : FileChannelError {
-        override fun userMessage() = "FTP 已开启，但没有可用的网络地址：请先连接 Wi-Fi"
+        override fun userMessage() = "FTP 启动失败：没有可用的网络地址，请先连接 Wi-Fi"
     }
 
     data class DeleteFailed(val name: String, val detail: String) : FileChannelError {

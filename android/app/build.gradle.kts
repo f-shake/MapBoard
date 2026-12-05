@@ -108,6 +108,9 @@ android {
         disable += "ChromeOsAbiSupport"
         // 允许明文 http 是刻意的：自定义瓦片源常是内网/自建服务（见 res/xml/network_security_config.xml）
         disable += "InsecureBaseConfiguration"
+        // 启动图标是满幅 PNG（A1 从原版资源导入），不满足 Material 的“留边剪影”要求。
+        // 换自适应图标属于 A6 的视觉收口；本批只关掉这条检查，避免它把真正的 lint 问题淹掉。
+        disable += "IconLauncherShape"
         // mina-core 的 jar 里带两个空的 checkClientTrusted/checkServerTrusted（它 SSL 支持的一部分）。
         // 这条检查确实会扫依赖 jar：去掉下面一行后实测报 2 errors，路径是
         // ~/.gradle/caches/.../org.apache.mina/mina-core/2.2.4/mina-core-2.2.4.jar。

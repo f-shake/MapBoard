@@ -11,9 +11,6 @@ import android.content.Context
  */
 object FtpPermissions {
 
-    /** 需要请求通知权限吗。 */
-    fun needsNotificationPermission(context: Context): Boolean = NotificationPermission.needed(context)
-
     /** 现在有通知权限吗；低版本恒为 true。 */
     fun hasNotificationPermission(context: Context): Boolean = NotificationPermission.granted(context)
 }
