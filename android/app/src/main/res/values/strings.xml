@@ -2,15 +2,83 @@
 <resources>
     <string name="app_name">地图画板</string>
 
-    <!-- 主屏（A1 占位） -->
-    <string name="map_screen_title">地图画板</string>
-    <string name="map_placeholder_title">地基已就绪</string>
-    <string name="map_placeholder_body">地图与图层将在 A2 接入</string>
-    <string name="map_version_line">%1$s（%2$d）· %3$s</string>
-    <string name="action_diagnostics">诊断</string>
-    <string name="action_open_diagnostics">打开诊断</string>
-    <string name="action_open_spike">地图探针</string>
-    <string name="action_back">返回</string>
+    <!-- 主地图与浮层 -->
+    <string name="map_action_zoom_in">放大</string>
+    <string name="map_action_zoom_out">缩小</string>
+    <string name="map_action_all">全部</string>
+    <string name="map_action_layers">图层</string>
+    <string name="map_action_basemap">底图</string>
+    <string name="map_action_settings">设置</string>
+    <string name="map_action_import">导入地图包</string>
+    <string name="map_selection_attributes">属性表</string>
+
+    <!-- 空工程与导入 -->
+    <string name="map_empty_title">还没有工程</string>
+    <string name="map_empty_body">导入一个 .mbmpkg 地图包后即可查看图层。</string>
+    <string name="map_empty_action">选择地图包</string>
+    <string name="map_import_running">正在导入</string>
+    <string name="map_import_failed">导入失败</string>
+    <string name="map_load_failed">打开工程失败</string>
+    <string name="map_import_step_check">正在校验地图包</string>
+    <string name="map_import_step_replace">正在解包与替换</string>
+    <string name="map_import_success">已导入《%1$s》：%2$d 个图层</string>
+    <string name="map_no_zoomable_layer">没有可缩放的图层</string>
+    <string name="map_layer_no_extent">图层还没有可用的范围</string>
+    <string name="map_feature_not_found">找不到这个要素</string>
+    <string name="map_layers_unavailable">%1$d 个图层未能加载（%2$s）</string>
+
+    <!-- 图层面板 -->
+    <string name="layers_title">图层</string>
+    <string name="layers_mode_list">按图层</string>
+    <string name="layers_mode_group">按分组</string>
+    <string name="layers_empty">这个工程没有图层</string>
+    <string name="layers_group_all_visible">全部可见</string>
+    <string name="layers_group_partial">部分可见</string>
+    <string name="layers_group_all_hidden">全部隐藏</string>
+    <string name="layers_group_expand">展开</string>
+    <string name="layers_group_collapse">收起</string>
+    <string name="layers_unavailable_table">表不存在</string>
+    <string name="layers_unavailable_failed">加载失败</string>
+    <string name="layers_menu_query">查询要素</string>
+    <string name="layers_menu_attributes">属性表</string>
+    <string name="layers_menu_style">配置样式</string>
+    <string name="layers_menu_delete">删除</string>
+    <string name="layers_menu_later">后续版本提供</string>
+
+    <!-- 底图面板 -->
+    <string name="basemap_title">底图</string>
+    <string name="basemap_add">添加自定义源</string>
+    <string name="basemap_delete">删除</string>
+    <string name="basemap_delete_confirm">删除底图源“%1$s”？它的瓦片缓存也会一起删除。</string>
+    <string name="basemap_name">名称</string>
+    <string name="basemap_url">地址模板</string>
+    <string name="basemap_url_hint">须包含 {x}、{y}、{z}</string>
+    <string name="basemap_cache">瓦片缓存</string>
+    <string name="basemap_cache_stats">已缓存 %1$d 个瓦片（%2$s）</string>
+    <string name="basemap_clear_cache">清空缓存</string>
+    <string name="basemap_added">已添加底图源“%1$s”</string>
+    <string name="basemap_removed">已删除底图源“%1$s”</string>
+    <string name="cache_cleared">已清空瓦片缓存（%1$d 个文件，%2$s）</string>
+    <string name="cache_cleared_simple">已清空瓦片缓存（%1$d 个文件）</string>
+
+    <!-- 属性表 -->
+    <string name="attr_empty">这个图层没有要素</string>
+    <string name="attr_retry">重试</string>
+    <string name="attr_locate">定位</string>
+    <string name="attr_total">共 %1$d 条</string>
+    <string name="attr_prev">上一页</string>
+    <string name="attr_next">下一页</string>
+    <string name="attr_page_info">第 %1$d / %2$d 页</string>
+    <string name="attr_page_size">每页 %1$d 条</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_rotate">允许手势旋转地图</string>
+    <string name="settings_cache">瓦片缓存</string>
+    <string name="settings_max_scale">地图最大比例尺</string>
+    <string name="settings_about">关于</string>
+    <string name="settings_diagnostics">诊断</string>
+    <string name="settings_max_scale_invalid">请输入 1–100000 之间的整数</string>
 
     <!-- 诊断页 -->
     <string name="diagnostics_title">诊断</string>
@@ -19,6 +87,14 @@
     <string name="diagnostics_version_code">版本码</string>
     <string name="diagnostics_build_type">构建类型</string>
     <string name="diagnostics_application_id">应用 ID</string>
+    <string name="diagnostics_esri_version">地图 SDK</string>
+    <string name="diagnostics_section_project">工程</string>
+    <string name="diagnostics_project_name">工程名</string>
+    <string name="diagnostics_layers">图层</string>
+    <string name="diagnostics_layers_value">共 %1$d 个，可见 %2$d 个</string>
+    <string name="diagnostics_unavailable">未加载</string>
+    <string name="diagnostics_cache_size">瓦片缓存</string>
+    <string name="diagnostics_cache_value">%1$d 个文件（%2$s）</string>
     <string name="diagnostics_section_logs">日志</string>
     <string name="diagnostics_log_directory">日志目录</string>
     <string name="diagnostics_log_size">日志大小</string>
@@ -35,12 +111,14 @@
     <string name="diagnostics_action_test_crash">触发测试崩溃</string>
     <string name="diagnostics_clear_logs_title">清空日志</string>
     <string name="diagnostics_clear_logs_message">将删除全部日志文件（含轮转出来的历史文件），是否继续？</string>
-    <string name="debug_crash_message">A1 诊断用崩溃</string>
+    <string name="debug_crash_message">诊断用崩溃</string>
 
     <!-- 通用按钮与提示 -->
     <string name="action_confirm">确定</string>
     <string name="action_cancel">取消</string>
     <string name="action_close">关闭</string>
+    <string name="action_back">返回</string>
+    <string name="action_edit">修改</string>
     <string name="action_copy_details">复制详情</string>
     <string name="message_log_path_copied">已复制到剪贴板</string>
     <string name="message_logs_cleared">已清空 %1$d 个日志文件</string>

@@ -2,9 +2,13 @@ package com.fshake.mapboard.ui.diagnostics
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.fshake.mapboard.BuildConfig
 import com.fshake.mapboard.BuildInfo
 import com.fshake.mapboard.data.AppFiles
 import com.fshake.mapboard.domain.AppDispatchers
+import com.fshake.mapboard.domain.repo.ProjectLoadResult
+import com.fshake.mapboard.domain.repo.ProjectRepository
+import com.fshake.mapboard.domain.repo.TileRepository
 import com.fshake.mapboard.logging.CrashReportStore
 import com.fshake.mapboard.logging.FileLogTree
 import com.fshake.mapboard.logging.LogFiles
@@ -19,6 +23,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /** 诊断页的展示状态，全部是可直接渲染的字符串/数值。 */
 data class DiagnosticsUiState(
@@ -26,6 +31,13 @@ data class DiagnosticsUiState(
     val versionCode: Int = 0,
     val buildType: String = "",
     val applicationId: String = "",
+    val esriVersion: String = "",
+    val projectName: String? = null,
+    val layerCount: Int = 0,
+    val visibleCount: Int = 0,
+    val unavailableCount: Int = 0,
+    val cacheFileCount: Long = 0L,
+    val cacheBytesText: String = "",
     val logDirectory: String = "",
     val logSizeBytes: Long = 0L,
     val logSizeText: String = "",
@@ -41,9 +53,10 @@ sealed interface DiagnosticsEvent {
 }
 
 /**
- * 诊断页状态：只读构建信息、目录、日志与崩溃文件。
+ * 诊断页状态：只读构建信息、工程概况、缓存、目录、日志与崩溃文件。
  *
- * 文件操作走 IO 调度器，状态用 StateFlow 推给界面；每次进入页面调一次 [refresh]。
+ * 文件与工程读取都走 IO 调度器，状态用 StateFlow 推给界面；每次进入页面调一次 [refresh]。
+ * 工程概况是“重新读一遍”，不复用地图页的内存状态——诊断页要在工程打不开时也能用。
  */
 @HiltViewModel
 class DiagnosticsViewModel @Inject constructor(
@@ -52,6 +65,8 @@ class DiagnosticsViewModel @Inject constructor(
     private val logFiles: LogFiles,
     private val fileLogTree: FileLogTree,
     private val crashReportStore: CrashReportStore,
+    private val projectRepository: ProjectRepository,
+    private val tileRepository: TileRepository,
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
 
@@ -61,6 +76,7 @@ class DiagnosticsViewModel @Inject constructor(
             versionCode = buildInfo.versionCode,
             buildType = buildInfo.buildType,
             applicationId = buildInfo.applicationId,
+            esriVersion = BuildConfig.ESRI_VERSION,
             logDirectory = appFiles.logs.absolutePath,
         ),
     )
@@ -73,16 +89,30 @@ class DiagnosticsViewModel @Inject constructor(
         refresh()
     }
 
-    /** 重新读取日志大小与崩溃状态。 */
+    /** 重新读取工程概况、缓存大小、日志大小与崩溃状态。 */
     fun refresh() {
         viewModelScope.launch {
             _state.value = withContext(dispatchers.io) {
                 val size = logFiles.totalSize()
+                val project = when (val loaded = projectRepository.loadProject()) {
+                    is ProjectLoadResult.Loaded -> loaded.state
+                    else -> null
+                }
+                val cache = runCatching { tileRepository.stats() }
+                    .onFailure { Timber.w(it, "诊断页读缓存统计失败") }
+                    .getOrNull()
                 DiagnosticsUiState(
                     versionName = buildInfo.versionName,
                     versionCode = buildInfo.versionCode,
                     buildType = buildInfo.buildType,
                     applicationId = buildInfo.applicationId,
+                    esriVersion = BuildConfig.ESRI_VERSION,
+                    projectName = project?.packageName,
+                    layerCount = project?.layers?.size ?: 0,
+                    visibleCount = project?.visibleCount ?: 0,
+                    unavailableCount = project?.unavailableCount ?: 0,
+                    cacheFileCount = cache?.fileCount ?: 0L,
+                    cacheBytesText = formatBytes(cache?.totalBytes ?: 0L),
                     logDirectory = appFiles.logs.absolutePath,
                     logSizeBytes = size,
                     logSizeText = formatBytes(size),

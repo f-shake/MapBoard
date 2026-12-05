@@ -29,7 +29,7 @@ class AppFilesTest {
         appFiles.ensureDirectories()
 
         val prefix = filesDir.canonicalPath + File.separator
-        assertEquals(5, appFiles.directories.size, "目录档位应固定为 5 个")
+        assertEquals(4, appFiles.directories.size, "目录档位应固定为 4 个（spike 已随探针删除）")
         appFiles.directories.forEach { directory ->
             assertTrue(
                 directory.canonicalPath.startsWith(prefix),
@@ -46,6 +46,6 @@ class AppFilesTest {
         assertTrue(appFiles.ensureDirectories(), "第二次建目录应成功且不抛异常")
 
         val names = filesDir.listFiles()?.map { it.name }?.sorted().orEmpty()
-        assertEquals(listOf("crash", "data", "logs", "prefs", "spike"), names)
+        assertEquals(listOf("crash", "data", "logs", "prefs"), names)
     }
 }

@@ -54,7 +54,7 @@ android {
         targetSdk = 36
         versionCode = mapBoardVersionCode
         versionName = mapBoardVersion
-        // 探针状态区要显示 SDK 版本，禁止在源码里写死
+        // 诊断页要显示地图 SDK 版本，禁止在源码里写死
         buildConfigField("String", "ESRI_VERSION", "\"${libs.versions.esri.get()}\"")
     }
 
@@ -80,6 +80,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // 只有平板用：release 只打 arm64，省掉三个用不到的原生库（debug 保留全部 ABI 供 x86_64 模拟器）
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -100,6 +104,10 @@ android {
         abortOnError = true
         // 没有 baseline：任何新增 warning 都让门禁失败（0 warning 是当前状态）
         warningsAsErrors = true
+        // 只发 arm64 是本项目的既定裁决（见 A2 计划 §2.1），不需要 ChromeOS 的 x86 支持
+        disable += "ChromeOsAbiSupport"
+        // 允许明文 http 是刻意的：自定义瓦片源常是内网/自建服务（见 res/xml/network_security_config.xml）
+        disable += "InsecureBaseConfiguration"
     }
 }
 
@@ -110,9 +118,17 @@ kotlin {
 }
 
 gradle.taskGraph.whenReady {
-    // 只看真正打 release 包的任务；AGP 还有 bundleLibRuntimeToDirRelease 这类中间任务，不能被误判
+    // 只看真正打 release 包的任务；AGP 还有 bundleLibRuntimeToDirRelease 这类中间任务，不能被误判。
+    // install/package 与 assemble 是兄弟任务（install 依赖 package，不依赖 assemble），
+    // 所以 installRelease / packageRelease 也要算进来，否则那些路径会先出一个未签名的包再失败。
+    val releaseTaskNames = setOf(
+        "assembleRelease",
+        "bundleRelease",
+        "packageRelease",
+        "installRelease",
+    )
     val wantsRelease = allTasks.any { task ->
-        task.name == "assembleRelease" || task.name == "bundleRelease"
+        task.name in releaseTaskNames || task.name.endsWith("ReleaseBundle")
     }
     if (!wantsRelease) {
         return@whenReady
@@ -140,6 +156,8 @@ gradle.taskGraph.whenReady {
 dependencies {
     implementation(project(":domain"))
     implementation(project(":data"))
+    // 地图回调里要用 contract 的 MapViewExtent（domain 用 implementation 引它，不传递）
+    implementation(project(":contract"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -163,9 +181,8 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
 
-    // 地图只进 debug：A1 只做探针，release 包不带 Esri
-    debugImplementation(libs.esri.maps)
-    debugImplementation(libs.esri.geoview.compose)
+    // A2 起地图是主功能，release 也带 Esri（SDK 本体由 :data 传递过来）
+    implementation(libs.esri.geoview.compose)
 }
 
 tasks.withType<Test>().configureEach {

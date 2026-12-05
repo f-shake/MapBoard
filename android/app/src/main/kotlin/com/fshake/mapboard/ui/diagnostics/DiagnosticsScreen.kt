@@ -53,7 +53,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun DiagnosticsScreen(
     onBack: () -> Unit,
-    onOpenSpike: (() -> Unit)?,
     modifier: Modifier = Modifier,
     viewModel: DiagnosticsViewModel = hiltViewModel(),
 ) {
@@ -108,6 +107,41 @@ fun DiagnosticsScreen(
             item { InfoRow(stringResource(R.string.diagnostics_version_code), state.versionCode.toString()) }
             item { InfoRow(stringResource(R.string.diagnostics_build_type), state.buildType) }
             item { InfoRow(stringResource(R.string.diagnostics_application_id), state.applicationId) }
+            item { InfoRow(stringResource(R.string.diagnostics_esri_version), state.esriVersion) }
+
+            item { SectionHeader(R.string.diagnostics_section_project) }
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_project_name),
+                    value = state.projectName ?: stringResource(R.string.diagnostics_empty_value),
+                )
+            }
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_layers),
+                    value = stringResource(
+                        R.string.diagnostics_layers_value,
+                        state.layerCount,
+                        state.visibleCount,
+                    ),
+                )
+            }
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_unavailable),
+                    value = state.unavailableCount.toString(),
+                )
+            }
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_cache_size),
+                    value = stringResource(
+                        R.string.diagnostics_cache_value,
+                        state.cacheFileCount,
+                        state.cacheBytesText,
+                    ),
+                )
+            }
 
             item { SectionHeader(R.string.diagnostics_section_logs) }
             item { InfoRow(stringResource(R.string.diagnostics_log_directory), state.logDirectory) }
@@ -172,11 +206,6 @@ fun DiagnosticsScreen(
                             },
                         ) {
                             Text(stringResource(R.string.diagnostics_action_test_crash))
-                        }
-                        if (onOpenSpike != null) {
-                            TextButton(onClick = onOpenSpike) {
-                                Text(stringResource(R.string.action_open_spike))
-                            }
                         }
                     }
                 }

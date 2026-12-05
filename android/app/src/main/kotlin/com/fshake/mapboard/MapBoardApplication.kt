@@ -1,6 +1,7 @@
 package com.fshake.mapboard
 
 import android.app.Application
+import com.arcgismaps.ArcGISEnvironment
 import com.fshake.mapboard.data.AppFiles
 import com.fshake.mapboard.logging.CrashReporter
 import com.fshake.mapboard.logging.FileLogTree
@@ -12,10 +13,11 @@ import timber.log.Timber
  * 应用入口。
  *
  * 启动顺序（不要随意调换）：
- * 1. 建目录；
- * 2. debug 变体贴 DebugTree，任何变体都贴文件树；
- * 3. 安装未捕获异常处理器（先写文件再交给系统）；
- * 4. 记一条启动日志，包含版本与构建类型。
+ * 1. 给 Esri 运行时设 application context（任何地图对象都要求它先就位）；
+ * 2. 建目录；
+ * 3. debug 变体贴 DebugTree，任何变体都贴文件树；
+ * 4. 安装未捕获异常处理器（先写文件再交给系统）；
+ * 5. 记一条启动日志，包含版本与构建类型。
  */
 @HiltAndroidApp
 class MapBoardApplication : Application() {
@@ -33,6 +35,13 @@ class MapBoardApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        // 必须早于任何 Esri 对象；失败不阻断启动（地图会报错，日志里有原因）
+        try {
+            ArcGISEnvironment.applicationContext = this
+        } catch (e: RuntimeException) {
+            Timber.e(e, "Esri 运行时初始化失败")
+        }
 
         appFiles.ensureDirectories()
         if (BuildConfig.DEBUG) {

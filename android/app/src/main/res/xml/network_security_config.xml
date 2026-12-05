@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    自定义瓦片源允许明文 http。
+
+    为什么放开：用户自己填的地址模板可能是内网或自建的瓦片服务（计划 §2.3 明确 http/https 均可）。
+    targetSdk 28 起明文默认被禁，OkHttp 会抛 UnknownServiceException，而取瓦片失败是“不提示”的，
+    表现就是底图永远空白、日志里只有一条 debug——比放开明文更难排查。
+
+    风险边界：本应用没有账号、没有私密接口，联网只取瓦片图片，明文的风险限于瓦片内容本身。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

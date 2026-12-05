@@ -26,11 +26,8 @@ class AppFiles(val filesDir: File) {
     /** 偏好与设置，A2 起使用。 */
     val prefs: File = File(filesDir, "prefs")
 
-    /** 仅调试：地图探针用的 geodatabase 副本，A2 前删除。 */
-    val spike: File = File(filesDir, "spike")
-
     /** 需要预先建好的全部目录，顺序固定，便于诊断页按固定顺序展示。 */
-    val directories: List<File> = listOf(logs, crash, data, prefs, spike)
+    val directories: List<File> = listOf(logs, crash, data, prefs)
 
     /**
      * 建立全部子目录。

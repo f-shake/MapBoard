@@ -1,23 +1,52 @@
 package com.fshake.mapboard.data.di
 
 import android.content.Context
+import androidx.core.net.toUri
 import com.fshake.mapboard.data.AppFiles
+import com.fshake.mapboard.data.basemap.FileTileCache
+import com.fshake.mapboard.data.basemap.TileFetcher
+import com.fshake.mapboard.data.basemap.TileRepositoryImpl
+import com.fshake.mapboard.data.basemap.XyzTiledLayerFactory
+import com.fshake.mapboard.data.basemap.BasemapCatalog
+import com.fshake.mapboard.data.basemap.BasemapRepositoryImpl
+import com.fshake.mapboard.data.features.FeatureRepositoryImpl
+import com.fshake.mapboard.data.map.EsriStyleFactory
+import com.fshake.mapboard.data.map.MapRepositoryImpl
+import com.fshake.mapboard.data.map.MapRuntime
+import com.fshake.mapboard.data.project.ContentSource
+import com.fshake.mapboard.data.project.LayerPrefsStore
+import com.fshake.mapboard.data.project.LocalProjectRepository
+import com.fshake.mapboard.data.project.MbmpkgImporter
+import com.fshake.mapboard.data.project.ProjectPaths
+import com.fshake.mapboard.data.settings.SettingsRepositoryImpl
+import com.fshake.mapboard.data.settings.SettingsStore
 import com.fshake.mapboard.domain.AppDispatchers
+import com.fshake.mapboard.domain.repo.BasemapRepository
+import com.fshake.mapboard.domain.repo.FeatureRepository
+import com.fshake.mapboard.domain.repo.MapRepository
+import com.fshake.mapboard.domain.repo.ProjectRepository
+import com.fshake.mapboard.domain.repo.SettingsRepository
+import com.fshake.mapboard.domain.repo.TileRepository
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
+import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
+import okhttp3.OkHttpClient
 
 /**
  * 数据层的 Hilt 装配。
  *
- * 只提供目录策略与调度器：A1 的 :data 不碰 Esri、不碰工程数据，仓储在 A2 再进来。
+ * 这里的每个 `@Provides` 都在补“构造参数不是另一个注入类型”的那一环：
+ * 文件路径、OkHttp、SAF 打开器。仓储与运行时本身用 `@Inject` 构造，不在这里手写。
  */
 @Module
 @InstallIn(SingletonComponent::class)
 object DataModule {
+
     @Provides
     @Singleton
     fun provideAppFiles(@ApplicationContext context: Context): AppFiles =
@@ -26,4 +55,69 @@ object DataModule {
     @Provides
     @Singleton
     fun provideAppDispatchers(): AppDispatchers = AppDispatchers()
+
+    @Provides
+    @Singleton
+    fun provideProjectPaths(appFiles: AppFiles): ProjectPaths = ProjectPaths(appFiles).apply {
+        ensure()
+        cleanupImportTmp()
+    }
+
+    @Provides
+    @Singleton
+    fun provideLayerPrefsStore(paths: ProjectPaths): LayerPrefsStore = LayerPrefsStore(paths.layerPrefsFile)
+
+    @Provides
+    @Singleton
+    fun provideSettingsStore(paths: ProjectPaths): SettingsStore = SettingsStore(paths.settingsFile)
+
+    @Provides
+    @Singleton
+    fun provideContentSource(@ApplicationContext context: Context): ContentSource = ContentSource { uri ->
+        runCatching { context.contentResolver.openInputStream(uri.toUri()) }
+            .getOrNull()
+    }
+
+    @Provides
+    @Singleton
+    fun provideTileCache(@ApplicationContext context: Context): FileTileCache =
+        FileTileCache(File(context.cacheDir, "tiles"))
+
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    @Provides
+    @Singleton
+    fun provideTileFetcher(client: OkHttpClient): TileFetcher =
+        TileFetcher(client, "MapBoard-Android")
+
+    // ---- 接口绑定（显式 provide，避免再拆一个 abstract module） ----
+
+    @Provides
+    @Singleton
+    fun provideProjectRepository(impl: LocalProjectRepository): ProjectRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideMapRepository(impl: MapRepositoryImpl): MapRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideFeatureRepository(impl: FeatureRepositoryImpl): FeatureRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideTileRepository(impl: TileRepositoryImpl): TileRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideSettingsRepository(impl: SettingsRepositoryImpl): SettingsRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideBasemapRepository(impl: BasemapRepositoryImpl): BasemapRepository = impl
 }

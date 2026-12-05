@@ -10,7 +10,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.compose.rememberNavController
-import com.fshake.mapboard.BuildInfo
 import com.fshake.mapboard.logging.CrashReportStore
 import com.fshake.mapboard.navigation.MapBoardNavHost
 import com.fshake.mapboard.ui.crash.CrashReportDialog
@@ -23,21 +22,15 @@ import com.fshake.mapboard.ui.crash.CrashReportDialog
  */
 @Composable
 fun MapBoardApp(
-    buildInfo: BuildInfo,
     crashReportStore: CrashReportStore,
     modifier: Modifier = Modifier,
-    onOpenSpike: (() -> Unit)? = null,
 ) {
     val navController = rememberNavController()
     val pendingCrash = remember { crashReportStore.takePending() }
     var crashDialogDismissed by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
-        MapBoardNavHost(
-            navController = navController,
-            buildInfo = buildInfo,
-            onOpenSpike = onOpenSpike,
-        )
+        MapBoardNavHost(navController = navController)
         val report = pendingCrash
         if (report != null && !crashDialogDismissed) {
             CrashReportDialog(
