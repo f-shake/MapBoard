@@ -40,6 +40,11 @@ sealed interface ProjectError {
         override fun userMessage() = "导入失败，已保留原来的工程：$detail"
     }
 
+    /** 收件箱里的文件在点导入之前就没了（上传方撤回、被别处删掉）。 */
+    data object InboxFileMissing : ProjectError {
+        override fun userMessage() = "收件箱里已经没有这个文件，请刷新后重试"
+    }
+
     // ---- 图层 ----
 
     data class TableMissing(val layer: String) : ProjectError {

@@ -1,5 +1,7 @@
 package com.fshake.mapboard.domain.usecase
 
+import com.fshake.mapboard.domain.model.ImportProgress
+import com.fshake.mapboard.domain.model.ImportSource
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.prefs.LayerPrefs
 import com.fshake.mapboard.domain.prefs.LayerPrefsMerger
@@ -32,8 +34,14 @@ class ImportPackageUseCase(
     private val projectRepository: ProjectRepository,
     private val mapRepository: MapRepository,
 ) {
-    suspend fun run(uri: String, displayName: String?): ImportResult {
-        val imported = projectRepository.importPackage(uri, displayName)
+    suspend fun run(
+        source: ImportSource,
+        onProgress: (ImportProgress) -> Unit = {},
+    ): ImportResult {
+        // 先导入：仓储在内部已把新工程落盘、并回读出一份带图层表的状态。
+        // 换表（clear + loadLayers）必须排在它后面——loadLayers 吃的就是这份回读结果，
+        // 顺序反了会拿旧工程（哪怕只旧一份内存副本）重建图层栈，等于什么都没换。
+        val imported = projectRepository.importPackage(source, onProgress)
         if (imported !is ImportResult.Success) {
             return imported
         }

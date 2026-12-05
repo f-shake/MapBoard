@@ -16,6 +16,9 @@ junit = "5.14.5"
 junit-platform = "1.14.5"
 esri = "200.8.3"
 okhttp = "4.12.0"
+ftpserver = "1.2.1"
+slf4j = "1.7.36"
+commons-net = "3.11.1"
 
 [libraries]
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
@@ -42,6 +45,9 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 esri-maps = { module = "com.esri:arcgis-maps-kotlin", version.ref = "esri" }
 esri-geoview-compose = { module = "com.esri:arcgis-maps-kotlin-toolkit-geoview-compose", version.ref = "esri" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+ftpserver-core = { module = "org.apache.ftpserver:ftpserver-core", version.ref = "ftpserver" }
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
+commons-net = { module = "commons-net:commons-net", version.ref = "commons-net" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

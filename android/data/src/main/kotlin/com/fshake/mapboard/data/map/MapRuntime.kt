@@ -23,6 +23,7 @@ import com.fshake.mapboard.domain.model.GeometryKind
 import com.fshake.mapboard.domain.model.LayerAvailability
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerId
+import com.fshake.mapboard.domain.map.ExtentUnion
 import com.fshake.mapboard.domain.model.ProjectState
 import com.fshake.mapboard.domain.repo.IdentifyHit
 import com.fshake.mapboard.domain.style.LabelPlanner
@@ -34,6 +35,7 @@ import com.arcgismaps.mapping.view.IdentifyLayerResult
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -146,31 +148,107 @@ class MapRuntime @Inject constructor(
         if (id.value !in loaded) {
             ensureLoaded(id.value)
         }
-        val extent = toMapExtent(runCatching { layer.fullExtent }.getOrNull()) ?: return false
+        val extent = usableExtent(layer) ?: return false
         return proxy?.setViewpointGeometry(extent, DEFAULT_PADDING)?.isSuccess == true
     }
 
+    /**
+     * 缩放到所有可见图层的并集（“全部”按钮）。
+     *
+     * 每个图层的 `fullExtent` 都先记日志再参与计算：A2 阶段四出现过“全部”把视图拉到
+     * 1:118,331,742（约两万公里宽）的现象，而肉眼无法判断是哪个图层的范围坏了。
+     * 并集本身交给 `ExtentUnion`（纯函数、有单测），它会把覆盖世界范围的坏值摘出来。
+     */
     suspend fun zoomToVisibleLayers(): Boolean {
-        val extents = layers.entries
-            .filter { it.value.isVisible }
-            .mapNotNull { (id, layer) ->
-                if (id !in loaded) {
-                    ensureLoaded(id)
-                }
-                toMapExtent(runCatching { layer.fullExtent }.getOrNull())
+        val extents = ArrayList<MapViewExtent?>(layers.size)
+        for ((id, layer) in layers.entries) {
+            if (!layer.isVisible) {
+                continue
             }
-        if (extents.isEmpty()) {
-            return false
+            if (id !in loaded) {
+                ensureLoaded(id)
+            }
+            val picked = usableExtent(layer, logId = id)
+            extents += picked?.let {
+                MapViewExtent(it.xMin, it.yMin, it.xMax, it.yMax, WEB_MERCATOR_WKID, 3857)
+            }
         }
-        val union = Envelope(
-            extents.minOf { it.xMin },
-            extents.minOf { it.yMin },
-            extents.maxOf { it.xMax },
-            extents.maxOf { it.yMax },
+        val union = ExtentUnion.union(extents)
+        union.dropped.forEach { Timber.w("全部缩放：丢弃异常范围 %s", describe(it)) }
+        val extent = union.extent ?: return false
+        val unionEnvelope = Envelope(
+            extent.xmin,
+            extent.ymin,
+            extent.xmax,
+            extent.ymax,
             spatialReference = SpatialReference.webMercator(),
         )
-        return proxy?.setViewpointGeometry(union, DEFAULT_PADDING)?.isSuccess == true
+        return proxy?.setViewpointGeometry(unionEnvelope, DEFAULT_PADDING)?.isSuccess == true
     }
+
+    /**
+     * 图层可用的范围（已投影到 Web Mercator）。
+     *
+     * 先信元数据（表与图层的 extent），**但这份 geodatabase 的元数据不可信**：
+     * A3 实测两个可见图层的 `fullExtent` 是 `-9.223372436854776E9,-9.223372436854776E9,121.849,29.983`（wkid 4326）——
+     * 只有最大角是对的，最小角是哨兵值；投影之后就是“整个世界”，
+     * 正是 A2 阶段四“全部”飞到 1:118,331,742 的根因。
+     *
+     * 所以元数据被 [ExtentUnion.isPlausible] 判为坏值时，退回让表自己算一遍
+     * （`queryExtent`，基于真实要素）。这比“猜一个最小角”可靠，代价是每层一次查询。
+     */
+    private suspend fun usableExtent(layer: FeatureLayer, logId: String? = null): Envelope? {
+        val tableExtent = runCatching { layer.featureTable?.extent }.getOrNull()
+        val layerExtent = runCatching { layer.fullExtent }.getOrNull()
+        for (candidate in listOf(tableExtent, layerExtent)) {
+            val projected = toMapExtent(candidate) ?: continue
+            if (isPlausible(projected)) {
+                return projected
+            }
+        }
+        val computed = toMapExtent(computedExtent(layer))
+        if (logId != null) {
+            val name = metas[logId]?.displayName ?: logId
+            val count = queryOrNull { layer.featureTable?.queryFeatureCount(QueryParameters())?.getOrNull() }
+            Timber.d(
+                "全部缩放：%s（%s）要素数=%s 元数据范围不可用（表=%s 图层=%s），按要素计算=%s",
+                logId,
+                name,
+                count,
+                describe(toMapExtent(tableExtent)),
+                describe(toMapExtent(layerExtent)),
+                describe(computed),
+            )
+        }
+        return computed?.takeIf { isPlausible(it) }
+    }
+
+    /** 让要素表按真实要素算一次范围；表没加载好或查询失败都返回 null。 */
+    private suspend fun computedExtent(layer: FeatureLayer): Envelope? {
+        val table = layer.featureTable ?: return null
+        return queryOrNull { table.queryExtent(QueryParameters())?.getOrNull() }
+    }
+
+    /**
+     * 挂起查询的兜底：失败返回 null，但**不能连取消一起吞掉**。
+     *
+     * `runCatching` 会把 `CancellationException` 也接住，于是“全部缩放到一半被取消”
+     * 会变成“这一层查不到范围”，循环继续对剩余图层发查询、甚至继续对着已经被
+     * `clear()` 掉的 geodatabase 句柄取数据。退出地图页、换工程、导入成功都会取消这一轮。
+     * 同步属性读取（[usableExtent] 里那两个）没有挂起点，用 `runCatching` 没问题。
+     */
+    private suspend fun <T> queryOrNull(block: suspend () -> T?): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+
+    private fun isPlausible(envelope: Envelope): Boolean = ExtentUnion.isPlausible(
+        MapViewExtent(envelope.xMin, envelope.yMin, envelope.xMax, envelope.yMax, WEB_MERCATOR_WKID, 3857),
+    )
 
     suspend fun zoomToViewpoint(extent: MapViewExtent): Boolean {
         val view = proxy ?: run {
@@ -476,6 +554,20 @@ class MapRuntime @Inject constructor(
             }
         }
         return details
+    }
+
+    /** 日志用：范围写成 “xmin,ymin,xmax,ymax（wkid=…）”，null 就写 null。 */
+    private fun describe(envelope: Envelope?): String = if (envelope == null) {
+        "null"
+    } else {
+        "${envelope.xMin},${envelope.yMin},${envelope.xMax},${envelope.yMax}" +
+            "（wkid=${envelope.spatialReference?.wkid}）"
+    }
+
+    private fun describe(extent: MapViewExtent?): String = if (extent == null) {
+        "null"
+    } else {
+        "${extent.xmin},${extent.ymin},${extent.xmax},${extent.ymax}（wkid=${extent.wkid}）"
     }
 
     private fun toAttributeType(field: Field): AttributeFieldType = when (field.fieldType) {

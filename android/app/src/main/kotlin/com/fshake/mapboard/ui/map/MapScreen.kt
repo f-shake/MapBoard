@@ -1,5 +1,6 @@
 package com.fshake.mapboard.ui.map
 
+import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -7,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
@@ -22,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -40,9 +46,13 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fshake.mapboard.R
+import com.fshake.mapboard.domain.model.ImportSource
+import com.fshake.mapboard.service.FtpPermissions
 import com.fshake.mapboard.ui.SystemBarIcons
 import com.fshake.mapboard.ui.basemap.BasemapPanel
 import com.fshake.mapboard.ui.basemap.BasemapViewModel
+import com.fshake.mapboard.ui.files.FilesPanel
+import com.fshake.mapboard.ui.files.FilesViewModel
 import com.fshake.mapboard.ui.layers.LayerPanel
 import com.fshake.mapboard.ui.map.components.MapActions
 import com.fshake.mapboard.ui.map.components.MapSurface
@@ -77,18 +87,51 @@ fun MapScreen(
     SystemBarIcons(lightIcons = !state.hasProject)
     val basemapViewModel: BasemapViewModel = hiltViewModel()
     val basemapState by basemapViewModel.state.collectAsStateWithLifecycle()
+    val filesViewModel: FilesViewModel = hiltViewModel()
+    val filesState by filesViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val notImplementedText = stringResource(R.string.layers_menu_later)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showLayers by remember { mutableStateOf(false) }
     var showBasemap by remember { mutableStateOf(false) }
+    var showFiles by remember { mutableStateOf(false) }
     var showProjectMenu by remember { mutableStateOf(false) }
+    // 从文件通道导入成功后自动打开图层面板：换完包最想看的就是新工程有哪些层
+    var openLayersAfterImport by remember { mutableStateOf(false) }
+    // 抽屉内容的高度上限：不设上限时内容比屏幕高，列表滚不动、抽屉里的提示也会掉到屏幕外。
+    // 用 LocalWindowInfo 而不是 Configuration.screenHeightDp：后者按 targetSdk 有不同的
+    // inset 语义且会取整，lint 直接判错（ConfigurationScreenWidthHeight）。
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    val sheetMaxHeight = with(LocalDensity.current) { (windowHeightPx * 0.9f).toDp() }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            viewModel.importPackage(uri.toString(), displayNameOf(context, uri))
+            viewModel.importPackage(ImportSource.Picked(uri.toString(), displayNameOf(context, uri)))
         }
+    }
+
+    // 通知权限只影响“通知栏里有没有停止按钮”，被拒也要把 FTP 开起来；
+    // 拒绝时补一句提示，否则用户会以为服务没起来
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            filesViewModel.onNotificationDenied()
+        }
+        filesViewModel.startFtp()
+    }
+
+    // 导入结束（成功或失败）都要消费掉这个标志位：一直留着 true 的话，下一次随便什么
+    // 成功导入都会把图层面板弹出来，哪怕那次不是从文件通道发起的
+    LaunchedEffect(state.import.running, state.import.error) {
+        if (!openLayersAfterImport || state.import.running) {
+            return@LaunchedEffect
+        }
+        if (state.import.error == null) {
+            showLayers = true
+        }
+        openLayersAfterImport = false
     }
 
     // 属性表点“定位”：属性表页把参数写进本页的 savedStateHandle 再返回
@@ -196,6 +239,7 @@ fun MapScreen(
                         basemapViewModel.refresh()
                         showBasemap = true
                     },
+                    onFiles = { showFiles = true },
                     onSettings = onOpenSettings,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -232,7 +276,9 @@ fun MapScreen(
     }
 
     if (showLayers) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+        // 必须直接全展开：半展开时面板只有半屏高，而内容（27 层）比面板高，
+        // 第 14 行之后和面板里的提示都会落到屏幕外且滚不到——A3-1 的根因就在这
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         // 面板是独立 Dialog 窗口（M3 1.4 的 ModalBottomSheet），
         // 提示必须由面板自己的 SnackbarHost 显示，否则会被面板整条盖住
         val sheetSnackbar = remember { SnackbarHostState() }
@@ -242,7 +288,11 @@ fun MapScreen(
             // 系统栏内边距由面板自己的 safeDrawingPadding 补一次；这里再加一遍会多出一条空白
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         ) {
-            Box {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = sheetMaxHeight),
+            ) {
                 LayerPanel(
                     state = state,
                     onToggleLayer = viewModel::toggleLayer,
@@ -269,7 +319,7 @@ fun MapScreen(
     }
 
     if (showBasemap) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val sheetSnackbar = remember { SnackbarHostState() }
         val sheetMessage = basemapState.message?.resolve()
         LaunchedEffect(basemapState.message) {
@@ -283,7 +333,11 @@ fun MapScreen(
             sheetState = sheetState,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         ) {
-            Box {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = sheetMaxHeight),
+            ) {
                 BasemapPanel(
                     state = basemapState,
                     onSelect = { basemapViewModel.select(it) },
@@ -292,6 +346,62 @@ fun MapScreen(
                     onCacheEnabled = basemapViewModel::setTileCacheEnabled,
                     onClearCache = basemapViewModel::clearCache,
                     onDismissAddError = basemapViewModel::clearAddError,
+                    modifier = Modifier.safeDrawingPadding(),
+                )
+                SnackbarHost(
+                    hostState = sheetSnackbar,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .safeDrawingPadding(),
+                )
+            }
+        }
+    }
+
+    if (showFiles) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetSnackbar = remember { SnackbarHostState() }
+        val filesMessage = filesState.message?.resolve()
+        LaunchedEffect(filesState.message) {
+            filesMessage?.let {
+                sheetSnackbar.showSnackbar(it)
+                filesViewModel.dismissMessage()
+            }
+        }
+        // 每次打开都重读一次：地址会随 Wi-Fi/热点切换变化，文件列表也可能刚被上传过
+        LaunchedEffect(Unit) { filesViewModel.onOpened() }
+        // 关掉抽屉就停掉 1.5 s 轮询，别在后台一直列目录
+        DisposableEffect(Unit) { onDispose { filesViewModel.onClosed() } }
+        ModalBottomSheet(
+            onDismissRequest = { showFiles = false },
+            sheetState = sheetState,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = sheetMaxHeight),
+            ) {
+                FilesPanel(
+                    state = filesState,
+                    onStartFtp = {
+                        if (FtpPermissions.needsNotificationPermission(context)) {
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            filesViewModel.startFtp()
+                        }
+                    },
+                    onStopFtp = filesViewModel::stopFtp,
+                    onRefresh = filesViewModel::refresh,
+                    onImport = { name ->
+                        showFiles = false
+                        openLayersAfterImport = true
+                        viewModel.importFromInbox(name)
+                    },
+                    onDelete = filesViewModel::delete,
+                    onDismissError = filesViewModel::dismissError,
+                    onCancelDelete = filesViewModel::cancelDelete,
+                    onConfirmDelete = filesViewModel::confirmDelete,
                     modifier = Modifier.safeDrawingPadding(),
                 )
                 SnackbarHost(

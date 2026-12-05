@@ -8,6 +8,7 @@
     <string name="map_action_all">全部</string>
     <string name="map_action_layers">图层</string>
     <string name="map_action_basemap">底图</string>
+    <string name="map_action_files">文件</string>
     <string name="map_action_settings">设置</string>
     <string name="map_action_import">导入地图包</string>
     <string name="map_selection_attributes">属性表</string>
@@ -19,8 +20,13 @@
     <string name="map_import_running">正在导入</string>
     <string name="map_import_failed">导入失败</string>
     <string name="map_load_failed">打开工程失败</string>
-    <string name="map_import_step_check">正在校验地图包</string>
-    <string name="map_import_step_replace">正在解包与替换</string>
+    <string name="map_import_stage_inspecting">正在校验地图包</string>
+    <string name="map_import_stage_copying">正在复制文件</string>
+    <string name="map_import_stage_extracting">正在解包</string>
+    <string name="map_import_stage_decoding">正在读取图层配置</string>
+    <string name="map_import_stage_replacing">正在替换工程</string>
+    <string name="map_import_stage_loading">正在加载工程</string>
+    <string name="map_import_progress_bytes">%1$s / %2$s</string>
     <string name="map_import_success">已导入《%1$s》：%2$d 个图层</string>
     <string name="map_no_zoomable_layer">没有可缩放的图层</string>
     <string name="map_layer_no_extent">图层还没有可用的范围</string>
@@ -61,6 +67,36 @@
     <string name="cache_cleared">已清空瓦片缓存（%1$d 个文件，%2$s）</string>
     <string name="cache_cleared_simple">已清空瓦片缓存（%1$d 个文件）</string>
 
+    <!-- 文件通道（FTP 与收件箱） -->
+    <string name="files_title">文件通道</string>
+    <string name="files_action_open">打开 FTP</string>
+    <string name="files_action_stop">停止 FTP</string>
+    <string name="files_state_stopped">已停止</string>
+    <string name="files_state_starting">正在启动</string>
+    <string name="files_state_running">运行中</string>
+    <string name="files_state_stopping">正在停止</string>
+    <string name="files_state_failed">启动失败</string>
+    <string name="files_address_label">地址</string>
+    <string name="files_no_address">暂无网络地址：请先连接 Wi-Fi</string>
+    <string name="files_hint">端口 2222，匿名登录，只能读写收件箱；开启时不会进入省电</string>
+    <string name="files_inbox_title">收件箱</string>
+    <string name="files_inbox_summary">%1$d 个文件，共 %2$s</string>
+    <string name="files_inbox_empty">收件箱是空的</string>
+    <string name="files_inbox_empty_hint">在电脑上把 .mbmpkg 上传到 %1$s，它就会出现在这里</string>
+    <string name="files_action_refresh">刷新</string>
+    <string name="files_action_import">导入</string>
+    <string name="files_action_delete">删除</string>
+    <string name="files_kind_other">非地图包</string>
+    <string name="files_delete_confirm">删除收件箱里的“%1$s”？已经导入的工程不受影响。</string>
+    <string name="files_deleted">已删除“%1$s”</string>
+
+    <!-- FTP 通知 -->
+    <string name="ftp_notification_channel">文件通道</string>
+    <string name="ftp_notification_title">文件通道</string>
+    <string name="ftp_notification_text">FTP 已开启 · %1$s</string>
+    <string name="ftp_notification_no_address">FTP 已开启（暂无网络地址）</string>
+    <string name="ftp_notification_action_stop">停止</string>
+
     <!-- 属性表 -->
     <string name="attr_empty">这个图层没有要素</string>
     <string name="attr_retry">重试</string>
@@ -95,6 +131,11 @@
     <string name="diagnostics_unavailable">未加载</string>
     <string name="diagnostics_cache_size">瓦片缓存</string>
     <string name="diagnostics_cache_value">%1$d 个文件（%2$s）</string>
+    <string name="diagnostics_section_files">文件通道</string>
+    <string name="diagnostics_ftp_state">FTP 状态</string>
+    <string name="diagnostics_ftp_running">运行中（%1$s）</string>
+    <string name="diagnostics_inbox">收件箱</string>
+    <string name="diagnostics_inbox_value">%1$d 个文件（%2$s）</string>
     <string name="diagnostics_section_logs">日志</string>
     <string name="diagnostics_log_directory">日志目录</string>
     <string name="diagnostics_log_size">日志大小</string>

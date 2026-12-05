@@ -3,10 +3,12 @@ package com.fshake.mapboard.di
 import com.fshake.mapboard.BuildConfig
 import com.fshake.mapboard.BuildInfo
 import com.fshake.mapboard.data.AppFiles
+import com.fshake.mapboard.data.ftpserver.FtpServiceLauncher
 import com.fshake.mapboard.logging.CrashReportStore
 import com.fshake.mapboard.logging.CrashReporter
 import com.fshake.mapboard.logging.FileLogTree
 import com.fshake.mapboard.logging.LogFiles
+import com.fshake.mapboard.service.AndroidFtpServiceLauncher
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -50,4 +52,9 @@ object AppModule {
         crashReportStore: CrashReportStore,
         buildInfo: BuildInfo,
     ): CrashReporter = CrashReporter(logFiles, crashReportStore, buildInfo)
+
+    // 前台服务的实现只能放在 app 层（要碰 Service 与 Intent），:data 只认这个接口
+    @Provides
+    @Singleton
+    fun provideFtpServiceLauncher(impl: AndroidFtpServiceLauncher): FtpServiceLauncher = impl
 }

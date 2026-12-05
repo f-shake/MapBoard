@@ -26,8 +26,15 @@ class AppFiles(val filesDir: File) {
     /** 偏好与设置，A2 起使用。 */
     val prefs: File = File(filesDir, "prefs")
 
+    /**
+     * 收件箱：FTP 服务的根目录（A3 起）。
+     *
+     * 刻意与 data/prefs 分开：匿名 FTP 用户只能在这里读写，碰不到工程配置与偏好。
+     */
+    val inbox: File = File(filesDir, "inbox")
+
     /** 需要预先建好的全部目录，顺序固定，便于诊断页按固定顺序展示。 */
-    val directories: List<File> = listOf(logs, crash, data, prefs)
+    val directories: List<File> = listOf(logs, crash, data, prefs, inbox)
 
     /**
      * 建立全部子目录。

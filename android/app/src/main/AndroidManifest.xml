@@ -3,6 +3,12 @@
 
     <!-- 底图瓦片要联网；A1 没加，A2 起地图是主功能 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A3 文件通道：FTP 前台服务与通知 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- FTP 开着时保持 CPU 与 Wi-Fi 不休眠，停止即释放（见 FtpForegroundService） -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:name="com.fshake.mapboard.MapBoardApplication"
@@ -24,6 +30,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            FTP 前台服务。dataSync 类型：系统允许它在后台长期存在，但 API 35+ 有 6 小时上限，
+            到点回调 onTimeout 由服务自己停掉。stopWithTask 保持默认（false）：
+            划掉任务不该静默掐断一个正在传包的连接，停服务靠通知栏的“停止”。
+        -->
+        <service
+            android:name="com.fshake.mapboard.service.FtpForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

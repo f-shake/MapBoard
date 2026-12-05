@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.fshake.mapboard.R
 import com.fshake.mapboard.contract.layers.MapViewExtent
 import com.fshake.mapboard.data.map.MapRepositoryImpl
+import com.fshake.mapboard.domain.model.ImportProgress
+import com.fshake.mapboard.domain.model.ImportSource
+import com.fshake.mapboard.domain.model.ImportStage
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerGroups
 import com.fshake.mapboard.domain.model.LayerId
@@ -136,6 +139,10 @@ class MapViewModel @Inject constructor(
      */
     private var latestViewport: MapSnapshot? = null
     private var viewportPushJob: Job? = null
+
+    /** 导入进度的节流状态（见 [onImportProgress]）。 */
+    private var lastProgressStage: ImportStage? = null
+    private var lastProgressAtMillis: Long = 0L
 
     private fun updateViewport(block: (MapSnapshot) -> MapSnapshot) {
         val current = latestViewport ?: _state.value.snapshot
@@ -271,21 +278,20 @@ class MapViewModel @Inject constructor(
         }
     }
 
-    /** 导入：界面选完文件后调用。 */
-    fun importPackage(uri: String, displayName: String?) {
+    /** 导入：系统文件选择器选完、或收件箱里点了导入之后调用。 */
+    fun importPackage(source: ImportSource) {
         if (_state.value.import.running) {
             return
         }
         viewModelScope.launch {
             // 失败时把内存里的工程放回原样：图层面板不能因为一次失败就变成“没有图层”
             val previous = project
+            lastProgressStage = null
+            lastProgressAtMillis = 0L
             _state.update {
-                it.copy(import = ImportUi(running = true, step = UiText.Res(R.string.map_import_step_check)))
+                it.copy(import = ImportUi(running = true, stage = ImportStage.COPYING))
             }
-            _state.update {
-                it.copy(import = ImportUi(running = true, step = UiText.Res(R.string.map_import_step_replace)))
-            }
-            when (val result = importUseCase.run(uri, displayName)) {
+            when (val result = importUseCase.run(source) { onImportProgress(it) }) {
                 is ImportResult.Success -> {
                     prefs = projectRepository.loadPrefs()
                     applyProject(result.state)
@@ -316,6 +322,34 @@ class MapViewModel @Inject constructor(
 
     fun dismissImport() {
         _state.update { it.copy(import = ImportUi()) }
+    }
+
+    /** 从收件箱导入（文件通道面板用）。 */
+    fun importFromInbox(fileName: String) {
+        importPackage(ImportSource.Inbox(fileName))
+    }
+
+    /**
+     * 导入进度是高频回调（103 MB 的包会来几千次），逐次写 StateFlow 会让进度条自己卡，
+     * 所以同一阶段内按 [IMPORT_PROGRESS_INTERVAL_MS] 合并；换阶段立刻推。
+     */
+    private fun onImportProgress(progress: ImportProgress) {
+        val now = System.currentTimeMillis()
+        val stageChanged = progress.stage != lastProgressStage
+        if (!stageChanged && now - lastProgressAtMillis < IMPORT_PROGRESS_INTERVAL_MS) {
+            return
+        }
+        lastProgressStage = progress.stage
+        lastProgressAtMillis = now
+        _state.update {
+            it.copy(
+                import = it.import.copy(
+                    stage = progress.stage,
+                    doneBytes = progress.doneBytes,
+                    totalBytes = progress.totalBytes,
+                ),
+            )
+        }
     }
 
     fun dismissMessage() {
@@ -384,3 +418,6 @@ class MapViewModel @Inject constructor(
 
 /** 视点/比例尺写回界面的最小间隔（毫秒）。 */
 private const val VIEWPORT_PUSH_INTERVAL_MS = 200L
+
+/** 导入进度写回界面的最小间隔（毫秒）；换阶段时不受它限制。 */
+private const val IMPORT_PROGRESS_INTERVAL_MS = 100L

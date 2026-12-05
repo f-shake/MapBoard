@@ -143,6 +143,32 @@ fun DiagnosticsScreen(
                 )
             }
 
+            item { SectionHeader(R.string.diagnostics_section_files) }
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_ftp_state),
+                    value = when {
+                        state.ftpAddress != null && state.ftpPort != null -> stringResource(
+                            R.string.diagnostics_ftp_running,
+                            "${state.ftpAddress}:${state.ftpPort}",
+                        )
+
+                        state.ftpRunning -> stringResource(R.string.files_state_running)
+                        else -> stringResource(R.string.files_state_stopped)
+                    },
+                )
+            }
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_inbox),
+                    value = stringResource(
+                        R.string.diagnostics_inbox_value,
+                        state.inboxFileCount,
+                        state.inboxBytesText,
+                    ),
+                )
+            }
+
             item { SectionHeader(R.string.diagnostics_section_logs) }
             item { InfoRow(stringResource(R.string.diagnostics_log_directory), state.logDirectory) }
             item {

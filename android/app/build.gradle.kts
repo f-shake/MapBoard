@@ -108,6 +108,26 @@ android {
         disable += "ChromeOsAbiSupport"
         // 允许明文 http 是刻意的：自定义瓦片源常是内网/自建服务（见 res/xml/network_security_config.xml）
         disable += "InsecureBaseConfiguration"
+        // mina-core 的 jar 里带两个空的 checkClientTrusted/checkServerTrusted（它 SSL 支持的一部分）。
+        // 这条检查确实会扫依赖 jar：去掉下面一行后实测报 2 errors，路径是
+        // ~/.gradle/caches/.../org.apache.mina/mina-core/2.2.4/mina-core-2.2.4.jar。
+        // 我们只用明文 FTP、没开 SslConfiguration，本项目源码里没有任何 X509TrustManager
+        // （全仓 grep 为 0），所以这两条只会落在第三方字节码上
+        disable += "TrustAllX509TrustManager"
+    }
+
+    packaging {
+        resources {
+            // Apache 的 ftpserver/ftplet/mina 三个 jar 各带一份 META-INF/DEPENDENCIES（内容相同），
+            // 合并时会直接判冲突；这些许可证清单打进 APK 也没有运行期用途，统一剔除
+            excludes += setOf(
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE",
+                "META-INF/LICENSE.txt",
+                "META-INF/NOTICE",
+                "META-INF/NOTICE.txt",
+            )
+        }
     }
 }
 
@@ -177,6 +197,8 @@ dependencies {
     implementation(libs.timber)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    // 前台服务用 NotificationCompat / ContextCompat（之前只靠 activity-compose 传递，显式声明更稳）
+    implementation(libs.core.ktx)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)

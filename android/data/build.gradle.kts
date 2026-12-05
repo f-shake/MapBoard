@@ -17,6 +17,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+
+    lint {
+        abortOnError = true
+        // 与 :app 同一口径：没有 baseline，新增 warning 就失败
+        warningsAsErrors = true
+        // mina-core 的 jar 里带空的 checkClientTrusted/checkServerTrusted，lint 会把它算到本模块头上；
+        // 理由与可复现证据见 :app 的 lint 块
+        disable += "TrustAllX509TrustManager"
+    }
 }
 
 kotlin {
@@ -41,6 +50,10 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui.unit)
     implementation(libs.okhttp)
+    // 文件通道（A3）：FTP 服务端是纯 Java，JVM 单测能直接起真服务器、用真客户端连
+    implementation(libs.ftpserver.core)
+    // MINA 只依赖 slf4j-api；给个空绑定，避免 Android 上每次都打 StaticLoggerBinder 的告警
+    implementation(libs.slf4j.nop)
     // 偏好与设置用 JSON 存，键要能保留未知字段，所以直接操作 JsonObject
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.timber)
@@ -48,6 +61,8 @@ dependencies {
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
+    // 协议级测试用真 FTP 客户端（和 FtpServer 自己的测试同款）
+    testImplementation(libs.commons.net)
 }
 
 tasks.withType<Test>().configureEach {

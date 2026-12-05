@@ -14,6 +14,7 @@ import com.fshake.mapboard.domain.repo.TileCacheStats
 import com.fshake.mapboard.domain.repo.TileRepository
 import com.fshake.mapboard.domain.usecase.ClearTileCacheUseCase
 import com.fshake.mapboard.ui.UiText
+import com.fshake.mapboard.ui.formatBytes as sharedFormatBytes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -191,10 +192,11 @@ class BasemapViewModel @Inject constructor(
     }
 
     companion object {
-        fun formatBytes(bytes: Long): String = when {
-            bytes < 1024L -> "$bytes B"
-            bytes < 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f KiB", bytes / 1024.0)
-            else -> String.format(java.util.Locale.US, "%.1f MiB", bytes / (1024.0 * 1024.0))
-        }
+        /**
+         * 设置页仍在用这个入口（`SettingsScreen` 调 `BasemapViewModel.formatBytes`）。
+         * 实现已挪到 `Formatters.kt`，让文件通道与设置页共用同一份口径；签名保持不变，
+         * 省得设置页跟着改。
+         */
+        fun formatBytes(bytes: Long): String = sharedFormatBytes(bytes)
     }
 }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,6 +29,10 @@ import com.fshake.mapboard.ui.theme.MbSpacing
  *
  * 只有“＋”“－”两个按钮是无语义符号，所以给它们补 `contentDescription`，
  * 读屏才读得出“放大”“缩小”（文字本身的含义不走 TalkBack）。
+ *
+ * 按钮列可滚动：七个按钮约 360dp，手机横屏（1080×2400 竖起来是 411dp 高，横过来只剩
+ * 三百多）与分屏会比它矮，硬挤会把最后两个压成 0 高、点不到。“首屏能点、其余能滚”
+ * 比“全都露一半”好。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -38,10 +44,16 @@ fun MapActions(
     onZoomAll: () -> Unit,
     onLayers: () -> Unit,
     onBasemap: () -> Unit,
+    onFiles: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.padding(MbSpacing.md), horizontalAlignment = Alignment.End) {
+    Column(
+        modifier = modifier
+            .padding(MbSpacing.md)
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.End,
+    ) {
         ActionButton(
             text = "＋",
             contentDescription = stringResource(R.string.map_action_zoom_in),
@@ -57,6 +69,7 @@ fun MapActions(
         ActionButton(text = stringResource(R.string.map_action_all), onClick = onZoomAll)
         ActionButton(text = stringResource(R.string.map_action_layers), onClick = onLayers)
         ActionButton(text = stringResource(R.string.map_action_basemap), onClick = onBasemap)
+        ActionButton(text = stringResource(R.string.map_action_files), onClick = onFiles)
         ActionButton(text = stringResource(R.string.map_action_settings), onClick = onSettings)
     }
 }

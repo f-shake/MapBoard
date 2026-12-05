@@ -10,6 +10,10 @@ import com.fshake.mapboard.data.basemap.XyzTiledLayerFactory
 import com.fshake.mapboard.data.basemap.BasemapCatalog
 import com.fshake.mapboard.data.basemap.BasemapRepositoryImpl
 import com.fshake.mapboard.data.features.FeatureRepositoryImpl
+import com.fshake.mapboard.data.ftpserver.FtpServerRepositoryImpl
+import com.fshake.mapboard.data.ftpserver.FtpsServerFactory
+import com.fshake.mapboard.data.ftpserver.MinaFtpsServer
+import com.fshake.mapboard.data.inbox.InboxRepositoryImpl
 import com.fshake.mapboard.data.map.EsriStyleFactory
 import com.fshake.mapboard.data.map.MapRepositoryImpl
 import com.fshake.mapboard.data.map.MapRuntime
@@ -23,6 +27,8 @@ import com.fshake.mapboard.data.settings.SettingsStore
 import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.repo.BasemapRepository
 import com.fshake.mapboard.domain.repo.FeatureRepository
+import com.fshake.mapboard.domain.repo.FtpServerRepository
+import com.fshake.mapboard.domain.repo.InboxRepository
 import com.fshake.mapboard.domain.repo.MapRepository
 import com.fshake.mapboard.domain.repo.ProjectRepository
 import com.fshake.mapboard.domain.repo.SettingsRepository
@@ -120,4 +126,18 @@ object DataModule {
     @Provides
     @Singleton
     fun provideBasemapRepository(impl: BasemapRepositoryImpl): BasemapRepository = impl
+
+    // ---- 文件通道（A3）：收件箱与 FTP 状态机 ----
+
+    @Provides
+    @Singleton
+    fun provideFtpsServerFactory(): FtpsServerFactory = FtpsServerFactory { MinaFtpsServer(it) }
+
+    @Provides
+    @Singleton
+    fun provideFtpServerRepository(impl: FtpServerRepositoryImpl): FtpServerRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideInboxRepository(impl: InboxRepositoryImpl): InboxRepository = impl
 }

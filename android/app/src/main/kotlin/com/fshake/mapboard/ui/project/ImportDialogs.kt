@@ -3,9 +3,10 @@ package com.fshake.mapboard.ui.project
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -16,8 +17,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fshake.mapboard.R
+import com.fshake.mapboard.domain.model.ImportStage
+import com.fshake.mapboard.ui.formatBytes
 import com.fshake.mapboard.ui.map.ImportUi
-import com.fshake.mapboard.ui.resolve
 import com.fshake.mapboard.ui.theme.MbSpacing
 
 /**
@@ -74,13 +76,39 @@ fun ImportDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.map_import_running)) },
             text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
-                        text = import.step?.resolve().orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = MbSpacing.md),
+                        text = stageLabel(import.stage),
+                        style = MaterialTheme.typography.bodyMedium,
                     )
+                    val fraction = import.fraction
+                    if (fraction == null) {
+                        // 拿不到总量（SAF 的 uri 常见）：只表示“在动”，不假装百分比
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = MbSpacing.md),
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = MbSpacing.md),
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.map_import_progress_bytes,
+                                formatBytes(import.doneBytes),
+                                formatBytes(import.totalBytes),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(top = MbSpacing.sm),
+                        )
+                    }
                 }
             },
             confirmButton = {},
@@ -97,6 +125,18 @@ fun ImportDialog(
             },
         )
     }
+}
+
+/** 阶段名。文案在组合里解析，ViewModel 只持有领域枚举。 */
+@Composable
+private fun stageLabel(stage: ImportStage?): String = when (stage) {
+    ImportStage.COPYING -> stringResource(R.string.map_import_stage_copying)
+    ImportStage.INSPECTING -> stringResource(R.string.map_import_stage_inspecting)
+    ImportStage.EXTRACTING -> stringResource(R.string.map_import_stage_extracting)
+    ImportStage.DECODING -> stringResource(R.string.map_import_stage_decoding)
+    ImportStage.REPLACING -> stringResource(R.string.map_import_stage_replacing)
+    ImportStage.LOADING -> stringResource(R.string.map_import_stage_loading)
+    null -> ""
 }
 
 /** 原生文件选择器的 MIME 过滤：`.mbmpkg` 常被识别成 octet-stream 或 zip。 */

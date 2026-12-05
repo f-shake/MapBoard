@@ -1,6 +1,8 @@
 package com.fshake.mapboard.domain.repo
 
 import com.fshake.mapboard.domain.error.ProjectError
+import com.fshake.mapboard.domain.model.ImportProgress
+import com.fshake.mapboard.domain.model.ImportSource
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.MapSettings
@@ -56,8 +58,16 @@ interface ProjectRepository {
     /** 读工程并合并本机偏好；缺 `SourceName` 的坏图层在这里被跳过。 */
     suspend fun loadProject(): ProjectLoadResult
 
-    /** 导入 `.mbmpkg`（[uri] 是 SAF 给的 content uri，[displayName] 用来推工程名）。 */
-    suspend fun importPackage(uri: String, displayName: String?): ImportResult
+    /**
+     * 导入 `.mbmpkg`。
+     *
+     * [source] 区分“系统文件选择器给的 uri”与“收件箱里的文件”，两者走同一条管线；
+     * [onProgress] 在 IO 线程上被反复调用（解包按字节上报），实现方负责节流后交给界面。
+     */
+    suspend fun importPackage(
+        source: ImportSource,
+        onProgress: (ImportProgress) -> Unit = {},
+    ): ImportResult
 
     suspend fun loadPrefs(): LayerPrefs
 

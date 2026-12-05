@@ -6,14 +6,18 @@ import com.fshake.mapboard.BuildConfig
 import com.fshake.mapboard.BuildInfo
 import com.fshake.mapboard.data.AppFiles
 import com.fshake.mapboard.domain.AppDispatchers
+import com.fshake.mapboard.domain.model.FtpServerState
+import com.fshake.mapboard.domain.repo.FtpServerRepository
+import com.fshake.mapboard.domain.repo.InboxRepository
 import com.fshake.mapboard.domain.repo.ProjectLoadResult
 import com.fshake.mapboard.domain.repo.ProjectRepository
 import com.fshake.mapboard.domain.repo.TileRepository
 import com.fshake.mapboard.logging.CrashReportStore
 import com.fshake.mapboard.logging.FileLogTree
 import com.fshake.mapboard.logging.LogFiles
+import com.fshake.mapboard.ui.formatBytes
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.util.Locale
+import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +42,12 @@ data class DiagnosticsUiState(
     val unavailableCount: Int = 0,
     val cacheFileCount: Long = 0L,
     val cacheBytesText: String = "",
+    val ftpRunning: Boolean = false,
+    val ftpAddress: String? = null,
+    /** 实际在监听的端口，取自 [FtpServerState.Running]；没在跑时为 null。 */
+    val ftpPort: Int? = null,
+    val inboxFileCount: Int = 0,
+    val inboxBytesText: String = "",
     val logDirectory: String = "",
     val logSizeBytes: Long = 0L,
     val logSizeText: String = "",
@@ -67,6 +77,8 @@ class DiagnosticsViewModel @Inject constructor(
     private val crashReportStore: CrashReportStore,
     private val projectRepository: ProjectRepository,
     private val tileRepository: TileRepository,
+    private val ftpRepository: FtpServerRepository,
+    private val inboxRepository: InboxRepository,
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
 
@@ -101,6 +113,12 @@ class DiagnosticsViewModel @Inject constructor(
                 val cache = runCatching { tileRepository.stats() }
                     .onFailure { Timber.w(it, "诊断页读缓存统计失败") }
                     .getOrNull()
+                // 文件通道：FTP 是否在跑，以及收件箱里堆了多少东西（排查“为什么导入没反应”时最常看这两项）
+                val ftp = ftpRepository.state.value
+                val inbox = runCatching { inboxRepository.list() }
+                    .onFailure { Timber.w(it, "诊断页读收件箱失败") }
+                    .getOrNull()
+                    .orEmpty()
                 DiagnosticsUiState(
                     versionName = buildInfo.versionName,
                     versionCode = buildInfo.versionCode,
@@ -113,6 +131,11 @@ class DiagnosticsViewModel @Inject constructor(
                     unavailableCount = project?.unavailableCount ?: 0,
                     cacheFileCount = cache?.fileCount ?: 0L,
                     cacheBytesText = formatBytes(cache?.totalBytes ?: 0L),
+                    ftpRunning = ftp is FtpServerState.Running,
+                    ftpAddress = (ftp as? FtpServerState.Running)?.addresses?.firstOrNull(),
+                    ftpPort = (ftp as? FtpServerState.Running)?.port,
+                    inboxFileCount = inbox.size,
+                    inboxBytesText = formatBytes(inbox.sumOf { it.sizeBytes }),
                     logDirectory = appFiles.logs.absolutePath,
                     logSizeBytes = size,
                     logSizeText = formatBytes(size),
@@ -130,16 +153,6 @@ class DiagnosticsViewModel @Inject constructor(
             val removed = withContext(dispatchers.io) { logFiles.clear() }
             _events.tryEmit(DiagnosticsEvent.LogsCleared(removed))
             refresh()
-        }
-    }
-
-    companion object {
-        /** 人类可读的大小：0 B / 12.3 KiB / 4.5 MiB。 */
-        fun formatBytes(bytes: Long): String = when {
-            bytes < 0L -> "—"
-            bytes < 1024L -> "$bytes B"
-            bytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KiB", bytes / 1024.0)
-            else -> String.format(Locale.US, "%.1f MiB", bytes / (1024.0 * 1024.0))
         }
     }
 }
