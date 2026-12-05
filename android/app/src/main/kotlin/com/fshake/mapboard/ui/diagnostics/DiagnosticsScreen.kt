@@ -169,6 +169,37 @@ fun DiagnosticsScreen(
                 )
             }
 
+            item { SectionHeader(R.string.diagnostics_section_track) }
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_track_state),
+                    value = if (state.trackRecording) {
+                        stringResource(R.string.diagnostics_track_recording, state.trackName.orEmpty())
+                    } else {
+                        stringResource(R.string.diagnostics_track_idle)
+                    },
+                )
+            }
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_track_points),
+                    value = state.trackPoints.toString(),
+                )
+            }
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_track_last_fix),
+                    value = state.trackLastFix ?: stringResource(R.string.diagnostics_empty_value),
+                )
+            }
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_track_provider),
+                    value = state.trackProvider ?: stringResource(R.string.diagnostics_empty_value),
+                )
+            }
+            item { InfoRow(stringResource(R.string.diagnostics_track_db_size), state.trackDbBytesText) }
+
             item { SectionHeader(R.string.diagnostics_section_logs) }
             item { InfoRow(stringResource(R.string.diagnostics_log_directory), state.logDirectory) }
             item {

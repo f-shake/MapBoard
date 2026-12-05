@@ -30,8 +30,8 @@ import com.fshake.mapboard.ui.theme.MbSpacing
  * 只有“＋”“－”两个按钮是无语义符号，所以给它们补 `contentDescription`，
  * 读屏才读得出“放大”“缩小”（文字本身的含义不走 TalkBack）。
  *
- * 按钮列可滚动：七个按钮约 360dp，手机横屏（1080×2400 竖起来是 411dp 高，横过来只剩
- * 三百多）与分屏会比它矮，硬挤会把最后两个压成 0 高、点不到。“首屏能点、其余能滚”
+ * 按钮列可滚动：九个按钮约 460dp，手机横屏（1080×2400 竖起来是 411dp 高，横过来只剩
+ * 三百多）与分屏会比它矮，硬挤会把最后几个压成 0 高、点不到。“首屏能点、其余能滚”
  * 比“全都露一半”好。
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -45,6 +45,8 @@ fun MapActions(
     onLayers: () -> Unit,
     onBasemap: () -> Unit,
     onFiles: () -> Unit,
+    onTrack: () -> Unit,
+    onLocate: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -70,6 +72,8 @@ fun MapActions(
         ActionButton(text = stringResource(R.string.map_action_layers), onClick = onLayers)
         ActionButton(text = stringResource(R.string.map_action_basemap), onClick = onBasemap)
         ActionButton(text = stringResource(R.string.map_action_files), onClick = onFiles)
+        ActionButton(text = stringResource(R.string.map_action_track), onClick = onTrack)
+        ActionButton(text = stringResource(R.string.map_action_locate), onClick = onLocate)
         ActionButton(text = stringResource(R.string.map_action_settings), onClick = onSettings)
     }
 }

@@ -7,17 +7,23 @@ import com.fshake.mapboard.BuildInfo
 import com.fshake.mapboard.data.AppFiles
 import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.model.FtpServerState
+import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.repo.FtpServerRepository
 import com.fshake.mapboard.domain.repo.InboxRepository
 import com.fshake.mapboard.domain.repo.ProjectLoadResult
 import com.fshake.mapboard.domain.repo.ProjectRepository
 import com.fshake.mapboard.domain.repo.TileRepository
+import com.fshake.mapboard.domain.repo.TrackRepository
+import com.fshake.mapboard.domain.track.TrackSql
 import com.fshake.mapboard.logging.CrashReportStore
 import com.fshake.mapboard.logging.FileLogTree
 import com.fshake.mapboard.logging.LogFiles
 import com.fshake.mapboard.ui.formatBytes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +54,13 @@ data class DiagnosticsUiState(
     val ftpPort: Int? = null,
     val inboxFileCount: Int = 0,
     val inboxBytesText: String = "",
+    /** 轨迹：记录中与否、当前会话名、点数、最近一次采样（本地时间）与来源 provider。 */
+    val trackRecording: Boolean = false,
+    val trackName: String? = null,
+    val trackPoints: Int = 0,
+    val trackLastFix: String? = null,
+    val trackProvider: String? = null,
+    val trackDbBytesText: String = "",
     val logDirectory: String = "",
     val logSizeBytes: Long = 0L,
     val logSizeText: String = "",
@@ -79,6 +92,7 @@ class DiagnosticsViewModel @Inject constructor(
     private val tileRepository: TileRepository,
     private val ftpRepository: FtpServerRepository,
     private val inboxRepository: InboxRepository,
+    private val trackRepository: TrackRepository,
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
 
@@ -119,6 +133,11 @@ class DiagnosticsViewModel @Inject constructor(
                     .onFailure { Timber.w(it, "诊断页读收件箱失败") }
                     .getOrNull()
                     .orEmpty()
+                // 轨迹：只在诊断页看“现在是不是在记、最近一次采样是什么时候”，不读库里全部点
+                val trackSession = trackRepository.session.value
+                val trackMarker = trackRepository.marker.value
+                val trackStats = trackRepository.stats.value
+                val recording = trackSession as? TrackSessionState.Recording
                 DiagnosticsUiState(
                     versionName = buildInfo.versionName,
                     versionCode = buildInfo.versionCode,
@@ -136,6 +155,12 @@ class DiagnosticsViewModel @Inject constructor(
                     ftpPort = (ftp as? FtpServerState.Running)?.port,
                     inboxFileCount = inbox.size,
                     inboxBytesText = formatBytes(inbox.sumOf { it.sizeBytes }),
+                    trackRecording = recording != null,
+                    trackName = recording?.session?.name,
+                    trackPoints = trackStats?.pointCount ?: 0,
+                    trackLastFix = trackMarker?.timeUtc?.let { FIX_TIME_FORMAT.format(it) },
+                    trackProvider = trackMarker?.provider?.takeIf { it.isNotBlank() },
+                    trackDbBytesText = formatBytes(File(appFiles.tracks, TrackSql.DB_NAME).length()),
                     logDirectory = appFiles.logs.absolutePath,
                     logSizeBytes = size,
                     logSizeText = formatBytes(size),
@@ -154,5 +179,11 @@ class DiagnosticsViewModel @Inject constructor(
             _events.tryEmit(DiagnosticsEvent.LogsCleared(removed))
             refresh()
         }
+    }
+
+    private companion object {
+        /** 最近一次采样的显示格式：本地时区的时分秒，够定位“是不是刚刚还在出点”。 */
+        val FIX_TIME_FORMAT: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US).withZone(ZoneId.systemDefault())
     }
 }

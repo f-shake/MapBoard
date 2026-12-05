@@ -1,12 +1,14 @@
 package com.fshake.mapboard.domain.usecase
 
 import com.fshake.mapboard.contract.layers.MapViewExtent
+import com.fshake.mapboard.domain.model.GeoPoint
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.ProjectState
 import com.fshake.mapboard.domain.repo.IdentifyHit
 import com.fshake.mapboard.domain.repo.MapRepository
 import com.fshake.mapboard.contract.layers.LayerInfo
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 记录调用、返回固定结果的测试替身。 */
 class FakeMapRepository : MapRepository {
@@ -19,6 +21,13 @@ class FakeMapRepository : MapRepository {
     var layersResult: List<LayerEntry> = emptyList()
     var layerExtent: MapViewExtent? = MapViewExtent(0.0, 0.0, 1.0, 1.0, 102100, null)
     var identifyHit: IdentifyHit? = null
+
+    /** 轨迹叠加：记下调用参数，便于用例断言“画了什么”。 */
+    val shownTracks = mutableListOf<Pair<List<GeoPoint>, List<Int>>>()
+    val shownSegmentStarts = mutableListOf<List<Boolean>>()
+    val appendedPoints = mutableListOf<Pair<GeoPoint, Int>>()
+    val appendedSegments = mutableListOf<Boolean>()
+    var clearTrackCalls = 0
 
     override suspend fun loadLayers(state: ProjectState): List<LayerEntry> = layersResult
 
@@ -50,6 +59,27 @@ class FakeMapRepository : MapRepository {
     override fun clearSelection() = Unit
 
     override suspend fun currentViewpoint(): MapViewExtent? = viewpoint
+
+    override suspend fun showTrack(
+        points: List<GeoPoint>,
+        levels: List<Int>,
+        segmentStarts: List<Boolean>,
+    ): Boolean {
+        shownTracks += points to levels
+        shownSegmentStarts += segmentStarts
+        return true
+    }
+
+    override suspend fun appendTrackPoint(point: GeoPoint, level: Int, newSegment: Boolean) {
+        appendedPoints += point to level
+        appendedSegments += newSegment
+    }
+
+    override suspend fun clearTrack() {
+        clearTrackCalls += 1
+    }
+
+    override val followEnabled = MutableStateFlow(false)
 
     override fun setMaxScale(value: Double) {
         maxScaleCalls += value

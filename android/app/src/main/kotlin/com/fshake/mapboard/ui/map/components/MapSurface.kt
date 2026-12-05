@@ -11,6 +11,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.arcgismaps.mapping.ArcGISMap
+import com.arcgismaps.mapping.view.GraphicsOverlay
+import com.arcgismaps.mapping.view.LocationDisplay
 import com.arcgismaps.mapping.view.MapViewInteractionOptions
 import com.arcgismaps.toolkit.geoviewcompose.MapView
 import com.arcgismaps.toolkit.geoviewcompose.MapViewProxy
@@ -30,6 +32,8 @@ import com.fshake.mapboard.contract.layers.MapViewExtent
 fun MapSurface(
     arcGISMap: ArcGISMap,
     canRotate: Boolean,
+    locationDisplay: LocationDisplay,
+    graphicsOverlays: List<GraphicsOverlay>,
     onReady: (MapViewProxy) -> Unit,
     onExtent: (MapViewExtent?) -> Unit,
     onScale: (Double) -> Unit,
@@ -51,6 +55,8 @@ fun MapSurface(
                 .fillMaxSize()
                 .negativeVerticalMargin(WATERMARK_CROP_HEIGHT),
             mapViewProxy = proxy,
+            locationDisplay = locationDisplay,
+            graphicsOverlays = graphicsOverlays,
             mapViewInteractionOptions = interaction,
             isAttributionBarVisible = false,
             onVisibleAreaChanged = { polygon ->

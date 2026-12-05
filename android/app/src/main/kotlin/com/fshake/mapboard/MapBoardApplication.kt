@@ -3,6 +3,7 @@ package com.fshake.mapboard
 import android.app.Application
 import com.arcgismaps.ArcGISEnvironment
 import com.fshake.mapboard.data.AppFiles
+import com.fshake.mapboard.data.location.SimulatedTrackInjector
 import com.fshake.mapboard.logging.CrashReporter
 import com.fshake.mapboard.logging.FileLogTree
 import dagger.hilt.android.HiltAndroidApp
@@ -33,6 +34,9 @@ class MapBoardApplication : Application() {
     @Inject
     lateinit var crashReporter: CrashReporter
 
+    @Inject
+    lateinit var simulatedTrackInjector: SimulatedTrackInjector
+
     override fun onCreate() {
         super.onCreate()
 
@@ -61,6 +65,12 @@ class MapBoardApplication : Application() {
         // 因为此时文件树已经不能再记录“自己不可用”。
         if (fileLogTree.isDisabled) {
             Timber.w("文件日志不可用（logs 目录不可写），本次运行只输出到 logcat")
+        }
+
+        // 调试用：远端模拟器没法用 `adb emu geo fix`（客户端直连本机 5554），
+        // 只能由应用自己开 test provider 造轨迹。release 包不会走到这里。
+        if (BuildConfig.DEBUG && simulatedTrackInjector.startIfRequested()) {
+            Timber.i("模拟轨迹注入已在启动阶段拉起")
         }
     }
 }

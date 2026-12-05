@@ -1,6 +1,7 @@
 package com.fshake.mapboard.domain.repo
 
 import com.fshake.mapboard.domain.error.ProjectError
+import com.fshake.mapboard.domain.model.GeoPoint
 import com.fshake.mapboard.domain.model.ImportProgress
 import com.fshake.mapboard.domain.model.ImportSource
 import com.fshake.mapboard.domain.model.LayerEntry
@@ -110,6 +111,44 @@ interface MapRepository {
     fun clearSelection()
 
     suspend fun currentViewpoint(): MapViewExtent?
+
+    /**
+     * 用一条轨迹重建叠加层；[levels] 与 [points] 等长，是每个点的速度色级。
+     *
+     * 色级而不是“速度值”：Esri 的线符号是单色的，颜色只能按色级分组成若干条折线，
+     * 所以分组这件事在领域层就算好，`:data` 只负责按键放点。
+     *
+     * [segmentStarts] 是“这个点开启了新分段”（定位来源刚切换）的标记，与 [points] 等长。
+     * 那里**不能连线**：两个来源的坐标可能差着几公里，连起来就是一条横跨半个中国的假线。
+     * 缺省为空表示整条轨迹一段到底。
+     */
+    suspend fun showTrack(
+        points: List<GeoPoint>,
+        levels: List<Int>,
+        segmentStarts: List<Boolean> = emptyList(),
+    ): Boolean
+
+    /**
+     * 记录中追加一个点（[level] 是它的色级），叠加层随之延长。
+     *
+     * [newSegment] 为真时这个点与上一个点之间不连线——理由同 [showTrack]。
+     */
+    suspend fun appendTrackPoint(point: GeoPoint, level: Int, newSegment: Boolean = false)
+
+    /** 清掉轨迹叠加；不碰要素图层与底图。
+     *
+     * 挂起函数是有意的：叠加层是 Esri 的 `GraphicsOverlay`，只能在主线程动。调用方（界面
+     * 状态机的协程）经常刚从 IO 线程回来——`clearTrack` 若按同步放行，就会在后台线程清图形。
+     */
+    suspend fun clearTrack()
+
+    /**
+     * 当前的“跟随蓝点”是否真的开着。
+     *
+     * 界面上的开关不能只往下发：用户在地图上拖一把，Esri 会把 `autoPanMode` 自己退回 `Off`，
+     * 不读回来的话开关会一直显示“跟随中”，而地图早就不跟了。这个流是 SDK 的真实状态的镜像。
+     */
+    val followEnabled: StateFlow<Boolean>
 
     fun clear()
 }

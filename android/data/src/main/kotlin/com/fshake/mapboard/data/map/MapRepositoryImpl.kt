@@ -1,28 +1,76 @@
 package com.fshake.mapboard.data.map
 
+import com.arcgismaps.geometry.Point
+import com.arcgismaps.geometry.SpatialReference
+import com.arcgismaps.location.CustomLocationDataSource
+import com.arcgismaps.location.Location as EsriLocation
 import com.arcgismaps.mapping.ArcGISMap
+import com.arcgismaps.mapping.view.GraphicsOverlay
+import com.arcgismaps.mapping.view.LocationDisplay
 import com.arcgismaps.toolkit.geoviewcompose.MapViewProxy
 import com.fshake.mapboard.contract.layers.MapViewExtent
+import com.fshake.mapboard.domain.AppDispatchers
+import com.fshake.mapboard.domain.model.GeoPoint
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerId
+import com.fshake.mapboard.domain.model.LocationSample
 import com.fshake.mapboard.domain.model.ProjectState
+import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.repo.IdentifyHit
+import com.fshake.mapboard.domain.repo.LocationSource
 import com.fshake.mapboard.domain.repo.MapRepository
+import com.fshake.mapboard.domain.repo.TrackRepository
+import com.fshake.mapboard.domain.track.TrackMath
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /**
  * [MapRepository] 的实现：把领域调用转给 [MapRuntime]，并向 `:app` 暴露 MapView 需要的东西。
  *
- * 之所以要暴露 `arcGISMap` 与 [attachProxy]，是因为 Compose 的 `MapView` 必须拿到地图对象
- * 与代理实例；这两样离不开 Esri 类型，只能留在 `:app` 与 `:data` 的交界处。
+ * 之所以要暴露 `arcGISMap`、[attachProxy]、[trackOverlays] 与 [attachLocationDisplay]，
+ * 是因为 Compose 的 `MapView` 必须拿到地图对象、代理、叠加层列表与定位显示；这几样离不开
+ * Esri 类型，只能留在 `:app` 与 `:data` 的交界处。
  */
 @Singleton
 class MapRepositoryImpl @Inject constructor(
     private val runtime: MapRuntime,
+    private val location: LocationSource,
+    private val track: TrackRepository,
+    private val dispatchers: AppDispatchers,
 ) : MapRepository {
 
     val arcGISMap: ArcGISMap get() = runtime.arcGISMap
+
+    /**
+     * 轨迹叠加层，交给 Compose 的 `MapView(graphicsOverlays = …)`。
+     *
+     * 200.8.3 的叠加层属于 GeoView 而不是 `ArcGISMap`（后者没有 `graphicsOverlays`），
+     * 所以只能由 `:app` 在 Compose 那一层把它传进去；列表本身恒定一条，里面的图形随记录增删。
+     */
+    val trackOverlays: List<GraphicsOverlay> get() = runtime.trackOverlays
+
+    /**
+     * 定位源桥（采样流 → Esri 的 `LocationDisplay`）。
+     *
+     * 惰性构造：这一步会创建 Esri 原生对象，而本单例在冷启动建地图时就会被创建；
+     * 推到第一次真正接 `LocationDisplay`（Compose 渲染完地图之后）再做，启动路径少一次原生调用。
+     */
+    private val locationBridge: LocationDisplayBridge by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        LocationDisplayBridge(location, track, dispatchers)
+    }
 
     fun attachProxy(proxy: MapViewProxy) {
         runtime.attachProxy(proxy)
@@ -37,6 +85,24 @@ class MapRepositoryImpl @Inject constructor(
     fun updateScale(scale: Double) {
         runtime.updateScale(scale)
     }
+
+    /**
+     * 把 Compose 侧 `rememberLocationDisplay` 出来的 [display] 接上我们的定位源。
+     *
+     * `LocationDisplay` 是 Esri 类型，进不了 `:domain` 的接口，所以与 `arcGISMap` 一样
+     * 走具体实现。
+     */
+    fun attachLocationDisplay(display: LocationDisplay) {
+        runtime.attachLocationDisplay(display, locationBridge.dataSource)
+    }
+
+    /** 跟随开关：开 = 地图跟着蓝点平移（Esri 的 autoPanMode），关 = 不跟。 */
+    fun setFollowEnabled(enabled: Boolean) {
+        runtime.setFollowEnabled(enabled)
+    }
+
+    /** “定位”按钮：把视点挪到蓝点；还没有蓝点时返回 false。 */
+    suspend fun centerOnLocation(): Boolean = runtime.centerOnLocation()
 
     override suspend fun loadLayers(state: ProjectState): List<LayerEntry> = runtime.loadLayers(state)
 
@@ -65,9 +131,139 @@ class MapRepositoryImpl @Inject constructor(
         runtime.clearSelection()
     }
 
+    /**
+     * 重建轨迹叠加层。
+     *
+     * 调用方可能是后台协程（停止记录后回到面板、打开历史轨迹），而叠加层只能在主线程动，
+     * 所以在这里切一次主线程；`AppDispatchers.main` 默认是 `Main.immediate`，已经在主线程
+     * 时不会额外调度。
+     */
+    override suspend fun showTrack(
+        points: List<GeoPoint>,
+        levels: List<Int>,
+        segmentStarts: List<Boolean>,
+    ): Boolean = withContext(dispatchers.main) { runtime.showTrack(points, levels, segmentStarts) }
+
+    /** 记录中追加一个点；同 [showTrack] 的理由切主线程。 */
+    override suspend fun appendTrackPoint(point: GeoPoint, level: Int, newSegment: Boolean) {
+        withContext(dispatchers.main) { runtime.appendTrackPoint(point, level, newSegment) }
+    }
+
+    /**
+     * 清掉轨迹叠加。
+     *
+     * 和 [showTrack] 一样要切主线程：调用方多半刚从 IO 线程回来（例如删除轨迹后清叠加），
+     * 而 `GraphicsOverlay` 只能在主线程改。
+     */
+    override suspend fun clearTrack() {
+        withContext(dispatchers.main) { runtime.clearTrack() }
+    }
+
+    override val followEnabled: StateFlow<Boolean> get() = runtime.followEnabled
+
     override suspend fun currentViewpoint(): MapViewExtent? = runtime.currentViewpoint()
 
     override fun clear() {
         runtime.clearLayers()
     }
 }
+
+/**
+ * 把 [LocationSource] 的采样流接到 Esri 的 `LocationDisplay` 上。
+ *
+ * 为什么用 [CustomLocationDataSource] 而不是 `SystemLocationDataSource`：后者自己挑 provider
+ * （优先 fused），做不了三路兜底（D91 的教训），而且会让蓝点与记录读到两份不同的数据。
+ * 这里复用记录用的同一个 [LocationSource]，蓝点到哪儿、轨迹点就在哪儿。
+ *
+ * 生命周期：`CustomLocationDataSource` 只在 display 真正开始（地图可见）时才调用
+ * `createLocationProvider` 并收集这条流；display 停止（屏幕关掉、退出地图页）就取消收集、
+ * 注销 `LocationManager` 监听。这正是想要的：不画蓝点时不占着定位，而记录由
+ * `TrackRepositoryImpl` 自己的收集协程独立进行，两者互不绑架。
+ */
+internal class LocationDisplayBridge(
+    private val location: LocationSource,
+    private val track: TrackRepository,
+    private val dispatchers: AppDispatchers,
+) {
+
+    /**
+     * 记录中“最近一个可信的位置”。
+     *
+     * 蓝点为什么要借它：原始采样流里可能有另一个来源在几千公里外报的静态点（模拟器实测
+     * `fused` 一直报加州），蓝点跟着它就永远停在加州——记录本身有采点策略挡着，蓝点没有。
+     * 记录中就用仓储已经接受的点当锚点，离锚点 1 km 以外的采样不显示；不在记录时锚点为
+     * null、原样显示（真机只有一套真实 provider，不需要这层）。
+     */
+    @Volatile
+    private var trusted: GeoPoint? = null
+
+    init {
+        // 记录结束时把锚点清掉：否则用户停掉记录后再走，蓝点会被钉在最后一点上
+        CoroutineScope(SupervisorJob() + dispatchers.io).launch {
+            track.session.collect { state ->
+                if (state !is TrackSessionState.Recording && state !is TrackSessionState.Stopping) {
+                    trusted = null
+                }
+            }
+        }
+        CoroutineScope(SupervisorJob() + dispatchers.io).launch {
+            track.acceptedPoint.filterNotNull().collect { point ->
+                trusted = GeoPoint(point.latitude, point.longitude)
+            }
+        }
+    }
+
+    /** 丢掉“与可信锚点相距上千米”的采样：那是另一个来源在胡说，不是人在瞬移。 */
+    private fun Flow<LocationSample>.dropTeleports(): Flow<LocationSample> = filter { sample ->
+        val anchor = trusted ?: return@filter true
+        TrackMath.distanceMeters(anchor.latitude, anchor.longitude, sample.latitude, sample.longitude) <=
+            DISPLAY_TELEPORT_LIMIT_M
+    }
+
+    val dataSource: CustomLocationDataSource = CustomLocationDataSource {
+        object : CustomLocationDataSource.LocationProvider {
+            /**
+             * 每次 display 启动都会重新收集这条冷流：注册监听发生在收集时，
+             * 所以“蓝点又开始动了”与“系统定位真的重新注册了”是同一件事。
+             *
+             * [catch] 是必须的：定位总开关被关掉时 `AndroidLocationSource` 用异常关闭流
+             * （记录侧靠它映射成 `TrackError`），而这里没有上层去接——异常会落进 Esri 的
+             * 收集协程，最终冒到线程的未捕获处理器上变成崩溃。蓝点停在原地、记一条日志即可。
+             */
+            override val locations: Flow<EsriLocation> = location.samples()
+                .dropTeleports()
+                .map { sample -> sample.toEsriLocation() }
+                .catch { error -> Timber.w(error, "定位流中断，蓝点停止更新") }
+                .flowOn(dispatchers.io)
+
+            /** 朝向由蓝点自己的符号画，不需要额外的航向流。 */
+            override val headings: Flow<Double> = emptyFlow()
+        }
+    }
+}
+
+/**
+ * 蓝点允许偏离“可信锚点”的最大距离。
+ *
+ * 取 1 km：正常步行/骑车的两颗采样绝不会差这么远，而另一个来源报错时通常是几千公里。
+ */
+private const val DISPLAY_TELEPORT_LIMIT_M = 1_000.0
+
+/**
+ * 领域采样 → Esri 定位点。
+ *
+ * 可空字段一律给 0.0，不猜值：Esri 用 0 表示“这个量没有”，用猜出来的速度/朝向
+ * 反而会让蓝点自己漂。垂直精度领域层不采集，同样给 0。
+ */
+private fun LocationSample.toEsriLocation(): EsriLocation = EsriLocation.create(
+    // Point 的 x 是经度、y 是纬度（与 PolylineBuilder.addPoint(lon, lat) 同一个口径）。
+    // 写反了不会报错，只是蓝点跑到 y=120 的非法纬度上——地图上什么也看不见。
+    Point(longitude, latitude, SpatialReference.wgs84()),
+    (accuracyMeters ?: 0f).toDouble(),
+    0.0,
+    speedMps ?: 0.0,
+    bearingDegrees ?: 0.0,
+    false,
+    timeUtc,
+    emptyMap<String, Any>(),
+)

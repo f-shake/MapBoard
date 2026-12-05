@@ -14,6 +14,7 @@ import com.fshake.mapboard.data.ftpserver.FtpServerRepositoryImpl
 import com.fshake.mapboard.data.ftpserver.FtpsServerFactory
 import com.fshake.mapboard.data.ftpserver.MinaFtpsServer
 import com.fshake.mapboard.data.inbox.InboxRepositoryImpl
+import com.fshake.mapboard.data.location.AndroidLocationSource
 import com.fshake.mapboard.data.map.EsriStyleFactory
 import com.fshake.mapboard.data.map.MapRepositoryImpl
 import com.fshake.mapboard.data.map.MapRuntime
@@ -24,15 +25,21 @@ import com.fshake.mapboard.data.project.MbmpkgImporter
 import com.fshake.mapboard.data.project.ProjectPaths
 import com.fshake.mapboard.data.settings.SettingsRepositoryImpl
 import com.fshake.mapboard.data.settings.SettingsStore
+import com.fshake.mapboard.data.track.TrackPaths
+import com.fshake.mapboard.data.track.TrackRepositoryImpl
+import com.fshake.mapboard.data.track.TrackStoreImpl
 import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.repo.BasemapRepository
 import com.fshake.mapboard.domain.repo.FeatureRepository
 import com.fshake.mapboard.domain.repo.FtpServerRepository
 import com.fshake.mapboard.domain.repo.InboxRepository
+import com.fshake.mapboard.domain.repo.LocationSource
 import com.fshake.mapboard.domain.repo.MapRepository
 import com.fshake.mapboard.domain.repo.ProjectRepository
 import com.fshake.mapboard.domain.repo.SettingsRepository
 import com.fshake.mapboard.domain.repo.TileRepository
+import com.fshake.mapboard.domain.repo.TrackRepository
+import com.fshake.mapboard.domain.repo.TrackStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -76,6 +83,16 @@ object DataModule {
     @Provides
     @Singleton
     fun provideSettingsStore(paths: ProjectPaths): SettingsStore = SettingsStore(paths.settingsFile)
+
+    /**
+     * 轨迹库与 GPX 的目录（A4）。
+     *
+     * 只给根目录，`tracks` 子目录由 [TrackPaths] 自己拼：库文件与 GPX 必须落在同一个
+     * `files/tracks` 下，路径规则只留一处，免得诊断页和写文件各拼一条。
+     */
+    @Provides
+    @Singleton
+    fun provideTrackPaths(appFiles: AppFiles): TrackPaths = TrackPaths(appFiles.filesDir)
 
     @Provides
     @Singleton
@@ -126,6 +143,22 @@ object DataModule {
     @Provides
     @Singleton
     fun provideBasemapRepository(impl: BasemapRepositoryImpl): BasemapRepository = impl
+
+    // ---- 轨迹（A4）：库、采样源、编排 ----
+    // TrackDb / TrackStoreImpl / GpxFileWriter / TrackRepositoryImpl / AndroidLocationSource
+    // 都用 @Inject 构造，这里只把接口绑到实现上（含 TrackStore 的注入点：编排只认接口）。
+
+    @Provides
+    @Singleton
+    fun provideTrackStore(impl: TrackStoreImpl): TrackStore = impl
+
+    @Provides
+    @Singleton
+    fun provideLocationSource(impl: AndroidLocationSource): LocationSource = impl
+
+    @Provides
+    @Singleton
+    fun provideTrackRepository(impl: TrackRepositoryImpl): TrackRepository = impl
 
     // ---- 文件通道（A3）：收件箱与 FTP 状态机 ----
 

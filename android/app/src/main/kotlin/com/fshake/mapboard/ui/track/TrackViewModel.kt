@@ -1,0 +1,721 @@
+package com.fshake.mapboard.ui.track
+
+import androidx.lifecycle.ViewModel
+import com.fshake.mapboard.R
+import com.fshake.mapboard.data.track.TrackServiceLauncher
+import com.fshake.mapboard.domain.error.TrackError
+import com.fshake.mapboard.domain.error.TrackNotice
+import com.fshake.mapboard.domain.model.SpeedScale
+import com.fshake.mapboard.domain.model.TrackPoint
+import com.fshake.mapboard.domain.model.TrackSession
+import com.fshake.mapboard.domain.model.TrackSessionState
+import com.fshake.mapboard.domain.model.TrackStatus
+import com.fshake.mapboard.domain.repo.MapRepository
+import com.fshake.mapboard.domain.repo.TrackDeleteResult
+import com.fshake.mapboard.domain.repo.TrackExportResult
+import com.fshake.mapboard.domain.repo.TrackFinishResult
+import com.fshake.mapboard.domain.repo.TrackLoadResult
+import com.fshake.mapboard.domain.repo.TrackRepository
+import com.fshake.mapboard.domain.repo.TrackStartResult
+import com.fshake.mapboard.domain.repo.TrackStopResult
+import com.fshake.mapboard.domain.track.SpeedSmoother
+import com.fshake.mapboard.domain.track.TrackColorScale
+import com.fshake.mapboard.domain.track.TrackMath
+import com.fshake.mapboard.domain.usecase.DeleteTrackUseCase
+import com.fshake.mapboard.domain.usecase.ExportTrackUseCase
+import com.fshake.mapboard.domain.usecase.FindUnfinishedTrackUseCase
+import com.fshake.mapboard.domain.usecase.FinishLeftoverTrackUseCase
+import com.fshake.mapboard.domain.usecase.ListTracksUseCase
+import com.fshake.mapboard.domain.usecase.LoadTrackUseCase
+import com.fshake.mapboard.domain.usecase.ResumeTrackUseCase
+import com.fshake.mapboard.domain.usecase.StartTrackUseCase
+import com.fshake.mapboard.domain.usecase.StopTrackUseCase
+import com.fshake.mapboard.ui.UiText
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import timber.log.Timber
+
+/**
+ * 轨迹：记录、停止、未结束会话、历史叠加与导出。
+ *
+ * 只做“把动作转给领域、把状态翻译成界面能用的形状”：读写库、生成文件、过滤点全在
+ * `:data` 的 `TrackRepository` 里，本类不碰 SQLite、不碰 Esri 类型。
+ *
+ * **记录中的叠加层追加**：`TrackRepository.stats` 里没有逐点坐标，只有汇总；逐点数据来自
+ * `acceptedPoint`——它只发真的落库了的点。不能用 `marker`（原始采样）：那里面有被采点策略
+ * 丢掉的点，画出来会多出一条横跨几公里的假线，拿它算 km/h 还会让色带两端飞到几百万
+ * （模拟轨迹实测到过 7,265,700 km/h）。走 `acceptedPoint` 之后，实时线就是库里那些点，
+ * `startsSegment` 也现成可用于断线。
+ */
+@HiltViewModel
+class TrackViewModel @Inject constructor(
+    private val repository: TrackRepository,
+    private val serviceLauncher: TrackServiceLauncher,
+    private val mapRepository: MapRepository,
+) : ViewModel() {
+
+    private val colorScale = TrackColorScale()
+
+    private val startUseCase = StartTrackUseCase(repository)
+    private val stopUseCase = StopTrackUseCase(repository)
+    private val resumeUseCase = ResumeTrackUseCase(repository)
+    private val finishLeftoverUseCase = FinishLeftoverTrackUseCase(repository)
+    private val listUseCase = ListTracksUseCase(repository)
+    private val loadUseCase = LoadTrackUseCase(repository)
+    private val deleteUseCase = DeleteTrackUseCase(repository)
+    private val exportUseCase = ExportTrackUseCase(repository)
+    private val findUnfinishedUseCase = FindUnfinishedTrackUseCase(repository)
+
+    private val _state = MutableStateFlow(TrackUiState(legend = colorScale.legendColors()))
+    val state: StateFlow<TrackUiState> = _state.asStateFlow()
+
+    /**
+     * 协程作用域，不用 `viewModelScope`。
+     *
+     * 与 `FilesViewModel` 同一个理由：`viewModelScope` 固定在 `Dispatchers.Main`，本工程没有
+     * kotlinx-coroutines-test，纯 JVM 单测里主调度器不可用，任何 `launch` 都会直接抛
+     * `IllegalStateException`。Unconfined 下状态写 StateFlow 本来就线程安全，界面点按钮时就地
+     * 跑到第一个挂起点，单测里则整段同步完成；生命周期与 `viewModelScope` 一致，在 [onCleared] 取消。
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+    /** 本次叠加（记录或刚打开的历史轨迹）经过的速度样本，km/h；色带两端据此算分位。 */
+    private val speedsKmh = mutableListOf<Double>()
+
+    /** 着色前的 3 点滑动均值：GPS 报的速度逐点抖，直接映射色级会在线上刷出细条纹。 */
+    private val speedSmoother = SpeedSmoother(SPEED_SMOOTH_WINDOW)
+
+    /** 当前色带；样本不够时用 [FALLBACK_SCALE]，保证第一分钟也有颜色而不是全 0 级。 */
+    private var currentScale: SpeedScale = FALLBACK_SCALE
+
+    /** 上一个落库的点，用于 `speedMps` 缺失时按位移/时间补算速度。 */
+    private var lastPoint: TrackPoint? = null
+
+    /** 上一次已经追加到叠加层的点时刻，防止 StateFlow 的当前值在订阅时被重复追加。 */
+    private var lastAppendedTime: Instant? = null
+
+    /** 正在记录的那条会话 id；用来判断当前叠加是不是“实时线”。 */
+    private var liveSessionId: Long? = null
+
+    init {
+        // StateFlow 订阅时会立刻发一次当前值：那不是“新采样”，不能当成新点追加
+        val latest = repository.acceptedPoint.value
+        lastPoint = latest
+        lastAppendedTime = latest?.timeUtc
+        collectRepository()
+        scope.launch { loadInitial() }
+    }
+
+    /** 面板打开时调用：记录中列表里会多出正在写的那一行，未结束会话也可能刚被别处改掉。 */
+    fun onOpened() {
+        scope.launch {
+            refreshSessions()
+            if (_state.value.session is TrackSessionState.Recording) {
+                return@launch
+            }
+            // 先取再写：update 的 lambda 可能被重试，不能在里面做一次磁盘读
+            val leftover = findLeftover()?.toRow()
+            _state.update { it.copy(leftover = leftover) }
+        }
+    }
+
+    fun start() {
+        if (_state.value.busy) {
+            return
+        }
+        // 同一时间只允许一个 recording 会话：先让用户决定旧的怎么办，不要直接开
+        if (_state.value.leftover != null) {
+            _state.update { it.copy(pendingStartBlocked = true) }
+            return
+        }
+        launchAction {
+            when (val result = startUseCase.run()) {
+                TrackStartResult.Started -> {
+                    beginLiveOverlay()
+                    val live = repository.session.value as? TrackSessionState.Recording
+                    if (live != null) {
+                        _state.update { it.copy(selectedId = live.session.id) }
+                    }
+                    if (!serviceLauncher.start()) {
+                        // 没有前台身份的记录随时会被系统掐断，留着它只会写出一段没人认领的轨迹：
+                        // 就地收尾（会话落库、状态回 Idle），再把错误报给用户（计划 §7 E10）
+                        abandonAfterServiceFailure()
+                        _state.update { it.copy(error = TrackError.ServiceStartFailed) }
+                    }
+                    refreshSessions()
+                }
+
+                // 已经在记录（例如通知栏先开过）不算错误，状态流本来就会把按钮切过去
+                TrackStartResult.AlreadyRecording -> Unit
+
+                is TrackStartResult.Failed -> _state.update { it.copy(error = result.error) }
+            }
+        }
+    }
+
+    fun stop() {
+        if (_state.value.busy) {
+            return
+        }
+        launchAction {
+            val result = stopUseCase.run()
+            // 无论收尾成败都把前台服务停掉：留着一个“正在记录”的通知比失败本身更糟
+            serviceLauncher.stop()
+            when (result) {
+                is TrackStopResult.Stopped -> {
+                    _state.update { it.copy(leftover = null) }
+                    // 一个点连不成轨迹：仓储定稿了会话但没生成文件，按 E4 告诉用户，
+                    // 而不是让列表里多一条 0 点的“正常轨迹”
+                    if (!result.gpxWritten && result.session.stats.pointCount < 2) {
+                        _state.update { it.copy(error = TrackError.NothingRecorded) }
+                    }
+                    refreshSessions()
+                }
+
+                TrackStopResult.Nothing -> Unit
+
+                is TrackStopResult.Failed -> _state.update { it.copy(error = result.error) }
+            }
+        }
+    }
+
+    fun resume() {
+        if (_state.value.busy) {
+            return
+        }
+        launchAction {
+            _state.update { it.copy(pendingStartBlocked = false) }
+            when (val result = resumeUseCase.run()) {
+                TrackStartResult.Started -> {
+                    _state.update { it.copy(leftover = null) }
+                    val live = repository.session.value as? TrackSessionState.Recording
+                    if (live != null) {
+                        // 续记要把已经写进库的点先画出来，否则地图上只有续记之后的那一小段
+                        showLoadedSession(live.session.id)
+                    } else {
+                        beginLiveOverlay()
+                    }
+                    if (!serviceLauncher.start()) {
+                        abandonAfterServiceFailure()
+                        _state.update { it.copy(error = TrackError.ServiceStartFailed) }
+                    }
+                }
+
+                TrackStartResult.AlreadyRecording -> Unit
+
+                is TrackStartResult.Failed -> _state.update { it.copy(error = result.error) }
+            }
+        }
+    }
+
+    /**
+     * 前台服务起不来时，把刚开的会话就地收尾。
+     *
+     * 不叫 `stop()`：`stop()` 有 busy 守卫，而这里已经在 `launchAction` 里跑着，调它会直接返回。
+     * 收尾失败也不额外报错——用户要看到的是“服务起不来”这一条。
+     */
+    private suspend fun abandonAfterServiceFailure() {
+        serviceLauncher.stop()
+        try {
+            stopUseCase.run()
+        } catch (e: Exception) {
+            Timber.w(e, "服务启动失败后收尾会话失败")
+        }
+    }
+
+    fun finishLeftover() {
+        if (_state.value.busy) {
+            return
+        }
+        launchAction {
+            _state.update { it.copy(pendingStartBlocked = false) }
+            when (val result = finishLeftoverUseCase.run()) {
+                is TrackFinishResult.Finished -> {
+                    _state.update { it.copy(leftover = null) }
+                    if (!result.gpxWritten && result.session.stats.pointCount < 2) {
+                        _state.update { it.copy(error = TrackError.NothingRecorded) }
+                    }
+                    refreshSessions()
+                }
+
+                is TrackFinishResult.Failed -> _state.update { it.copy(error = result.error) }
+            }
+        }
+    }
+
+    /** 打开一条轨迹的叠加：读点、按速度算色级、重建叠加层，同时把统计换成这条轨迹的。 */
+    fun select(id: Long) {
+        if (_state.value.busy) {
+            return
+        }
+        launchAction { showLoadedSession(id) }
+    }
+
+    /**
+     * 隐藏当前的轨迹叠加。
+     *
+     * 清叠加是挂起函数（要在主线程动 Esri 图形），所以这里起一个协程；界面上的“已隐藏”
+     * 立刻生效，不必等地图那一步。
+     */
+    fun hideTrack() {
+        _state.update {
+            it.copy(
+                selectedId = null,
+                legendRange = null,
+                message = UiText.Literal(TrackNotice.Hidden.userMessage()),
+            )
+        }
+        scope.launch {
+            try {
+                mapRepository.clearTrack()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 地图还没挂上时清叠加会抛，但界面状态仍要回到“没有叠加”
+                Timber.w(e, "清除轨迹叠加失败")
+            }
+        }
+    }
+
+    fun delete(id: Long) {
+        val recording = _state.value.session as? TrackSessionState.Recording
+        if (recording?.session?.id == id) {
+            _state.update { it.copy(message = UiText.Res(R.string.track_delete_recording)) }
+            return
+        }
+        launchAction {
+            when (val result = deleteUseCase.run(id)) {
+                TrackDeleteResult.Deleted -> {
+                    if (_state.value.selectedId == id) {
+                        try {
+                            mapRepository.clearTrack()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Timber.w(e, "清除已删除轨迹的叠加失败")
+                        }
+                        _state.update { it.copy(selectedId = null, legendRange = null) }
+                    }
+                    if (_state.value.leftover?.id == id) {
+                        _state.update { it.copy(leftover = null) }
+                    }
+                    refreshSessions()
+                }
+
+                is TrackDeleteResult.Failed -> _state.update {
+                    it.copy(message = UiText.Literal(result.error.userMessage()))
+                }
+            }
+        }
+    }
+
+    /** 导出到系统文件选择器给的 uri；[uri] 由宿主拿到后再传进来，ViewModel 不碰 SAF。 */
+    fun export(id: Long, uri: String) {
+        if (_state.value.busy) {
+            return
+        }
+        launchAction {
+            when (val result = exportUseCase.run(id, uri)) {
+                TrackExportResult.Exported -> _state.update {
+                    it.copy(message = UiText.Literal(TrackNotice.Exported.userMessage()))
+                }
+
+                // 导出失败不需要用户做决定（换个位置重试即可），走一次性提示而不是对话框
+                is TrackExportResult.Failed -> _state.update {
+                    it.copy(message = UiText.Literal(result.error.userMessage()))
+                }
+            }
+        }
+    }
+
+    /**
+     * 重试生成 GPX。
+     *
+     * 只对“已结束但文件没落盘”的会话有意义（磁盘满、导出中断留下的那种）。生成成功会
+     * 刷新列表让“未生成文件”标签消失；仍失败就保留标签并给一次性提示，不弹对话框——
+     * 用户能做的只有“再点一次”或“先清点空间”。
+     */
+    fun retryGpx(id: Long) {
+        val row = _state.value.sessions.firstOrNull { it.id == id }
+        if (row == null || !row.gpxMissing) {
+            return
+        }
+        launchAction {
+            when (val result = repository.retryGpx(id)) {
+                is TrackFinishResult.Finished -> {
+                    // 文件仍没生成：仓储已经投递了 GpxPending（“可在列表里重试”），
+                    // 这里再拼一句“未生成文件”只会盖掉那条更具体的提示
+                    if (!result.gpxWritten && result.session.stats.pointCount < 2) {
+                        _state.update { it.copy(error = TrackError.NothingRecorded) }
+                    }
+                    refreshSessions()
+                }
+
+                is TrackFinishResult.Failed -> _state.update { it.copy(error = result.error) }
+            }
+        }
+    }
+
+    /**
+     * 跟随开关。
+     *
+     * `MapRepository` 接口上没有跟随（`LocationDisplay.autoPanMode` 是 Esri 类型），所以这里
+     * 只翻转状态。宿主把它桥到 `MapViewModel.setFollowEnabled`（该方法已存在）即可生效。
+     * 停止记录时本类会自动把 [TrackUiState.follow] 置回 false。
+     */
+    fun toggleFollow() {
+        _state.update { it.copy(follow = !it.follow) }
+    }
+
+    /**
+     * 把定位显示那边的真实跟随状态同步回来。
+     *
+     * 用户在地图上拖一把，Esri 会自己把 `autoPanMode` 退回 `Off`——如果开关只往下发不往上读，
+     * 界面会一直显示“跟随中”，而地图早就不跟了，用户得先关再开才能恢复。
+     */
+    fun syncFollow(enabled: Boolean) {
+        if (_state.value.follow == enabled) {
+            return
+        }
+        _state.update { it.copy(follow = enabled) }
+    }
+
+    fun dismissBlocked() {
+        _state.update { it.copy(pendingStartBlocked = false) }
+    }
+
+    /**
+     * 宿主在“FINE 没拿到”时调用。
+     *
+     * 权限申请发生在 Compose 层（ViewModel 不碰 Context），但文案与“去设置”的引导
+     * 属于业务判定，所以由这里落成 [TrackError.FinePermissionMissing] 让界面统一弹 E1。
+     */
+    fun onLocationPermissionDenied() {
+        _state.update { it.copy(error = TrackError.FinePermissionMissing) }
+    }
+
+    /**
+     * 宿主在“通知权限被拒”时调用。
+     *
+     * 记录照常（前台服务不需要通知权限也能跑），但用户看不到常驻通知，也就看不到通知栏里的
+     * “停止”——这必须说出来，否则他只会觉得“通知没出来，可能没在记”。
+     */
+    fun onNotificationDenied() {
+        _state.update { it.copy(message = UiText.Literal(TrackNotice.NotificationDenied.userMessage())) }
+    }
+
+    fun dismissMessage() {
+        _state.update { it.copy(message = null) }
+    }
+
+    fun dismissError() {
+        _state.update { it.copy(error = null) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        scope.cancel()
+    }
+
+    private fun collectRepository() {
+        scope.launch {
+            repository.session.collect { onSessionChanged(it) }
+        }
+        scope.launch {
+            repository.stats.collect { stats ->
+                // 记录中打开别的历史轨迹：面板要显示那条轨迹的统计，别被实时数字盖掉；
+                // 但浮条是“正在记录”的唯一指示，永远读实时统计（liveStats）。
+                val showLive = !isViewingAnotherTrack()
+                _state.update {
+                    it.copy(liveStats = stats, stats = if (showLive) stats else it.stats)
+                }
+                if (showLive && stats != null) {
+                    updateLegend()
+                }
+            }
+        }
+        scope.launch {
+            repository.acceptedPoint.collect { onAccepted(it) }
+        }
+        scope.launch {
+            repository.notice.collect { notice ->
+                if (notice != null) {
+                    // 库写不进去了需要用户处理（E11），按对话框而不是一次性提示呈现
+                    if (notice is TrackNotice.DatabaseFailed) {
+                        _state.update { it.copy(error = TrackError.DatabaseFailed(notice.detail)) }
+                    } else {
+                        _state.update { it.copy(message = UiText.Literal(notice.userMessage())) }
+                    }
+                    // 提示只该弹一次：取走，避免每次重建面板都重弹
+                    repository.dismissNotice()
+                    if (notice == TrackNotice.GpxPending) {
+                        refreshSessions()
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadInitial() {
+        refreshSessions()
+        if (_state.value.session is TrackSessionState.Recording) {
+            return
+        }
+        val leftover = findLeftover()?.toRow()
+        _state.update { it.copy(leftover = leftover) }
+    }
+
+    /**
+     * 找未结束会话。
+     *
+     * 读失败只记日志、不弹对话框：进 App 时数据库偶发打不开不该把整页挡住，列表为空
+     * 也不影响开始新记录（真写不进去时 `start()` 会带出数据库错误）。
+     */
+    private suspend fun findLeftover(): TrackSession? = try {
+        findUnfinishedUseCase.run()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.w(e, "查找未结束轨迹失败")
+        null
+    }
+
+    /** 重读历史列表；读失败保留上一次的列表，别把“读不到”显示成“没有轨迹”。 */
+    private suspend fun refreshSessions() {
+        try {
+            val rows = listUseCase.run().map { it.toRow() }
+            _state.update { it.copy(sessions = rows) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "读取轨迹列表失败")
+        }
+    }
+
+    private fun onSessionChanged(session: TrackSessionState) {
+        val recording = session as? TrackSessionState.Recording
+        if (recording != null) {
+            if (liveSessionId != recording.session.id) {
+                liveSessionId = recording.session.id
+                // 新会话或被续记的会话：叠加层就是它，别继续挂在上一条历史上
+                _state.update { it.copy(selectedId = recording.session.id, leftover = null) }
+            }
+        } else if (liveSessionId != null && session is TrackSessionState.Idle) {
+            liveSessionId = null
+            // 会话在自己没收尾的情况下直接回到 Idle（库写失败、定位被系统掐掉）：前台服务还亮着
+            // “正在记录”的通知，而记录其实已经停了。这里补一刀，保证“停记录 = 通知消失”。
+            // 只在 Idle 上做：`Stopping` 是正常收尾的中间态，那时 GPX 还没写完，撤掉前台身份
+            // 会让写文件那一段失去保护（计划 §3.3 的顺序是“写文件 → 再停服务”）。
+            serviceLauncher.stop()
+        }
+        _state.update { current ->
+            current.copy(
+                session = session,
+                // 停止后不再跟随：跟着一个已经停下的位置没有意义，还会让用户以为还在定位
+                follow = if (recording != null) current.follow else false,
+                leftover = if (recording != null) {
+                    current.leftover?.takeIf { it.id != recording.session.id }
+                } else {
+                    current.leftover
+                },
+            )
+        }
+    }
+
+    /**
+     * 有一个点落库了。
+     *
+     * 只在“叠加层就是正在记录的会话”时追加：记录中打开别的历史轨迹时若还往里加点，
+     * 两条线的点会混成一条。此时点仍会写库，重新选中正在记录的那一行就会从库里重建。
+     */
+    private suspend fun onAccepted(point: TrackPoint?) {
+        if (point == null) {
+            return
+        }
+        val previous = lastPoint
+        lastPoint = point
+        if (point.timeUtc == lastAppendedTime) {
+            return
+        }
+        val recording = _state.value.session as? TrackSessionState.Recording ?: return
+        if (_state.value.selectedId != recording.session.id) {
+            return
+        }
+        lastAppendedTime = point.timeUtc
+        // 分段起点上不能拿上一点算速度：两个来源（或崩溃前后的两段）之间的位移除以间隔
+        // 会得到几百上千 km/h，那一点被涂成最快档，还会污染随后两点的平滑窗口。
+        // 领域侧 TrackStatsAccumulator 对分段起点同样跳过速度与距离，这里保持同一口径。
+        val kmh = speedKmh(point, if (point.startsSegment) null else previous)
+        speedsKmh += kmh
+        val level = colorScale.level(speedSmoother.add(kmh), currentScale)
+        try {
+            mapRepository.appendTrackPoint(point.asGeoPoint(), level, point.startsSegment)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // 这里抛出去会把这个收集协程整个带走，之后再也不会有实时线；记日志继续
+            Timber.w(e, "追加轨迹点失败")
+        }
+    }
+
+    /** 读一条轨迹并把它变成叠加层；历史打开与续记共用。 */
+    private suspend fun showLoadedSession(id: Long) {
+        when (val result = loadUseCase.run(id)) {
+            is TrackLoadResult.Loaded -> {
+                val points = result.geometry.points
+                // 分段起点上不拿上一点算速度（同 onAccepted：跨来源的位移不是速度）
+                val speeds = points.indices.map { index ->
+                    val point = points[index]
+                    speedKmh(point, if (point.startsSegment) null else points.getOrNull(index - 1))
+                }
+                // 与实时路径同一口径：映射色级前先过 3 点滑动均值。少了这一步，同一条轨迹
+                // “记录中”是平滑后的颜色，“重新打开”是原始抖动颜色，看着像两条不同的轨迹。
+                val smoother = SpeedSmoother(SPEED_SMOOTH_WINDOW)
+                val smoothed = speeds.map { smoother.add(it) }
+                val scale = colorScale.scale(smoothed)
+                currentScale = scale
+                speedsKmh.clear()
+                speedsKmh.addAll(smoothed)
+                speedSmoother.reset()
+                val levels = smoothed.map { colorScale.level(it, scale) }
+                // 分段起点要一起交出去：库里那两个来源的点之间差着几公里，连起来是假线
+                mapRepository.showTrack(
+                    points.map { it.asGeoPoint() },
+                    levels,
+                    points.map { it.startsSegment },
+                )
+                _state.update {
+                    it.copy(
+                        selectedId = id,
+                        stats = result.geometry.stats,
+                        legend = colorScale.legendColors(),
+                        // 一个点算不出速度分布，图例先不显示，免得写一个 0.0 – 1.0 的假区间
+                        legendRange = if (points.size >= 2) scale.minKmh..scale.maxKmh else null,
+                    )
+                }
+            }
+
+            // 打不开一条轨迹不该改变当前叠加（计划 E7），用一次性提示而不是对话框
+            is TrackLoadResult.Failed -> _state.update {
+                it.copy(message = UiText.Literal(result.error.userMessage()))
+            }
+        }
+    }
+
+    /** 新记录开始：清掉上一条叠加与上一条速度分布，从空线重新长。 */
+    private suspend fun beginLiveOverlay() {
+        speedsKmh.clear()
+        speedSmoother.reset()
+        currentScale = FALLBACK_SCALE
+        // lastPoint 也要清：留着上一条会话（或刚看过的历史轨迹）的最后一点，新会话首点若没有
+        // speedMps，就会拿“两条轨迹之间”的位移算速度，首点的颜色与图例都被污染
+        lastPoint = null
+        lastAppendedTime = null
+        _state.update { it.copy(stats = null, liveStats = null, legendRange = null) }
+        try {
+            mapRepository.clearTrack()
+        } catch (e: Exception) {
+            Timber.w(e, "重置轨迹叠加失败")
+        }
+    }
+
+    /** 速度分布变了就重算色带两端，图例跟着走；记录中每接受一个点都会到这里。 */
+    private fun updateLegend() {
+        if (speedsKmh.isEmpty()) {
+            return
+        }
+        val scale = colorScale.scale(speedsKmh)
+        currentScale = scale
+        _state.update {
+            it.copy(
+                legend = colorScale.legendColors(),
+                legendRange = scale.minKmh..scale.maxKmh,
+            )
+        }
+    }
+
+    /**
+     * 当前叠加的是不是“别的”轨迹。
+     *
+     * 记录中用户可能点开一条历史轨迹看统计；此时实时 stats 不该覆盖它。selectedId 为 null
+     * （没有叠加）不算“别的”，因为那只是地图上没画线，统计仍应继续刷新。
+     */
+    private fun isViewingAnotherTrack(): Boolean {
+        val live = (_state.value.session as? TrackSessionState.Recording)?.session?.id ?: return false
+        val selected = _state.value.selectedId ?: return false
+        return selected != live
+    }
+
+    /**
+     * 所有会碰仓储的动作走同一个入口：统一置忙、兜底异常、复位忙标记。
+     *
+     * 兜底映射成 [TrackError.DatabaseFailed] 是因为这些操作最终都落在轨迹库上；地图侧的
+     * 异常也会被这里接住，至少不会让按钮永久停在加载态。
+     */
+    private fun launchAction(block: suspend () -> Unit) {
+        if (_state.value.busy) {
+            return
+        }
+        scope.launch {
+            _state.update { it.copy(busy = true) }
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "轨迹操作失败")
+                _state.update { it.copy(error = TrackError.DatabaseFailed(e.message.orEmpty())) }
+            } finally {
+                _state.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    private fun TrackSession.toRow(): TrackRowUi = TrackRowUi(
+        id = id,
+        name = name,
+        startedText = formatTrackTime(startedAtUtc.toEpochMilli()),
+        pointCount = stats.pointCount,
+        distanceMeters = stats.distanceMeters,
+        durationMillis = stats.durationMillis,
+        unfinished = status == TrackStatus.RECORDING,
+        // 少于两颗点是按 E4 刻意不生成文件的，不算“文件缺失”：否则列表会给一个永远
+        // 重试成功的出口（retryGpx 对 <2 点直接返回失败）
+        gpxMissing = status == TrackStatus.COMPLETED && gpxFile == null && stats.pointCount >= 2,
+    )
+
+    /**
+     * 一个点的速度（km/h）：优先用库里/系统报的值，缺了就按相邻两点的位移与时间补算。
+     *
+     * 历史点与实时点共用同一条规则——两条路径算出不同的速度会让同一条轨迹在记录中与
+     * 重新打开后颜色不一样。
+     */
+    private fun speedKmh(point: TrackPoint, previous: TrackPoint?): Double {
+        val mps = point.speedMps ?: previous?.let { TrackMath.speedMps(it, point) }
+        return (mps ?: 0.0) * MPS_TO_KMH
+    }
+
+    private companion object {
+        const val MPS_TO_KMH = 3.6
+
+        /** 与计划里的 `SPEED_SMOOTH_POINTS` 一致：2 s 采样约 6 s 窗口，再长会把真实加减速抹平。 */
+        const val SPEED_SMOOTH_WINDOW = 3
+
+        /**
+         * 色带兜底：样本不足 30 点时 `TrackColorScale` 也会给出类似区间，这里只是第一帧的
+         * 占位（此时还没有任何样本），让首个点就有颜色可用。
+         */
+        val FALLBACK_SCALE = SpeedScale(minKmh = 0.0, maxKmh = 10.0)
+    }
+}

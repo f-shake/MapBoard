@@ -3,6 +3,7 @@ package com.fshake.mapboard.ui
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import android.content.Context
 
 /**
  * 一条待显示的文案。
@@ -28,5 +29,16 @@ fun UiText.resolve(): String = when (this) {
         stringResource(id, *args.toTypedArray())
     }
 
+    is UiText.Literal -> value
+}
+
+/**
+ * 非 Compose 环境（通知、Service）用的取文案：与 [resolve] 同一个口径。
+ *
+ * 通知栏里也要显示里程与单位，而它拿不到 `stringResource`；把这一份口径放在这里，
+ * 通知就不用再自己拼一遍“m / km”。
+ */
+fun UiText.resolve(context: Context): String = when (this) {
+    is UiText.Res -> context.getString(id, *args.toTypedArray())
     is UiText.Literal -> value
 }

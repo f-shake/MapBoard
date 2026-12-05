@@ -4,11 +4,13 @@ import com.fshake.mapboard.BuildConfig
 import com.fshake.mapboard.BuildInfo
 import com.fshake.mapboard.data.AppFiles
 import com.fshake.mapboard.data.ftpserver.FtpServiceLauncher
+import com.fshake.mapboard.data.track.TrackServiceLauncher
 import com.fshake.mapboard.logging.CrashReportStore
 import com.fshake.mapboard.logging.CrashReporter
 import com.fshake.mapboard.logging.FileLogTree
 import com.fshake.mapboard.logging.LogFiles
 import com.fshake.mapboard.service.AndroidFtpServiceLauncher
+import com.fshake.mapboard.service.AndroidTrackServiceLauncher
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -57,4 +59,8 @@ object AppModule {
     @Provides
     @Singleton
     fun provideFtpServiceLauncher(impl: AndroidFtpServiceLauncher): FtpServiceLauncher = impl
+
+    @Provides
+    @Singleton
+    fun provideTrackServiceLauncher(impl: AndroidTrackServiceLauncher): TrackServiceLauncher = impl
 }

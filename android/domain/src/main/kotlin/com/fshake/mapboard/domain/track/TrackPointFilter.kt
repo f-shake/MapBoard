@@ -1,0 +1,327 @@
+package com.fshake.mapboard.domain.track
+
+import com.fshake.mapboard.domain.model.LocationSample
+import java.time.Instant
+import kotlin.math.max
+
+/**
+ * 采点策略：决定一个原始采样要不要落库。
+ *
+ * 为什么不是“固定 2 米 + 2 秒”就够：精度 30 米时，静止漂移很容易走出 5～10 米，
+ * 按固定阈值全都会记下来，画出来是一条毛刺线。所以最小位移跟精度挂钩——
+ * 精度越差，要求走得越远才算“真的动了”。
+ *
+ * 为什么“上一个点”要按 provider 分开记：D91 之后我们同时注册 fused/gps/network，
+ * 同一时刻会有两个来源交替回调，彼此相距几公里。若共用一个锚点，每次切换都是一次
+ * “瞬移”，过滤器会把所有点都判成漂移（设备实测：六分钟只记下 2 个点）。按来源各记
+ * 各的锚点后，谁在真的移动，谁的点就能留下。
+ *
+ * **为什么还要“来源粘滞”**：只按 provider 分锚点还不够。三个来源都在真报位置时，
+ * 各自都过得掉自己的门限，落库的点会天然交替（A、B、A、B……），而“换来源就要断段”
+ * 会把**每一颗**点都标成分段起点——统计跳过每一次距离（里程恒为 0）、叠加层每段只有
+ * 一个点（一条线都画不出来）。所以同一时刻只认一个来源：
+ *
+ * - 优先级 `gps` > `fused` > `network` > 其它；
+ * - 高优先级来源还在供数（[providerHoldMs] 内有采样，**被拒的也算**）时，低优先级的
+ *   采样一律不参与记录，只用来画蓝点；
+ * - 高优先级来源断供超过 [providerHoldMs]，低优先级接手——这时才算一次真正的来源切换，
+ *   标成新分段，把两个来源之间的差值排除在里程之外。
+ *
+ * 代价：优先来源精度变差时不会自动让位给更准的另一个来源（例如 gps 90 m、fused 8 m 时
+ * 仍然记 gps）。这是刻意的——按精度动态换源会在两个都“合理”的来源之间来回跳，
+ * 那正是本类要压住的问题；真遇到这种情况应当由 [maxAccuracyMeters] 把差来源整体挡掉。
+ */
+class TrackPointFilter(
+    private val minIntervalMs: Long = 2_000L,
+    private val minDistanceMeters: Double = 2.0,
+    private val maxAccuracyMeters: Float = 100f,
+    private val maxPlausibleSpeedMps: Double = 40.0,
+    private val stationaryWindow: Int = 5,
+    private val stationarySpreadMeters: Double = 5.0,
+    private val stationaryNetMeters: Double = 4.0,
+    private val stationaryExitMeters: Double = 10.0,
+    private val providerHoldMs: Long = 15_000L,
+    /**
+     * 优先于内置优先级的来源名，按给定顺序排在 `gps` 之前。
+     *
+     * 只有一个用途：调试注入器开的是一个自定义 test provider（`mapboard_debug`），内置
+     * 优先级认不出它，会把它排到最后。模拟器上 `gps`/`fused` 一直报同一个加州坐标、
+     * 每秒都在回调，于是注入的真实轨迹会被粘滞规则**永久饿死**——实测 100 秒 0 个点。
+     * 真实设备上不存在这个 provider，传空列表即可。
+     */
+    private val preferredProviders: List<String> = emptyList(),
+) {
+
+    /** 每个来源各自的锚点。 */
+    private val lastByProvider = mutableMapOf<String, LocationSample>()
+
+    /** 每个来源最近一次上报的时刻；**被拒的采样也算**，它证明这个来源还活着。 */
+    private val arrivalByProvider = mutableMapOf<String, Instant>()
+
+    /** 最近接受的点，用来判“是不是在原地打转”。 */
+    private val recent = ArrayDeque<LocationSample>()
+
+    /** 停留锚点：一旦判定为停留，只有走出 [stationaryExitMeters] 才继续记。 */
+    private var stationaryAnchor: LocationSample? = null
+
+    /** 上一次接受的点来自哪个来源；用来告诉调用方“这里要重设距离基准”。 */
+    private var lastAcceptedProvider: String? = null
+
+    /** 整条会话最后接受的点，用来挡“来源之间差了几千公里”的假点。 */
+    private var lastAccepted: LocationSample? = null
+
+    /** 是否已经正式开了记录（见下方“第一颗点要确认”的说明）。 */
+    private var sessionStarted = false
+
+    fun offer(sample: LocationSample): TrackPointDecision {
+        val accuracy = sample.accuracyMeters
+        // 100 m 的定位对轨迹没有意义（大致位置、基站定位就这个量级），到界即丢。
+        if (accuracy != null && accuracy >= maxAccuracyMeters) {
+            return TrackPointDecision.rejected(RejectReason.INACCURATE)
+        }
+
+        // 先记“这个来源还活着”。放在最前面是有意的：即使这颗采样因为太近、静止或精度
+        // 被丢，它仍然证明优先来源在供数，低优先级的来源就不该趁机接手。
+        arrivalByProvider[sample.provider] = sample.timeUtc
+
+        val active = activeProvider(sample.timeUtc)
+        if (active != null && active != sample.provider) {
+            // 更好的来源正在供数：这颗只用来画蓝点，不参与记录，也不动它的锚点——
+            // 断供后接手时，锚点还停在断供前的位置，第一颗会因“瞬移”被丢一次、
+            // 顺手把锚点挪过来，于是正好在切换处留下一个干净的分段起点。
+            return TrackPointDecision.rejected(RejectReason.INACTIVE_PROVIDER)
+        }
+
+        val previous = lastByProvider[sample.provider]
+        if (previous != null) {
+            val deltaMillis = sample.timeUtc.toEpochMilli() - previous.timeUtc.toEpochMilli()
+            // 时间不单调：系统改过时间，或者同一来源回来的顺序乱了。整段不可信。日志见调用方。
+            if (deltaMillis <= 0L) return TrackPointDecision.rejected(RejectReason.TIME_WENT_BACKWARDS)
+
+            val distance = TrackMath.distanceMeters(
+                previous.latitude,
+                previous.longitude,
+                sample.latitude,
+                sample.longitude,
+            )
+            // 隐含速度离谱：144 km/h 以上几乎只能是坐标跳变（同一来源也会跳，例如隧道出口）。
+            // 丢掉这一颗，但把锚点挪到新位置——否则之后每一颗相对旧锚点都还是“瞬移”。
+            if (distance / (deltaMillis / 1000.0) > maxPlausibleSpeedMps) {
+                lastByProvider[sample.provider] = sample
+                return TrackPointDecision.rejected(RejectReason.IMPLAUSIBLE_SPEED)
+            }
+
+            // 精度越差，要求走得越远才算“真的动了”。系数取 0.3 而不是 0.6：设备上实测
+            // 精度 5 m、步行 1.4 m/s、2 秒一个点时，0.6 会把门槛抬到 3 m，慢走的点几乎全被
+            // 丢掉（一步只有 2.8 m）。0.3 在精度 5 m 时回落到最小位移 2 m，精度 30 m 时是 9 m。
+            val threshold = max(minDistanceMeters, (accuracy ?: 0f).toDouble() * ACCURACY_DISTANCE_FACTOR)
+            if (distance < threshold) return TrackPointDecision.rejected(RejectReason.TOO_CLOSE)
+            // 又近又密才丢：只按时间判断会把长时间停留的点全丢掉，看不出“在这停过”。
+            if (deltaMillis < minIntervalMs && distance < 10.0) {
+                return TrackPointDecision.rejected(RejectReason.TOO_CLOSE)
+            }
+
+            if (isStationary(sample)) return TrackPointDecision.rejected(RejectReason.STATIONARY)
+        }
+
+        // 整条会话的一致性：**另一个来源**报来的点若“相对上一个已接受的点”隐含速度超过人的
+        // 极限，它就不是同一次出行的延续。为什么必须按物理上限而不是时间窗口：模拟器上
+        // fused 一直报加州、gps 在杭州，注入结束 60 秒后那颗加州点就不再受“一分钟窗口”
+        // 保护，直接被收进库里——实测留下两颗 37.42/-122.08 的点，打开这条轨迹时缩放被
+        // 拉到整个世界。同一来源的远跳不在这里拦：那可能是隧道出口、也可能是一次真正的
+        // 位置切换，交给下面“按分段收下”的路径。
+        var jumpSegment = false
+        val sessionLast = lastAccepted
+        if (sessionLast != null && sample.provider != lastAcceptedProvider) {
+            val deltaMillis = sample.timeUtc.toEpochMilli() - sessionLast.timeUtc.toEpochMilli()
+            val distance = TrackMath.distanceMeters(
+                sessionLast.latitude,
+                sessionLast.longitude,
+                sample.latitude,
+                sample.longitude,
+            )
+            val impliedSpeed = distance / (deltaMillis / 1000.0).coerceAtLeast(1.0)
+            if (impliedSpeed > maxPlausibleSpeedMps) {
+                // 锚点仍要挪：否则这个来源之后每一颗相对旧锚点都还是“瞬移”
+                lastByProvider[sample.provider] = sample
+                return TrackPointDecision.rejected(RejectReason.IMPLAUSIBLE_SPEED)
+            }
+        } else if (sessionLast != null) {
+            // 同一来源却离上一个已接受的点很远：收下，但标成新分段，统计跳过这一跳
+            val distance = TrackMath.distanceMeters(
+                sessionLast.latitude,
+                sessionLast.longitude,
+                sample.latitude,
+                sample.longitude,
+            )
+            jumpSegment = distance > SESSION_JUMP_LIMIT_M
+        }
+
+        lastByProvider[sample.provider] = sample
+        // 第一颗点要“确认”过才落库：模拟器上 fused 会在记录开始时先报一个几千公里外的
+        // 静态点，若直接收下，地图上会从那个点拉一条跨半球的线。规则是同一个来源必须
+        // 连续两颗都通过检查（也就是真的在动）才正式开始。
+        if (!sessionStarted) {
+            if (previous == null) {
+                return TrackPointDecision.rejected(RejectReason.NEEDS_CONFIRMATION)
+            }
+            sessionStarted = true
+        }
+        val providerChanged = jumpSegment ||
+            (lastAcceptedProvider != null && lastAcceptedProvider != sample.provider)
+        if (providerChanged) {
+            // 换来源：停留判定也要从头开始，否则拿另一个来源的锚点判“没动”
+            recent.clear()
+            stationaryAnchor = null
+        }
+        lastAcceptedProvider = sample.provider
+        lastAccepted = sample
+        stationaryAnchor?.let { if (!isInsideAnchor(sample)) stationaryAnchor = null }
+        recent.addLast(sample)
+        while (recent.size > stationaryWindow) recent.removeFirst()
+        return TrackPointDecision(accepted = true, providerChanged = providerChanged)
+    }
+
+    /** 只看要不要落库，不看来源变化（单测与简单调用方用）。 */
+    fun accept(sample: LocationSample): Boolean = offer(sample).accepted
+
+    /** 清空历史，开始新会话时用。 */
+    fun reset() {
+        lastByProvider.clear()
+        arrivalByProvider.clear()
+        recent.clear()
+        stationaryAnchor = null
+        lastAcceptedProvider = null
+        lastAccepted = null
+        sessionStarted = false
+    }
+
+    /**
+     * 当前该由哪个来源供数。
+     *
+     * 只在 [providerHoldMs] 内有上报的来源里挑，取优先级最高的那个。全部断供时返回
+     * `null`（调用方放行——此时没有“更好的来源”可选，谁来都得接）。
+     */
+    private fun activeProvider(now: Instant): String? {
+        val oldest = now.toEpochMilli() - providerHoldMs
+        return arrivalByProvider.entries
+            .filter { it.value.toEpochMilli() >= oldest }
+            .minByOrNull { priorityOf(it.key) }
+            ?.key
+    }
+
+    /** 越小越优先。名单外的来源排在最后（不认识的一律当兜底）。 */
+    private fun priorityOf(provider: String): Int {
+        val name = provider.lowercase()
+        // 先看调用方指定的优先名单（调试注入器），再落到内置优先级
+        val preferred = preferredProviders.indexOfFirst { it.equals(name, ignoreCase = true) }
+        if (preferred >= 0) return preferred
+        val offset = preferredProviders.size
+        return offset + when (name) {
+            PROVIDER_GPS -> 0
+            PROVIDER_FUSED -> 1
+            PROVIDER_NETWORK -> 2
+            else -> 3
+        }
+    }
+
+    /**
+     * 停留判定：最近 [stationaryWindow] 个点彼此相距不超过 [stationarySpreadMeters]，
+     * **并且**首尾的净位移小于 [stationaryNetMeters]，才算“在原地”。
+     *
+     * 为什么还看净位移：只看包围范围会把慢走误判成停留——1.2 m/s 走 5 个点只挪 9.6 m，
+     * 而它们的重心最大距离约 4.8 m，正好落在 5 m 的范围内，于是每五个点被吞掉一两颗
+     * （模拟轨迹实测：注入 164 点只落库 140 点）。加上净位移以后，走路有方向性、停留没有。
+     *
+     * 之后只有走出锚点 [stationaryExitMeters] 才重新记点，否则长期停留会留下一长串
+     * 原地打转的点。
+     */
+    private fun isStationary(sample: LocationSample): Boolean {
+        val anchor = stationaryAnchor
+        if (anchor != null) return isInsideAnchor(sample)
+        if (recent.size < stationaryWindow) return false
+        val centroidLat = recent.sumOf { it.latitude } / recent.size
+        val centroidLon = recent.sumOf { it.longitude } / recent.size
+        val spread = recent.maxOf {
+            TrackMath.distanceMeters(centroidLat, centroidLon, it.latitude, it.longitude)
+        }
+        if (spread > stationarySpreadMeters) return false
+        val first = recent.first()
+        val net = TrackMath.distanceMeters(first.latitude, first.longitude, sample.latitude, sample.longitude)
+        if (net >= stationaryNetMeters) return false
+        stationaryAnchor = LocationSample(
+            latitude = centroidLat,
+            longitude = centroidLon,
+            altitudeMeters = null,
+            accuracyMeters = null,
+            speedMps = 0.0,
+            bearingDegrees = null,
+            timeUtc = sample.timeUtc,
+            provider = sample.provider,
+        )
+        return true
+    }
+
+    private fun isInsideAnchor(sample: LocationSample): Boolean {
+        val anchor = stationaryAnchor ?: return false
+        val distance = TrackMath.distanceMeters(
+            anchor.latitude,
+            anchor.longitude,
+            sample.latitude,
+            sample.longitude,
+        )
+        return distance < stationaryExitMeters
+    }
+
+    private companion object {
+        /** 精度到最小位移的换算系数：精度 10 m 时要求走 3 m，30 m 时要求 9 m。 */
+        const val ACCURACY_DISTANCE_FACTOR = 0.3
+
+        /** 跨来源假点的判定：与上一个已接受的点相距 1 km 以上就不当下一次前进。 */
+        const val SESSION_JUMP_LIMIT_M = 1_000.0
+
+        const val PROVIDER_GPS = "gps"
+        const val PROVIDER_FUSED = "fused"
+        const val PROVIDER_NETWORK = "network"
+    }
+}
+
+/** 一颗采样被丢掉的原因。用于统计与日志：现场排查“这段为什么没有点”只能靠它。 */
+enum class RejectReason {
+    /** 精度太差（≥ `maxAccuracyMeters`）。 */
+    INACCURATE,
+
+    /** 这个来源不是当前供数的来源（更好的来源还活着）。 */
+    INACTIVE_PROVIDER,
+
+    /** 时间戳不递增：系统改过时间或回调乱序。 */
+    TIME_WENT_BACKWARDS,
+
+    /** 相对同来源上一点隐含速度超过人的极限：坐标跳变。 */
+    IMPLAUSIBLE_SPEED,
+
+    /** 位移不足（含“又近又密”）。 */
+    TOO_CLOSE,
+
+    /** 判定在原地停留。 */
+    STATIONARY,
+
+    /** 会话刚开始，这颗是“确认点”，还没正式落库。 */
+    NEEDS_CONFIRMATION,
+}
+
+/**
+ * 一颗采样的判定结果。
+ *
+ * [providerChanged] 为真时，调用方要把统计的距离基准重设一次——两个来源之间的差值
+ * 不是“走出来的里程”。
+ */
+data class TrackPointDecision(
+    val accepted: Boolean,
+    val providerChanged: Boolean = false,
+    val rejectedBecause: RejectReason? = null,
+) {
+    companion object {
+        fun rejected(reason: RejectReason) = TrackPointDecision(accepted = false, rejectedBecause = reason)
+    }
+}

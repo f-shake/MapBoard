@@ -2,6 +2,7 @@ package com.fshake.mapboard.ui.map
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.arcgismaps.mapping.view.LocationDisplay
 import com.fshake.mapboard.R
 import com.fshake.mapboard.contract.layers.MapViewExtent
 import com.fshake.mapboard.data.map.MapRepositoryImpl
@@ -71,12 +72,53 @@ class MapViewModel @Inject constructor(
 
     val arcGISMap get() = mapViewBinding.arcGISMap
 
+    /**
+     * 跟随蓝点的真实状态（SDK 的 `autoPanMode` 镜像）。
+     *
+     * 界面用它把“用户拖了一下地图、SDK 自己退出跟随”这件事同步回开关。
+     */
+    val followEnabled: StateFlow<Boolean> get() = mapRepository.followEnabled
+
     init {
         bootstrap()
     }
 
     fun attachProxy(proxy: com.arcgismaps.toolkit.geoviewcompose.MapViewProxy) {
         mapViewBinding.attachProxy(proxy)
+    }
+
+    /**
+     * 把 Compose 侧创建出来的 [LocationDisplay] 接上定位数据源。
+     *
+     * `LocationDisplay` 只能在 `MapView` 组件那一层 `rememberLocationDisplay` 出来，
+     * 而 `:domain` 不认识 Esri 类型，所以这里与 `arcGISMap`/`attachProxy` 一样，
+     * 走具体实现（`MapRepositoryImpl`）而不走接口。
+     */
+    fun attachLocationDisplay(display: LocationDisplay) {
+        mapViewBinding.attachLocationDisplay(display)
+    }
+
+    /** 跟随开关；Esri 的自动平移由 `LocationDisplay.autoPanMode` 负责。 */
+    fun setFollowEnabled(enabled: Boolean) {
+        mapViewBinding.setFollowEnabled(enabled)
+    }
+
+    /** 轨迹叠加层列表，交给 Compose 的 `MapView(graphicsOverlays = …)`。 */
+    val trackOverlays get() = mapViewBinding.trackOverlays
+
+    /**
+     * “定位”按钮：把地图挪到当前蓝点，比例尺不变。
+     *
+     * 蓝点还没出来时挪不动（`mapLocation` 为空），必须说一句——否则用户点了没有任何反应，
+     * 只会以为按钮坏了（计划 E13 的“等待定位…”）。
+     */
+    fun centerOnLocation() {
+        viewModelScope.launch {
+            val centered = mapViewBinding.centerOnLocation()
+            if (!centered) {
+                _state.update { it.copy(message = UiText.Res(R.string.track_state_waiting)) }
+            }
+        }
     }
 
     /** 启动：读设置 → 读工程 → 建图层 → 恢复视点 → 起底图。 */

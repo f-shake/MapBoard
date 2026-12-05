@@ -33,8 +33,17 @@ class AppFiles(val filesDir: File) {
      */
     val inbox: File = File(filesDir, "inbox")
 
+    /**
+     * 轨迹库与导出的 GPX（A4 起）。
+     *
+     * 库文件（tracks.db）与 GPX 同目录：一次 `run-as` 就能把两者一起拷出来对账
+     * （“界面说有 N 个点 / 文件里也是 N 个点”这种排查只靠库或只靠文件都做不了），
+     * 用户要备份时也是整目录一起导。
+     */
+    val tracks: File = File(filesDir, "tracks")
+
     /** 需要预先建好的全部目录，顺序固定，便于诊断页按固定顺序展示。 */
-    val directories: List<File> = listOf(logs, crash, data, prefs, inbox)
+    val directories: List<File> = listOf(logs, crash, data, prefs, inbox, tracks)
 
     /**
      * 建立全部子目录。

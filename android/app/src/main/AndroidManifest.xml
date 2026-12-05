@@ -7,6 +7,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A4 轨迹记录：location 类型的前台服务 + 定位权限。
+         故意不加 ACCESS_BACKGROUND_LOCATION：记录期间有 location 前台服务，前台服务本身
+         就能在后台拿到定位，这个权限是给“没有任何前台服务时的后台定位”用的，加了反而会被
+         商店与用户当成过度索权（见 A4 计划 §2.7）。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- 大致位置：用户只给 COARSE 时要能识别出“需要改成精确”，而不是报成没权限（§7 E1） -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- FTP 开着时保持 CPU 与 Wi-Fi 不休眠，停止即释放（见 FtpForegroundService） -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -40,6 +48,18 @@
             android:name="com.fshake.mapboard.service.FtpForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!--
+            轨迹记录前台服务。location 类型：系统按“用户要在后台持续定位”这一类来保留进程，
+            权限上要求 ACCESS_FINE_LOCATION（或 COARSE）+ FOREGROUND_SERVICE_LOCATION。
+            stopWithTask 保持默认（false），理由与 FTP 相同：用户在最近任务里划掉界面只是关掉
+            界面，不该连正在记录的轨迹一起静默掐断（设成 true 就会）。要停止，走通知栏的
+            “停止”或应用里的“停止”，两条路都进 onDestroy，收尾只此一处。
+        -->
+        <service
+            android:name="com.fshake.mapboard.service.TrackForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
     </application>
 
 </manifest>
