@@ -2,10 +2,13 @@ package com.fshake.mapboard.data.map
 
 import android.os.SystemClock
 import com.arcgismaps.Color
+import com.arcgismaps.geometry.Point
 import com.arcgismaps.geometry.PolylineBuilder
 import com.arcgismaps.geometry.SpatialReference
 import com.arcgismaps.mapping.symbology.SimpleLineSymbol
 import com.arcgismaps.mapping.symbology.SimpleLineSymbolStyle
+import com.arcgismaps.mapping.symbology.SimpleMarkerSymbol
+import com.arcgismaps.mapping.symbology.SimpleMarkerSymbolStyle
 import com.arcgismaps.mapping.view.Graphic
 import com.arcgismaps.mapping.view.GraphicsOverlay
 import com.fshake.mapboard.domain.model.GeoPoint
@@ -43,6 +46,15 @@ internal class TrackLayer(
      * 自己的 Graphic，就能既支持多条、又不依赖“动态挂层”。
      */
     private val overlay: GraphicsOverlay,
+    /**
+     * 选中点标志专用的叠加层（在 [overlay] 之上）。
+     *
+     * 为什么单开一层：`GraphicsOverlay` 内部是按**添加顺序**画的，而轨迹的线段在
+     * “重建色级段”与“兜底重建”时会被重新加进去——加在标志之后，线就压在圆环上面。
+     * 真机实测（2026-12-06 16:49 截图放大 8 倍）：红线直接从白心上穿过去，看着像“点掉到了线下面”。
+     * 分层之后无论线段重画多少次，标志始终在最上面。
+     */
+    private val markerOverlay: GraphicsOverlay,
 ) {
 
     /** 本层加进共享 overlay 的图形；清这一条时只摘自己的，不动别人的。 */
@@ -57,6 +69,12 @@ internal class TrackLayer(
 
     /** 当前（最后）一段；段内追加点，换色级时新建一段。 */
     private var currentRun: TrackRun? = null
+
+    /** 被点中的点下标（-1 = 没有标志）；重建图形后要按它把标志补回来。 */
+    private var markerIndex: Int = -1
+
+    /** 选中点标志的图形；它不在 [runs] 里，单独持有便于随时撤掉。 */
+    private var markerGraphic: Graphic? = null
 
     /** 色级归并倍数：1 = 原样，[COARSENED_LEVEL_DIVISOR] = 归并成 8 档。 */
     private var levelDivisor: Int = 1
@@ -114,6 +132,10 @@ internal class TrackLayer(
                 val now = SystemClock.elapsedRealtime()
                 current?.rebuild(now)
                 currentRun = startRun(target).also { it.add(point) }
+                // 断段处补一条虚线：只在“确实断开了”时画，第一个点（points.size == 1）不画
+                if (newSegment && points.size >= 2) {
+                    addConnector(points[points.size - 2], point)
+                }
             }
 
             RunBoundary.SHARE_PREVIOUS -> {
@@ -217,6 +239,54 @@ internal class TrackLayer(
         reset()
     }
 
+    /**
+     * 标出第 [index] 个点（圆环标志）。
+     *
+     * 气泡在界面上会跟着地图走，但“到底指哪一颗点”需要地图上有个锚点。标志用两个圆环
+     * 叠出来的对比色（深色外圈 + 白色内圈），在任何底图上都看得见。
+     */
+    fun showPointMarker(index: Int): Boolean {
+        if (index !in points.indices) {
+            return false
+        }
+        markerIndex = index
+        drawMarker()
+        return true
+    }
+
+    /** 收掉标志；没有标志时什么都不做。 */
+    fun clearPointMarker() {
+        markerIndex = -1
+        markerGraphic?.let { graphic ->
+            runCatching { markerOverlay.graphics.remove(graphic) }
+        }
+        markerGraphic = null
+    }
+
+    private fun drawMarker() {
+        markerGraphic?.let { graphic ->
+            markerOverlay.graphics.remove(graphic)
+            markerGraphic = null
+        }
+        val point = points.getOrNull(markerIndex) ?: return
+        val symbol = SimpleMarkerSymbol(
+            SimpleMarkerSymbolStyle.Circle,
+            Color(MARKER_FILL_COLOR),
+            MARKER_SIZE,
+        ).apply {
+            outline = SimpleLineSymbol(SimpleLineSymbolStyle.Solid, Color(MARKER_OUTLINE_COLOR), MARKER_OUTLINE_WIDTH)
+        }
+        val graphic = Graphic(
+            Point(point.longitude, point.latitude, spatialReference),
+            symbol,
+        )
+        // 画在专用层：与线段重叠时永远压在线上，不会被后重画的线盖住。
+        // 也**不**进 `myGraphics`——那个列表是“本层加进共享轨迹层”的图形，混进别的层的对象
+        // 会让 `overlay.graphics.removeAll(myGraphics)` 去删不在该层里的图形
+        markerOverlay.graphics.add(graphic)
+        markerGraphic = graphic
+    }
+
     // ---- 内部 ----
 
     /** 清空图形与全部内部状态（保留 overlay 本身：容器还在，只是没有图形）。 */
@@ -232,6 +302,9 @@ internal class TrackLayer(
         levels.clear()
         breaks.clear()
         levelDivisor = 1
+        // 标志在共享的标志层上：只摘自己那一个。整层 clear() 会把**其它轨迹**的圆环一起清掉，
+        // 而它们的 `markerIndex` 还留着，之后重建色级段时又会凭它画一个没有气泡的孤立圆环
+        clearPointMarker()
     }
 
     /**
@@ -294,14 +367,59 @@ internal class TrackLayer(
         val now = SystemClock.elapsedRealtime()
         runs.forEach { it.rebuild(now) }
         currentRun = current
+        rebuildConnectors()
+        // 重建会撤掉全部图形（含标志）：位置没变的话把它补回来
+        if (markerIndex >= 0) {
+            drawMarker()
+        }
     }
 
-    /** 开一段：一条折线、一个 Graphic、一种颜色。 */
+    /**
+     * 段与段之间的虚线连接（与桌面 `GpxMapView.LoadGpxAsync` 同一口径）。
+     *
+     * 为什么要有：断段本身是对的（地铁断档、停止后续记），但**只断开不说明**会让轨迹看起来
+     * 像“断成两截的两条轨迹”。桌面在那里画一条浅灰虚线，语义是“这里确实断开了，但仍是同一趟”。
+     * 线宽比主轨迹细、颜色更淡，因为它不是轨迹本身。
+     *
+     * 但**跨半个地球的假跳不连**：`breaks` 里既有“同一来源的 5 分钟断档”，也有“换来源且相距
+     * 很远”的坐标事故（模拟器上 fused 报加州、gps 在杭州）。后者连一条 3dp 的线就是横贯全屏
+     * 的一道虚线，且它本来就不是“同一趟的两截”。
+     */
+    private fun rebuildConnectors() {
+        for (index in 1 until points.size) {
+            if (breaks.getOrElse(index) { false }) {
+                addConnector(points[index - 1], points[index])
+            }
+        }
+    }
+
+    /** 画一条连接两个端点的虚线；少于两个点时什么都不做。 */
+    private fun addConnector(from: GeoPoint, to: GeoPoint) {
+        val distance = TrackMath.distanceMeters(from.latitude, from.longitude, to.latitude, to.longitude)
+        if (distance > MAX_CONNECTOR_METERS) {
+            // 5 分钟断档按客机 250 m/s 算也才 75 km，超过这个量级只能是坐标事故
+            return
+        }
+        val builder = PolylineBuilder(spatialReference)
+        builder.addPoint(from.longitude, from.latitude)
+        builder.addPoint(to.longitude, to.latitude)
+        val symbol = SimpleLineSymbol(SimpleLineSymbolStyle.Dash, Color(DASH_COLOR), DASH_LINE_WIDTH)
+        val graphic = Graphic(builder.toGeometry(), symbol)
+        overlay.graphics.add(graphic)
+        myGraphics += graphic
+    }
+
+    /**
+     * 开一段：一条折线、一个 Graphic、一种颜色。
+     *
+     * 取色要带上归并倍数：`level` 是**归并后**的色级（段数超限时被除以 [levelDivisor]），
+     * 而色带仍是 32 档，不换算回去就只剩最慢那一小段颜色（见 [TrackPalette.fractionForLevel]）。
+     */
     private fun startRun(level: Int): TrackRun {
         val builder = PolylineBuilder(spatialReference)
         val symbol = SimpleLineSymbol(
             SimpleLineSymbolStyle.Solid,
-            Color(TrackPalette.colorAt((level + 0.5) / COLOR_LEVELS)),
+            Color(TrackPalette.colorAt(TrackPalette.fractionForLevel(level, levelDivisor))),
             TRACK_LINE_WIDTH,
         )
         // 初始几何是空折线：第一段只有一个点时先不画，等第二个点进来再给形状
@@ -366,11 +484,31 @@ internal class TrackLayer(
     }
 
     private companion object {
-        /** 速度色级数，与 `TrackColorScale` 的 32 级一致：色级 → 色带位置的换算用它。 */
-        const val COLOR_LEVELS = 32.0
-
         /** 折线线宽（dp），与现版 GPX 轨迹一致。 */
         const val TRACK_LINE_WIDTH = 6f
+
+        /** 段间虚线的颜色：浅灰，比主轨迹淡——它不是轨迹本身，只是“这里断开了”的说明。 */
+        const val DASH_COLOR = 0xFFBDBDBD.toInt()
+
+        /** 段间虚线的线宽：比主轨迹细，避免被子当成另一条轨迹。 */
+        const val DASH_LINE_WIDTH = 3f
+
+        /**
+         * 超过这么远的断口不画虚线。
+         *
+         * 5 分钟断档按客机 250 m/s 算也只有 75 km；再往上就是换来源造成的坐标事故
+         * （加州 ↔ 杭州那种），连起来会是一条横贯全屏的假线。
+         */
+        const val MAX_CONNECTOR_METERS = 500_000.0
+
+        /** 选中点标志：深色外圈 + 白色填充，浅底深底都看得见。 */
+        const val MARKER_FILL_COLOR = 0xFFFFFFFF.toInt()
+        const val MARKER_OUTLINE_COLOR = 0xFF1D8348.toInt()
+
+        /** 标志直径（dp）：比普通轨迹点大一圈，但别大到盖住整段线。 */
+        const val MARKER_SIZE = 14f
+
+        const val MARKER_OUTLINE_WIDTH = 3f
 
         /**
          * 几何重建节流：每 3 个点或每 6 秒重建一次折线。

@@ -1,6 +1,7 @@
 package com.fshake.mapboard.ui.map
 
 import com.fshake.mapboard.domain.attribute.AttributeDraft
+import com.fshake.mapboard.domain.model.AttributeField
 import com.fshake.mapboard.domain.model.AttributeTarget
 import com.fshake.mapboard.domain.model.EditingState
 import com.fshake.mapboard.domain.model.ImportStage
@@ -69,13 +70,24 @@ data class AttributeEditorUi(
 /** Snackbar 上的撤销/重做提示；[token] 让同一条提示重复出现时也能触发一次。 */
 data class UndoHint(val message: UiText, val action: UndoAction, val token: Long)
 
+/**
+ * 查询要素的条件抽屉。
+ *
+ * 只放“正在给谁查 + 有哪些字段可选”：条件本身留在 `QuerySheet` 的临时状态里，应用之后
+ * 交给属性表抽屉（结果清单就是它），所以这里不需要分页与结果。
+ */
+data class QueryUi(
+    val layerId: String,
+    val layerName: String,
+    val fields: List<AttributeField> = emptyList(),
+    val loading: Boolean = true,
+)
+
 enum class UndoAction { UNDO, REDO }
 
 /** 主地图的全部界面状态。 */
 data class MapUiState(
     val loading: Boolean = true,
-    val hasProject: Boolean = false,
-    val packageName: String? = null,
     val layers: List<LayerEntry> = emptyList(),
     val groups: List<LayerGroup> = emptyList(),
     // 默认按分组：平板上一个工程动辄十几二十层，按图层平铺要滚很久（用户 2026-12-05 要求）
@@ -91,4 +103,12 @@ data class MapUiState(
     val editing: EditingState = EditingState(),
     val attributeEditor: AttributeEditorUi? = null,
     val undoHint: UndoHint? = null,
+    /** 查询要素的条件抽屉；null = 没在查。 */
+    val query: QueryUi? = null,
+    /**
+     * 查询请求本身失败了（不是“没有命中”）。
+     *
+     * 界面据此弹一条带“重试”的提示：条件写错与库出错必须分开，后者重试才有意义。
+     */
+    val queryFailed: Boolean = false,
 )

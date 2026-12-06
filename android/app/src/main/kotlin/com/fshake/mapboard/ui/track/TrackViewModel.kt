@@ -125,6 +125,14 @@ class TrackViewModel @Inject constructor(
                 _state.update { it.copy(speedUnit = settings.speedUnit) }
             }
         }
+        // 方向与精度只有原始采样有（TrackPoint 里没有方向），而且它不随“在看哪条轨迹”变化
+        scope.launch {
+            repository.marker.collect { sample ->
+                if (_state.value.liveFix != sample) {
+                    _state.update { it.copy(liveFix = sample) }
+                }
+            }
+        }
     }
 
     /** 面板打开时调用：记录中列表里会多出正在写的那一行，未结束会话也可能刚被别处改掉。 */
@@ -312,6 +320,7 @@ class TrackViewModel @Inject constructor(
                 legendRange = null,
                 // 叠加被清掉了，气泡指向的点已经不存在
                 callout = null,
+                selectedLastPoint = null,
                 message = UiText.Literal(TrackNotice.Hidden.userMessage()),
             )
         }
@@ -478,7 +487,7 @@ class TrackViewModel @Inject constructor(
      * 显示时，必须按命中的那条去查，否则会查出另一条轨迹上的点。查不到就不开气泡，也不清掉
      * 已有的那张——用户点空白才关。
      */
-    fun showPointInfo(anchorXDp: Float, anchorYDp: Float, trackId: String, pointIndex: Int) {
+    fun showPointInfo(trackId: String, pointIndex: Int) {
         val sessionId = trackId.toLongOrNull() ?: _state.value.selectedId ?: return
         scope.launch {
             val info = try {
@@ -490,8 +499,10 @@ class TrackViewModel @Inject constructor(
                 null
             }
             if (info != null) {
+                // 地图上标出这个点：卡片本身是固定位置，用户靠这个圆环知道它指哪一颗
+                runCatching { mapRepository.highlightTrackPoint(trackId, pointIndex) }
                 _state.update {
-                    it.copy(callout = TrackCalloutUi(anchorXDp, anchorYDp, info))
+                    it.copy(callout = TrackCalloutUi(info))
                 }
             }
         }
@@ -541,6 +552,9 @@ class TrackViewModel @Inject constructor(
             return
         }
         _state.update { it.copy(callout = null) }
+        // 标志与卡片是一对：卡片关了，地图上那个圈也要收掉。
+        // 图形只能在主线程改，仓储内部会自己切线程，所以这里必须走协程
+        scope.launch { runCatching { mapRepository.clearTrackPointHighlight() } }
     }
 
     /**
@@ -724,6 +738,15 @@ class TrackViewModel @Inject constructor(
             return
         }
         lastAppendedTime = point.timeUtc
+        // 面板的经纬度/海拔是“这条轨迹的最后一个点”：续记（先 showLoadedSession 再接着记）
+        // 时必须跟着新点走，否则四格会冻在续记前那一颗上（A7 复核发现）
+        _state.update { current ->
+            if (current.selectedId == recording.session.id) {
+                current.copy(selectedLastPoint = point)
+            } else {
+                current
+            }
+        }
         // 跳过距离的点上不能拿上一点算速度：两个来源（或崩溃前后的两段）之间的位移除以间隔
         // 会得到几百上千 km/h，那一点被涂成最快档，还会污染随后两点的平滑窗口。
         // 领域侧 TrackStatsAccumulator 用的是 skipDistance，这里必须同一口径：v4 之后
@@ -789,6 +812,8 @@ class TrackViewModel @Inject constructor(
                         legend = colorScale.legendColors(),
                         // 一个点算不出速度分布，图例先不显示，免得写一个 0.0 – 1.0 的假区间
                         legendRange = if (points.size >= 2) scale.minKmh..scale.maxKmh else null,
+                        // 查看历史时面板的经纬度/海拔取这条轨迹的最后一个点
+                        selectedLastPoint = points.lastOrNull(),
                     )
                 }
             }
@@ -814,7 +839,15 @@ class TrackViewModel @Inject constructor(
         // speedMps，就会拿“两条轨迹之间”的位移算速度，首点的颜色与图例都被污染
         lastPoint = null
         lastAppendedTime = null
-        _state.update { it.copy(stats = null, liveStats = null, legendRange = null, callout = null) }
+        _state.update {
+            it.copy(
+                stats = null,
+                liveStats = null,
+                legendRange = null,
+                callout = null,
+                selectedLastPoint = null,
+            )
+        }
     }
 
     /** 速度分布变了就重算色带两端，图例跟着走；记录中每接受一个点都会到这里。 */

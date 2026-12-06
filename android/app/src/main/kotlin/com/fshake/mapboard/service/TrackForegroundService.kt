@@ -68,11 +68,12 @@ class TrackForegroundService : Service() {
         // 渠道必须先建好，否则 API 26+ 的通知会被系统静默丢弃
         notifications.ensureChannel()
         refreshJob = serviceScope.launch {
-            // 10 秒一跳：用户看到的用时最多差 10 秒，而通知重建本身很便宜。
-            // 更密没有意义——通知栏里能读到的精度本来就只有秒，太密只会撞上系统对同一条
-            // 通知的更新节流（见计划 §2.7）。
+            // 间隔跟设置里的“通知更新间隔”走（默认 10 秒）：用户看到的用时最多差这么久，
+            // 而通知重建本身很便宜。更密没有意义——通知栏里能读到的精度本来就只有秒，
+            // 太密只会撞上系统对同一条通知的更新节流（见计划 §2.7）。
             while (isActive) {
-                delay(REFRESH_INTERVAL_MS)
+                val seconds = settings.settings.value.notificationIntervalSeconds
+                delay(seconds.coerceAtLeast(1) * 1_000L)
                 if (!foregroundShown) {
                     continue
                 }
@@ -211,7 +212,5 @@ class TrackForegroundService : Service() {
 
         /** 通知栏的“停止”：只用来让已运行的服务自己收尾。 */
         const val ACTION_STOP = "com.fshake.mapboard.action.STOP_TRACK"
-
-        private const val REFRESH_INTERVAL_MS = 10_000L
     }
 }

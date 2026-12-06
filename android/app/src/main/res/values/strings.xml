@@ -11,9 +11,6 @@
     <string name="map_action_settings">设置</string>
 
     <!-- 空工程与导入 -->
-    <string name="map_empty_title">还没有工程</string>
-    <string name="map_empty_body">导入一个 .mbmpkg 地图包后即可查看图层。</string>
-    <string name="map_empty_action">选择地图包</string>
     <string name="map_import_running">正在导入</string>
     <string name="map_import_failed">导入失败</string>
     <string name="map_load_failed">打开工程失败</string>
@@ -53,7 +50,11 @@
     <string name="layers_menu_attributes">属性表</string>
     <string name="layers_menu_style">配置样式</string>
     <string name="layers_menu_delete">删除</string>
-    <string name="layers_menu_later">后续版本提供</string>
+    <string name="layers_delete_title">删除图层</string>
+    <string name="layers_delete_body">删除图层“%1$s”？该图层的全部要素会一起删除，且无法撤销。</string>
+    <string name="layers_delete_done">已删除图层“%1$s”</string>
+    <string name="layers_delete_table_failed">数据表删除失败，已从工程移除</string>
+    <string name="layers_delete_failed">删除失败，请重试</string>
 
     <!-- 底图面板 -->
     <string name="basemap_title">底图</string>
@@ -118,6 +119,10 @@
     <string name="measure_menu_title">测量</string>
     <string name="measure_menu_length">测量长度</string>
     <string name="measure_menu_area">测量面积</string>
+    <string name="measure_menu_coordinate">测量经纬度</string>
+    <string name="measure_title_coordinate">经纬度</string>
+    <string name="measure_longitude">经度</string>
+    <string name="measure_latitude">纬度</string>
     <string name="measure_title_length">测量长度</string>
     <string name="measure_title_area">测量面积</string>
     <string name="measure_hint">点地图加点，再点“测量”结束</string>
@@ -125,9 +130,9 @@
     <string name="measure_unit_m2">%1$s m²</string>
     <string name="measure_unit_km2">%1$s km²</string>
     <string name="map_locate_mode_title">定位方式</string>
-    <string name="map_locate_follow">定位（地图跟着我）</string>
-    <string name="map_locate_navigation">导航（箭头朝上）</string>
-    <string name="map_locate_compass">指南针（地图朝北）</string>
+    <string name="map_locate_follow">定位</string>
+    <string name="map_locate_navigation">导航</string>
+    <string name="map_locate_compass">指南针</string>
     <string name="map_action_zoom_layer">缩放到</string>
     <string name="map_action_zoom_all">全部图层</string>
     <string name="map_zoom_no_layers">没有可缩放的图层</string>
@@ -155,11 +160,14 @@
     <string name="track_stat_speed_now">当前速度</string>
     <string name="track_stat_speed_avg">平均速度</string>
     <string name="track_stat_speed_max">最大速度</string>
-    <string name="track_stat_ascent">累计爬升</string>
     <string name="track_stat_accuracy">精度</string>
     <string name="track_stat_gnss">卫星</string>
     <string name="track_stat_pressure">气压</string>
     <string name="track_stat_pressure_delta">气压高差</string>
+    <string name="track_stat_longitude">经度</string>
+    <string name="track_stat_latitude">纬度</string>
+    <string name="track_stat_altitude">海拔</string>
+    <string name="track_stat_heading">方向</string>
     <string name="track_gnss_value">%1$d / %2$d</string>
     <string name="track_unit_hpa">%1$s hPa</string>
     <string name="track_point_speed">速度</string>
@@ -175,7 +183,6 @@
     <string name="track_leftover_resume">继续记录</string>
     <string name="track_leftover_finish">结束并保存</string>
     <string name="track_leftover_later">稍后再说</string>
-    <string name="track_follow">跟随位置</string>
     <string name="track_legend_title">速度</string>
     <string name="track_legend_range">%1$s – %2$s</string>
     <string name="track_delete_confirm">删除轨迹“%1$s”？列表里不再显示，GPX 文件也会被删除（记录本身保留在库里）。</string>
@@ -225,6 +232,12 @@
     <string name="attr_next">下一页</string>
     <string name="attr_page_info">第 %1$d / %2$d 页</string>
     <string name="attr_page_size">每页 %1$d 条</string>
+    <string name="attr_open">属性表</string>
+    <string name="query_result_count">查询结果 · 共 %1$d 条</string>
+    <string name="query_result_empty">没有符合条件的要素</string>
+    <!-- 查询请求本身失败（不是没有命中）：提示条带“重试”，重填条件重置不了这类错误 -->
+    <string name="query_failed">查询失败</string>
+    <string name="query_retry">重试</string>
 
     <!-- 设置 -->
     <string name="settings_title">设置</string>
@@ -233,6 +246,7 @@
     <string name="settings_max_scale">地图最大比例尺</string>
     <string name="settings_track_section">轨迹记录</string>
     <string name="settings_map_section">地图</string>
+    <string name="settings_about_section">关于</string>
     <string name="settings_high_accuracy">只用高精度来源记录轨迹</string>
     <string name="settings_high_accuracy_desc">关闭时网络定位也会记录，轨迹可能更毛糙</string>
     <string name="settings_speed_unit">速度单位</string>
@@ -240,6 +254,21 @@
     <string name="settings_about">关于</string>
     <string name="settings_diagnostics">诊断</string>
     <string name="settings_max_scale_invalid">请输入 1–100000 之间的整数</string>
+    <string name="settings_keep_screen_on">屏幕常亮</string>
+    <string name="settings_keep_screen_on_desc">前台时不自动锁屏，长时间看地图时打开</string>
+    <string name="settings_background_exit">进入后台 1 分钟后退出</string>
+    <string name="settings_background_exit_desc">记录轨迹或开着 FTP 时不退出</string>
+    <string name="settings_follow">跟随位置</string>
+    <string name="settings_follow_desc">地图跟着当前位置移动</string>
+    <string name="settings_record_distance">最短记录距离</string>
+    <string name="settings_record_distance_desc">位移小于它不记点，0 表示每个采样都记</string>
+    <string name="settings_record_interval">最短记录时间间隔</string>
+    <string name="settings_record_interval_desc">两个记录点之间的最小间隔</string>
+    <string name="settings_notification_interval">通知更新间隔</string>
+    <string name="settings_notification_interval_desc">记录时通知栏里用时的刷新周期</string>
+    <string name="settings_record_distance_invalid">请输入 %1$d–%2$d 之间的整数（米）</string>
+    <string name="settings_record_interval_invalid">请输入 %1$d–%2$d 之间的整数（秒）</string>
+    <string name="settings_notification_interval_invalid">请输入 %1$d–%2$d 之间的整数（秒）</string>
 
     <!-- 诊断页 -->
     <string name="diagnostics_title">诊断</string>

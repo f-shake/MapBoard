@@ -507,12 +507,11 @@ class TrackViewModelTest {
         f.repository.pointInfoResult = pointInfo()
         vm.select(1)
 
-        vm.showPointInfo(anchorXDp = 100f, anchorYDp = 200f, trackId = "1", pointIndex = 3)
+        vm.showPointInfo(trackId = "1", pointIndex = 3)
 
         val callout = vm.state.value.callout
         assertNotNull(callout)
-        assertEquals(421, callout!!.info.seq)
-        assertEquals(100f, callout.anchorXDp)
+        assertEquals(421, callout!!.info.seq, "气泡里必须是命中那颗点的详情")
         assertEquals(1L to 3, f.repository.pointInfoCalls.single())
     }
 
@@ -522,7 +521,7 @@ class TrackViewModelTest {
         val vm = f.viewModel()
         f.repository.pointInfoResult = pointInfo()
         vm.select(1)
-        vm.showPointInfo(10f, 20f, "1", 0)
+        vm.showPointInfo("1", 0)
         assertNotNull(vm.state.value.callout)
 
         vm.hideTrack()
@@ -537,7 +536,7 @@ class TrackViewModelTest {
         f.repository.pointInfoResult = null
         vm.select(1)
 
-        vm.showPointInfo(10f, 20f, "1", 99)
+        vm.showPointInfo("1", 99)
 
         assertNull(vm.state.value.callout, "查不到点只是不弹气泡，不是错误")
     }
@@ -763,6 +762,10 @@ private class FakeMapRepository : MapRepository {
     var clearTrackCalls = 0
     var clearTracksCalls = 0
 
+    /** 被标为“点中”的轨迹点；[clearedHighlights] 是收掉标志的次数。 */
+    val highlightedPoints = mutableListOf<Pair<String, Int>>()
+    var clearedHighlights = 0
+
     override suspend fun showTrack(
         trackId: String,
         points: List<GeoPoint>,
@@ -784,6 +787,15 @@ private class FakeMapRepository : MapRepository {
         appendedTrackIds += trackId
         appendedPoints += point to level
         appendedSegments += newSegment
+    }
+
+    override suspend fun highlightTrackPoint(trackId: String, pointIndex: Int): Boolean {
+        highlightedPoints += trackId to pointIndex
+        return true
+    }
+
+    override suspend fun clearTrackPointHighlight() {
+        clearedHighlights += 1
     }
 
     override suspend fun clearTrack(trackId: String) {
@@ -824,7 +836,11 @@ private class FakeMapRepository : MapRepository {
 
     override fun setFollowMode(mode: FollowMode) = unsupported()
 
-    override suspend fun selectFeature(layerId: LayerId, objectId: Long): Boolean = unsupported()
+    override suspend fun locateFeature(layerId: LayerId, objectId: Long): IdentifyHit? = unsupported()
+
+    override suspend fun removeLayer(id: LayerId): Boolean = unsupported()
+
+    override suspend fun selectFeatures(layerId: LayerId, where: String?): Int = unsupported()
 
     override fun clearSelection() = unsupported()
 

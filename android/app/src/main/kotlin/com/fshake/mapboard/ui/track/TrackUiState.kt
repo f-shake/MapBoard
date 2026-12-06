@@ -2,7 +2,9 @@ package com.fshake.mapboard.ui.track
 
 import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.model.GnssSnapshot
+import com.fshake.mapboard.domain.model.LocationSample
 import com.fshake.mapboard.domain.model.SpeedUnit
+import com.fshake.mapboard.domain.model.TrackPoint
 import com.fshake.mapboard.domain.model.TrackPointInfo
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
@@ -27,12 +29,11 @@ data class BarometerUi(
 /**
  * 点轨迹时弹出的气泡。
  *
- * 锚点用 dp（Compose 的 offset 收 dp）：Esri 的点击回调给的是像素，换算由宿主做——
- * ViewModel 不碰 density。
+ * 只存**被点中那颗点的信息**：卡片现在是固定位置（用户可拖动），不再按视点重算屏幕坐标，
+ * 所以不需要经纬度——“到底指哪一颗点”由地图上的绿色圆环标志回答
+ * （A7.3 撤回了 A7.1 的“卡片跟着地图走”）。
  */
 data class TrackCalloutUi(
-    val anchorXDp: Float,
-    val anchorYDp: Float,
     val info: TrackPointInfo,
 )
 
@@ -93,9 +94,28 @@ data class TrackUiState(
     val shareFile: ShareFileUi? = null,
     /** 当前**已显示**在地图上的轨迹（可以同时多条）。 */
     val visibleIds: Set<Long> = emptySet(),
+    /**
+     * 最近一次原始采样（不论是否落库）。
+     *
+     * 只为了取方向与精度：`TrackPoint` 里没有方向（库与 GPX 都不存），而口径一致的“当前朝向”
+     * 只有 `LocationSample` 才有。
+     */
+    val liveFix: LocationSample? = null,
+    /**
+     * 正在看的那条历史轨迹的最后一个点。
+     *
+     * 查看历史时经纬度/海拔取它：面板上那几格是“这条轨迹的最后一个位置”，
+     * 不是“我此刻在哪”——两者混用会让人以为历史轨迹在跟着自己动。
+     */
+    val selectedLastPoint: TrackPoint? = null,
 ) {
     /** 正在记录（含续记）。浮条据此决定显不显示。 */
     val recording: Boolean get() = session is TrackSessionState.Recording
+
+    /** 面板正在看的就是正在记录的那条轨迹：这时朝向可以取实时采样（库里不存方向）。 */
+    val showsRecording: Boolean
+        get() = selectedId != null &&
+            (session as? TrackSessionState.Recording)?.session?.id == selectedId
 
     /** 已请求停止、正在收尾：按钮要立刻禁用，重复点会生成两次文件。 */
     val stopping: Boolean get() = session == TrackSessionState.Stopping

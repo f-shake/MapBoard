@@ -33,7 +33,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,6 +61,9 @@ import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
 import com.fshake.mapboard.ui.components.MbIcon
 import com.fshake.mapboard.ui.formatBytes
+import com.fshake.mapboard.ui.UNKNOWN_VALUE
+import com.fshake.mapboard.ui.coordinateText
+import com.fshake.mapboard.ui.headingText
 import com.fshake.mapboard.ui.resolve
 import com.fshake.mapboard.ui.theme.MbControl
 import com.fshake.mapboard.ui.theme.MbSpacing
@@ -106,7 +108,6 @@ fun TrackPanel(
     onShare: (Long) -> Unit,
     onRetryGpx: (Long) -> Unit,
     onImportGpx: () -> Unit,
-    onToggleFollow: (Boolean) -> Unit,
     onDismissMessage: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -140,7 +141,6 @@ fun TrackPanel(
                 state.recording -> RecordingSection(
                     state = state,
                     onStop = onStop,
-                    onToggleFollow = onToggleFollow,
                 )
 
                 state.stopping -> StoppingSection(state = state)
@@ -287,10 +287,15 @@ private fun StatusChip(session: TrackSessionState) {
 private fun RecordingSection(
     state: TrackUiState,
     onStop: () -> Unit,
-    onToggleFollow: (Boolean) -> Unit,
 ) {
     val stats = state.stats
-    StatsGrid(stats = stats, gnss = state.gnss, barometer = state.barometer, speedUnit = state.speedUnit)
+    StatsGrid(
+        stats = stats,
+        gnss = state.gnss,
+        barometer = state.barometer,
+        speedUnit = state.speedUnit,
+        fix = fixOf(state),
+    )
     if (stats == null || stats.pointCount == 0) {
         Text(
             text = stringResource(R.string.track_state_waiting),
@@ -306,30 +311,19 @@ private fun RecordingSection(
         onClick = onStop,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = MbSpacing.md),
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
             .padding(top = MbSpacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(R.string.track_follow),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = state.follow,
-            onCheckedChange = onToggleFollow,
-            enabled = !state.busy,
-        )
-    }
+    )
 }
 
 @Composable
 private fun StoppingSection(state: TrackUiState) {
-    StatsGrid(stats = state.stats, gnss = state.gnss, barometer = state.barometer, speedUnit = state.speedUnit)
+    StatsGrid(
+        stats = state.stats,
+        gnss = state.gnss,
+        barometer = state.barometer,
+        speedUnit = state.speedUnit,
+        fix = fixOf(state),
+    )
     // 收尾要落统计 + 写文件，按钮立刻禁用：重复点会生成两份文件
     PrimaryButton(
         text = stringResource(R.string.track_state_stopping),
@@ -354,7 +348,13 @@ private fun IdleSection(state: TrackUiState, onStart: () -> Unit, onHide: () -> 
     // 停止之后保留最后一次统计与折线：这时面板既要有数字，也要有“关闭全部轨迹”的入口
     val stats = state.stats
     if (stats != null && stats.pointCount > 0) {
-        StatsGrid(stats = stats, gnss = state.gnss, barometer = state.barometer, speedUnit = state.speedUnit)
+        StatsGrid(
+            stats = stats,
+            gnss = state.gnss,
+            barometer = state.barometer,
+            speedUnit = state.speedUnit,
+            fix = fixOf(state),
+        )
     }
     // 多条轨迹可以同时显示，所以这里是“关掉全部”而不是“隐藏这一条”
     if (state.visibleIds.isNotEmpty()) {
@@ -462,9 +462,13 @@ private fun LeftoverRow(
 /**
  * 统计网格：一行两个。
  *
- * 标签小一号、数值 titleMedium。卫星与气压两格是“有条件才显示”的：没有 GPS 硬件就没有
+ * 标签小一号、数值 titleSmall。卫星与气压两格是“有条件才显示”的：没有 GPS 硬件就没有
  * 卫星，没有气压计就没有气压——画一个“—”出来等于让用户以为读数坏了。两项都没有时网格
- * 就只剩 8 格，不会留下空洞。
+ * 就只剩 9 格，不会留下空洞。
+ *
+ * 累计爬升去掉了（用户 2026-12-06 要求）：手机上没有配气压海拔时它只是 GPS 高程的累加，
+ * 噪声比真实爬升还大。取而代之的是经纬度、海拔、方向——现场想知道的“我在哪、朝哪走”。
+ * [fix] 是这三格的取值来源：记录中取实时采样，查看历史时取那条轨迹的最后一个点。
  */
 @Composable
 private fun StatsGrid(
@@ -472,6 +476,7 @@ private fun StatsGrid(
     gnss: com.fshake.mapboard.domain.model.GnssSnapshot?,
     barometer: BarometerUi?,
     speedUnit: SpeedUnit,
+    fix: TrackFixUi,
 ) {
     val value = stats ?: TrackStats.Empty
     val cells = buildList {
@@ -481,7 +486,16 @@ private fun StatsGrid(
         add(stringResource(R.string.track_stat_speed_now) to speedText(value.currentSpeedMps, speedUnit))
         add(stringResource(R.string.track_stat_speed_avg) to speedText(value.avgSpeedMps, speedUnit))
         add(stringResource(R.string.track_stat_speed_max) to speedText(value.maxSpeedMps, speedUnit))
-        add(stringResource(R.string.track_stat_ascent) to metersText(value.ascentMeters))
+        add(
+            stringResource(R.string.track_stat_longitude) to
+                (fix.longitude?.let { coordinateText(it) } ?: UNKNOWN_VALUE),
+        )
+        add(
+            stringResource(R.string.track_stat_latitude) to
+                (fix.latitude?.let { coordinateText(it) } ?: UNKNOWN_VALUE),
+        )
+        add(stringResource(R.string.track_stat_altitude) to (fix.altitudeMeters?.let { metersText(it) } ?: UNKNOWN_VALUE))
+        add(stringResource(R.string.track_stat_heading) to headingText(fix.headingDegrees))
         add(stringResource(R.string.track_stat_accuracy) to accuracyText(value.lastAccuracyMeters))
         if (gnss != null) {
             add(
@@ -494,7 +508,7 @@ private fun StatsGrid(
             add(stringResource(R.string.track_stat_pressure_delta) to signedMetersText(barometer.deltaMeters))
         }
     }
-    Column(modifier = Modifier.fillMaxWidth().padding(top = MbSpacing.sm)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = MbSpacing.xs)) {
         cells.chunked(2).forEach { pair ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 StatCell(
@@ -518,15 +532,51 @@ private fun StatsGrid(
     }
 }
 
+/**
+ * 三格经纬度/海拔/方向的取值。
+ *
+ * 优先“正在看的那条历史轨迹的最后一点”：面板上半部分的数字都是那条轨迹的，位置也跟着它走，
+ * 否则用户会以为这条历史轨迹在跟着自己移动。没有历史轨迹时才是实时采样。
+ */
+internal fun fixOf(state: TrackUiState): TrackFixUi {
+    state.selectedLastPoint?.let { point ->
+        return TrackFixUi(
+            latitude = point.latitude,
+            longitude = point.longitude,
+            altitudeMeters = point.altitudeMeters,
+            // 库里不存方向（`TrackPoint` 没有这一列）：只有“正在记录的那条”能从实时采样
+            // 里补上朝向，历史轨迹这一格只能是占位符
+            headingDegrees = if (state.showsRecording) state.liveFix?.bearingDegrees else null,
+        )
+    }
+    val sample = state.liveFix ?: return TrackFixUi(null, null, null, null)
+    return TrackFixUi(
+        latitude = sample.latitude,
+        longitude = sample.longitude,
+        altitudeMeters = sample.altitudeMeters,
+        headingDegrees = sample.bearingDegrees,
+    )
+}
+
+/** 位置三格的取值；成员为 null 表示那一格没有数据。 */
+internal data class TrackFixUi(
+    val latitude: Double?,
+    val longitude: Double?,
+    val altitudeMeters: Double?,
+    val headingDegrees: Double?,
+)
+
 @Composable
 private fun StatCell(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.padding(vertical = MbSpacing.xs)) {
+    // 更紧凑（用户 2026-12-06 要求）：上下留白 4dp→2dp、数值 titleMedium→titleSmall。
+    // 十几格数字挤在抽屉里，改前要滑两屏才能看到“开始记录”。
+    Column(modifier = modifier.padding(vertical = 2.dp)) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(text = value, style = MaterialTheme.typography.titleMedium)
+        Text(text = value, style = MaterialTheme.typography.titleSmall)
     }
 }
 

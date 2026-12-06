@@ -49,6 +49,19 @@ class SettingsStore(private val file: File) {
             snappingEnabled = bool(root, "snappingEnabled") ?: MapSettings.DEFAULT.snappingEnabled,
             expandedGroups = stringSet(root["expandedGroups"]) ?: MapSettings.DEFAULT.expandedGroups,
             layersGrouped = bool(root, "layersGrouped") ?: MapSettings.DEFAULT.layersGrouped,
+            keepScreenOn = bool(root, "keepScreenOn") ?: MapSettings.DEFAULT.keepScreenOn,
+            exitWhenBackgrounded = bool(root, "exitWhenBackgrounded")
+                ?: MapSettings.DEFAULT.exitWhenBackgrounded,
+            // 三个数值项都夹进合法区间：手改成 999 会让采点永远不落库，那比“按默认值跑”糟得多
+            minRecordDistanceMeters = int(root, "minRecordDistanceMeters")
+                ?.takeIf { it in MapSettings.MIN_RECORD_DISTANCE_RANGE }
+                ?: MapSettings.DEFAULT.minRecordDistanceMeters,
+            minRecordIntervalSeconds = int(root, "minRecordIntervalSeconds")
+                ?.takeIf { it in MapSettings.MIN_RECORD_INTERVAL_RANGE }
+                ?: MapSettings.DEFAULT.minRecordIntervalSeconds,
+            notificationIntervalSeconds = int(root, "notificationIntervalSeconds")
+                ?.takeIf { it in MapSettings.NOTIFICATION_INTERVAL_RANGE }
+                ?: MapSettings.DEFAULT.notificationIntervalSeconds,
         )
     }
 
@@ -62,6 +75,11 @@ class SettingsStore(private val file: File) {
         merged["onlyHighAccuracySource"] = JsonPrimitive(settings.onlyHighAccuracySource)
         merged["snappingEnabled"] = JsonPrimitive(settings.snappingEnabled)
         merged["layersGrouped"] = JsonPrimitive(settings.layersGrouped)
+        merged["keepScreenOn"] = JsonPrimitive(settings.keepScreenOn)
+        merged["exitWhenBackgrounded"] = JsonPrimitive(settings.exitWhenBackgrounded)
+        merged["minRecordDistanceMeters"] = JsonPrimitive(settings.minRecordDistanceMeters)
+        merged["minRecordIntervalSeconds"] = JsonPrimitive(settings.minRecordIntervalSeconds)
+        merged["notificationIntervalSeconds"] = JsonPrimitive(settings.notificationIntervalSeconds)
         merged["expandedGroups"] = buildJsonArray {
             settings.expandedGroups.forEach { add(JsonPrimitive(it)) }
         }

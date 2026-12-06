@@ -99,4 +99,19 @@ fun measureAreaText(squareMeters: Double): UiText =
         UiText.Res(R.string.measure_unit_m2, listOf(squareMeters.roundToInt().toString()))
     }
 
+/**
+ * 经纬度：小数 6 位。
+ *
+ * 6 位约等于 0.1 米，是这个应用里能用到的最细粒度（点选容差都有 10dp），再多就是噪声；
+ * 固定 [Locale.US]：小数点不能跟着系统语言变成逗号。
+ */
+fun coordinateText(degrees: Double): String = String.format(Locale.US, "%.6f", degrees)
+
+/** 方向角：整数度 + 度数符号；没有方向（静止、设备不报）时给一个破折号。 */
+fun headingText(degrees: Double?): String =
+    if (degrees == null || !degrees.isFinite()) UNKNOWN_VALUE else "${degrees.roundToInt()}°"
+
+/** 数值缺失时的占位符：与轨迹面板其它格子保持一致。 */
+const val UNKNOWN_VALUE: String = "—"
+
 private fun oneDecimal(value: Double): String = String.format(Locale.US, "%.1f", value)

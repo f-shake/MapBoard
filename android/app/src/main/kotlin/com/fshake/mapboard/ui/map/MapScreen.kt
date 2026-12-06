@@ -8,7 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -43,22 +44,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arcgismaps.toolkit.geoviewcompose.rememberLocationDisplay
@@ -66,7 +72,12 @@ import com.arcgismaps.mapping.view.geometryeditor.GeometryEditor
 import com.fshake.mapboard.R
 import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.model.ImportSource
+import com.fshake.mapboard.domain.model.LayerEntry
+import com.fshake.mapboard.domain.model.MeasureMode
 import com.fshake.mapboard.domain.model.MeasureState
+import com.fshake.mapboard.domain.model.TrackSessionState
+import com.fshake.mapboard.domain.query.FeatureQuery
+import com.fshake.mapboard.domain.query.QueryWhereBuilder
 import com.fshake.mapboard.domain.repo.FollowMode
 import com.fshake.mapboard.service.FtpPermissions
 import com.fshake.mapboard.service.TrackPermissions
@@ -88,10 +99,14 @@ import com.fshake.mapboard.ui.settings.SettingsScreen
 import com.fshake.mapboard.ui.map.components.ScaleBar
 import com.fshake.mapboard.ui.map.components.ScaleBarScrim
 import com.fshake.mapboard.ui.map.components.SelectionCard
-import com.fshake.mapboard.ui.project.EmptyProject
+import com.fshake.mapboard.ui.attribute.AttributeTablePanel
+import com.fshake.mapboard.ui.attribute.AttributeTableViewModel
+import com.fshake.mapboard.ui.attribute.QuerySheet
 import com.fshake.mapboard.ui.project.ImportDialog
 import com.fshake.mapboard.ui.project.PACKAGE_MIME_TYPES
 import com.fshake.mapboard.ui.project.displayNameOf
+import com.fshake.mapboard.ui.UNKNOWN_VALUE
+import com.fshake.mapboard.ui.coordinateText
 import com.fshake.mapboard.ui.measureAreaText
 import com.fshake.mapboard.ui.measureLengthText
 import com.fshake.mapboard.ui.resolve
@@ -99,6 +114,7 @@ import com.fshake.mapboard.ui.theme.MbSpacing
 import com.fshake.mapboard.ui.track.TrackCalloutUi
 import com.fshake.mapboard.ui.track.TrackBubble
 import com.fshake.mapboard.ui.track.TrackPanel
+import com.fshake.mapboard.ui.track.rememberRecordingDuration
 import com.fshake.mapboard.ui.track.TrackViewModel
 import com.fshake.mapboard.ui.track.formatTrackPointTime
 import com.fshake.mapboard.ui.track.trackPointInfoRows
@@ -121,12 +137,18 @@ private fun contextActivityToken(): Int = System.identityHashCode(LocalContext.c
 @Composable
 fun MapScreen(
     onOpenDiagnostics: () -> Unit,
-    onOpenAttributeTable: (layerId: String, layerName: String) -> Unit,
     modifier: Modifier = Modifier,
-    savedStateHandle: SavedStateHandle,
     viewModel: MapViewModel = hiltViewModel(),
+    /**
+     * 属性表抽屉的 ViewModel。
+     *
+     * 与地图页同一个返回栈条目，所以抽屉关掉、去点地图、再打开时筛选与页码都还在
+     * （A7 的 D12）。这也是“返回刚刚打开的属性表”能一键回到原处的原因。
+     */
+    attributeTable: AttributeTableViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val tableState by attributeTable.state.collectAsStateWithLifecycle()
     // Activity 重建（旋转、深浅色切换）时旧视图可能还没销毁，共用同一张 ArcGISMap 会在
     // 组合阶段抛 ObjectAlreadyOwnedException。换图必须赶在 MapView 组合之前，所以先问一次；
     // 同一个 Activity 内来回导航 token 不变，不会重建。
@@ -141,6 +163,14 @@ fun MapScreen(
     // 不必先造一条真轨迹。开关由 MainActivity 从 adb extra 打开。
     val demo = DesignDemo.enabled.value
     val trackState = if (demo) DesignDemo.state(DesignDemo.recording.value) else realTrackState
+    // 记录用时每秒走一次（A7 的 D1）：库里的用时只在落点时更新，GPS 停更就会冻住。
+    // 气泡与底栏共用这一个值，两处数字才不会各走各的。
+    val recordingSession = (trackState.session as? TrackSessionState.Recording)?.session
+    val recordDuration = rememberRecordingDuration(
+        recording = trackState.recording,
+        statsDurationMillis = trackState.liveStats?.durationMillis ?: 0L,
+        startedAtUtc = recordingSession?.startedAtUtc,
+    )
     val measureState by viewModel.measure.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // 窗口尺寸用 LocalWindowInfo 而不是 Configuration.screenWidthDp/HeightDp：
@@ -154,8 +184,9 @@ fun MapScreen(
     val windowHeightDp = windowHeight.value.roundToInt()
     // 手机竖屏：功能栏贴底通栏；平板/横屏：右下角胶囊。地图操作（放大/缩小/定位）始终在右下。
     val useBottomBar = MapLayout.useBottomBar(windowWidthDp, windowHeightDp)
-    // 地图底图偏深 → 白色状态栏图标；空工程时背景跟随主题，暗色下也要用白图标
-    SystemBarIcons(lightIcons = !state.hasProject && !isSystemInDarkTheme())
+    // 地图底图偏深 → 一律白色状态栏图标。无工程也直接进地图（D5），
+    // 浅色空状态已经没有了，不能再按“没有工程”去挑深色图标
+    SystemBarIcons(lightIcons = false)
     // 点轨迹的气泡：真实路径由 TrackViewModel 持有（要走仓储查那个点），演示模式用假点
     var demoCallout by remember { mutableStateOf<TrackCalloutUi?>(null) }
     // 记录气泡：位置按比例持久化（横竖屏换算后仍在屏内），关掉后由底栏“轨迹”按钮指示
@@ -201,7 +232,6 @@ fun MapScreen(
             bubbleClosed = false
         }
     }
-    val notImplementedText = stringResource(R.string.layers_menu_later)
     val zoomNoLayersText = stringResource(R.string.map_zoom_no_layers)
     val editHintEditText = stringResource(R.string.edit_hint_finish_edit)
     val editHintMeasureText = stringResource(R.string.edit_hint_finish_measure)
@@ -217,6 +247,8 @@ fun MapScreen(
     var showLocateMenu by remember { mutableStateOf(false) }
     var showMeasureMenu by remember { mutableStateOf(false) }
     var showDrawLayers by remember { mutableStateOf(false) }
+    // 删除图层要先确认（不可恢复）：这里只记“待确认的那一层”，真正删除在确认框里发起
+    var deleteCandidate by remember { mutableStateOf<LayerEntry?>(null) }
     // 导出走系统文件选择器：先在面板里记下要导出哪一条，选择器回来了再带 uri 调 VM。
     // 必须可保存：系统文件选择器期间 Activity 可能被重建（旋转、分屏改尺寸），用 remember
     // 会在新组合里读到 null，于是“既没导出也没提示”，用户以为保存成功了。
@@ -402,25 +434,20 @@ fun MapScreen(
         openLayersAfterImport = false
     }
 
-    // 属性表点“定位”：属性表页把参数写进本页的 savedStateHandle 再返回
-    val locateLayer by savedStateHandle.getStateFlow<String?>(KEY_LOCATE_LAYER, null).collectAsStateWithLifecycle()
-    val locateId by savedStateHandle.getStateFlow<Long?>(KEY_LOCATE_OBJECT, null).collectAsStateWithLifecycle()
-    LaunchedEffect(locateLayer, locateId) {
-        val layer = locateLayer
-        val objectId = locateId
-        if (layer != null && objectId != null) {
-            viewModel.locateFeature(layer, objectId)
-            savedStateHandle.set(KEY_LOCATE_LAYER, null)
-            savedStateHandle.set(KEY_LOCATE_OBJECT, null)
-        }
-    }
+    // 属性表的「定位」是同页抽屉里的事：不再经过导航与 savedStateHandle 传参，
+    // 选中与摘要卡由 MapViewModel 直接落地（A7 的 D12）。
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.saveState() }
 
     // 文案在组合里解析：ViewModel 只给资源 id，不碰 Context
     val messageText = state.message?.resolve()
     val unavailableText = state.unavailableNotice?.resolve()
-    LaunchedEffect(state.message) {
+    LaunchedEffect(state.message, showLayers) {
+        // 图层面板开着时由面板自己的 SnackbarHost 显示（见下面 showLayers 分支）：
+        // 面板是独立 Dialog 窗口，主页面这条会被整条盖住
+        if (showLayers) {
+            return@LaunchedEffect
+        }
         messageText?.let {
             snackbar.showSnackbar(it)
             viewModel.dismissMessage()
@@ -430,6 +457,26 @@ fun MapScreen(
         unavailableText?.let {
             snackbar.showSnackbar(it)
             viewModel.dismissUnavailableNotice()
+        }
+    }
+    // 查询请求本身失败：给一条带“重试”的提示。与“没有符合条件的要素”分开——
+    // 后者重试也没用，前者重填条件也修不好。
+    // 必须等属性表抽屉关掉再弹：抽屉是独立 Dialog 窗口，会把它整条盖住，
+    // 而提示条一返回就清 flag，盖住的那几秒等于消息丢了
+    val queryFailedText = stringResource(R.string.query_failed)
+    val queryRetryText = stringResource(R.string.query_retry)
+    LaunchedEffect(state.queryFailed, tableState.visible) {
+        if (!state.queryFailed || tableState.visible) {
+            return@LaunchedEffect
+        }
+        val result = snackbar.showSnackbar(
+            message = queryFailedText,
+            actionLabel = queryRetryText,
+            duration = SnackbarDuration.Long,
+        )
+        viewModel.dismissQueryFailure()
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.retryQuery()
         }
     }
 
@@ -512,7 +559,9 @@ fun MapScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         when {
-            state.hasProject -> {
+            // 无工程也直接进地图（A7 的 D5）：底图、蓝点、轨迹都不依赖工程包，
+            // 只有图层列表依赖它。这里不再判 `hasProject`，导入入口仍在底栏「文件」里。
+            !state.loading -> {
                 MapSurface(
                     arcGISMap = map,
                     canRotate = state.settings.canRotate,
@@ -537,15 +586,11 @@ fun MapScreen(
                             return@onTap
                         }
                         Timber.i("地图点击：x=%s y=%s demo=%s", x, y, demo)
-                        // Esri 的 screenCoordinate 是像素（实测 540/1689），而 Compose 的 offset
-                        // 收 dp；不换算会把气泡算到屏幕外
-                        val dpX = with(density) { x.toDp().value }
-                        val dpY = with(density) { y.toDp().value }
                         if (measureState != null) {
                             // 测量模式下每次点击都是“加一个量算点”，不再识别要素/轨迹
                             viewModel.addMeasurePoint(x, y)
                         } else if (demo) {
-                            demoCallout = TrackCalloutUi(dpX, dpY, DesignDemo.pointInfo())
+                            demoCallout = TrackCalloutUi(DesignDemo.pointInfo())
                         } else {
                             // 先看有没有点到轨迹线：命中就弹气泡，没命中才继续做要素识别。
                             // 顺序反了的话，轨迹被压在图层的面要素下面时永远点不到轨迹点。
@@ -554,8 +599,6 @@ fun MapScreen(
                                 val hit = viewModel.identifyTrack(x, y)
                                 if (hit != null) {
                                     trackViewModel.showPointInfo(
-                                        anchorXDp = dpX,
-                                        anchorYDp = dpY,
                                         trackId = hit.trackId,
                                         pointIndex = hit.pointIndex,
                                     )
@@ -642,6 +685,14 @@ fun MapScreen(
                         },
                         onDelete = viewModel::deleteSelectedFeature,
                         onClose = viewModel::clearSelection,
+                        // 属性表是抽屉：点它回到上次那份筛选与页码（定位就是从那里出来的）
+                        onOpenAttributeTable = {
+                            val name = state.layers
+                                .firstOrNull { it.id.value == selection.layerId }
+                                ?.displayName
+                                .orEmpty()
+                            attributeTable.open(selection.layerId, name)
+                        },
                         modifier = Modifier
                             // 摘要卡放顶部（用户 2026-12-06 要求）：底部要留给功能栏与测量结果，
                             // 放上面也不挡手指正点的那个要素
@@ -656,6 +707,7 @@ fun MapScreen(
                 if (trackState.recording && !bubbleClosed) {
                     TrackBubble(
                         stats = trackState.liveStats,
+                        durationMillis = recordDuration,
                         speedUnit = trackState.speedUnit,
                         offset = bubbleOffset,
                         onOffsetChange = { bubbleOffset = it },
@@ -668,7 +720,7 @@ fun MapScreen(
                 // 底部功能栏：手机通栏、平板右下胶囊。导入也从这里进（不再有工程名菜单）。
                 MapBottomBar(
                     recording = trackState.recording,
-                    recordDuration = trackState.liveStats?.let { trackDurationText(it.durationMillis) },
+                    recordDuration = recordDuration?.let { trackDurationText(it) },
                     floating = !useBottomBar,
                     measuring = measureState != null,
                     // 绘制入口：测量中、编辑中都不该另起一摊，先说清楚要先结束什么
@@ -752,13 +804,28 @@ fun MapScreen(
                 )
                 // 点轨迹的气泡：真实路径读 TrackViewModel 的 callout；演示模式用假点
                 val callout = if (demo) demoCallout else trackState.callout
+                // 卡片位置由用户拖动决定，不再跟地图走（用户 2026-12-06 明确要求：
+                // 每次视点变化重算位置看着卡，且卡片会在屏幕上乱跑）。默认停在左上角，
+                // “到底指哪一颗点”交给地图上的绿色圆环标志回答。
+                var calloutX by rememberSaveable { mutableStateOf(16f) }
+                var calloutY by rememberSaveable { mutableStateOf(96f) }
+                var calloutCardSize by remember { mutableStateOf(IntSize.Zero) }
                 callout?.let { active ->
-                    // 右侧再让出地图操作与底栏：气泡盖住它们会让用户点不到
-                    val maxLeft = (windowWidthDp - 276 - 68)
-                        .coerceAtLeast(8)
+                    val cardWidthDp = with(density) { calloutCardSize.width.toDp() }
+                    val cardHeightDp = with(density) { calloutCardSize.height.toDp() }
+                    val maxLeft = (windowWidthDp - cardWidthDp.value).coerceAtLeast(0f).dp
+                    // 上让开状态栏、下让开底栏：应用是 enableEdgeToEdge，windowHeightDp 含系统栏，
+                    // 只减 BOTTOM_BAR_HEIGHT 会压进底栏上沿一个导航条的高度（与记录气泡同一口径）
+                    val minTop = statusBarTop + 8.dp
+                    val bottomReserve = if (useBottomBar) bottomBarReserve else navigationBottom
+                    val maxTop = (windowHeightDp - cardHeightDp.value - bottomReserve.value)
+                        .coerceAtLeast(minTop.value)
                         .dp
-                    val left = (active.anchorXDp.dp - 110.dp).coerceIn(8.dp, maxLeft)
-                    val top = (active.anchorYDp.dp - 170.dp).coerceAtLeast(8.dp)
+                    // 拖动读最新边界：`pointerInput(Unit)` 的块只在首次组合时捕获变量，
+                    // 旋转或卡片变高之后沿用它会把卡片锁在错误位置
+                    val bounds by rememberUpdatedState(
+                        CalloutBounds(minX = 0.dp, maxX = maxLeft, minY = minTop, maxY = maxTop),
+                    )
                     MbCallout(
                         title = formatTrackPointTime(active.info.timeUtc),
                         rows = trackPointInfoRows(active.info, trackState.speedUnit),
@@ -767,7 +834,30 @@ fun MapScreen(
                         },
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .offset(x = left, y = top),
+                            // 位置来自 State（拖动会改它），必须用 lambda 版 offset：
+                            // 传值版会在每次拖动时重建整个 Modifier 链（lint 的 UseOfNonLambdaOffsetOverload）
+                            .offset {
+                                IntOffset(
+                                    calloutX.dp.coerceIn(bounds.minX, bounds.maxX).roundToPx(),
+                                    calloutY.dp.coerceIn(bounds.minY, bounds.maxY).roundToPx(),
+                                )
+                            }
+                            .onGloballyPositioned { coordinates -> calloutCardSize = coordinates.size }
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val dx = with(density) { dragAmount.x.toDp() }
+                                    val dy = with(density) { dragAmount.y.toDp() }
+                                    // 以**夹取后**的位置为基准：状态值可能是旋转前留下的、超出当前
+                                    // 边界的值，直接拿它累加会出现“怎么拖都不动”的死区
+                                    calloutX = (calloutX.dp.coerceIn(bounds.minX, bounds.maxX) + dx)
+                                        .coerceIn(bounds.minX, bounds.maxX)
+                                        .value
+                                    calloutY = (calloutY.dp.coerceIn(bounds.minY, bounds.maxY) + dy)
+                                        .coerceIn(bounds.minY, bounds.maxY)
+                                        .value
+                                }
+                            },
                     )
                 }
             }
@@ -776,8 +866,6 @@ fun MapScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) { CircularProgressIndicator() }
-
-            else -> EmptyProject(onPickPackage = { picker.launch(PACKAGE_MIME_TYPES) })
         }
 
         SnackbarHost(
@@ -797,6 +885,15 @@ fun MapScreen(
         // 面板是独立 Dialog 窗口（M3 1.4 的 ModalBottomSheet），
         // 提示必须由面板自己的 SnackbarHost 显示，否则会被面板整条盖住
         val sheetSnackbar = remember { SnackbarHostState() }
+        // 删除图层是一次“留在面板里继续操作”的动作，它的成败提示必须在这里显示：
+        // 主页面那条 Snackbar 会被面板整条盖住，用户只能靠“列表少一行”猜结果
+        val layerMessage = state.message?.resolve()
+        LaunchedEffect(state.message) {
+            layerMessage?.let {
+                sheetSnackbar.showSnackbar(it)
+                viewModel.dismissMessage()
+            }
+        }
         ModalBottomSheet(
             onDismissRequest = { showLayers = false },
             sheetState = sheetState,
@@ -816,11 +913,14 @@ fun MapScreen(
                     onSetGrouped = viewModel::setGrouped,
                     onOpenAttributes = { layer ->
                         showLayers = false
-                        onOpenAttributeTable(layer.id.value, layer.displayName)
+                        attributeTable.open(layer.id.value, layer.displayName)
                     },
-                    onNotImplemented = {
-                        scope.launch { sheetSnackbar.showSnackbar(notImplementedText) }
+                    // 查询要素：先收抽屉，再弹条件抽屉；应用后结果清单就是属性表
+                    onQuery = { layer ->
+                        showLayers = false
+                        viewModel.startQuery(layer)
                     },
+                    onDelete = { layer -> deleteCandidate = layer },
                     // 长按拖动重排：松手时提交一次，顺序写回 layers.json
                     onMove = viewModel::moveLayer,
                     onMoveGroup = { layer, group -> viewModel.setLayerGroup(layer.id, group) },
@@ -941,6 +1041,11 @@ fun MapScreen(
             SettingsScreen(
                 embedded = true,
                 onBack = { showSettings = false },
+                // 跟随位置在地图页的状态机里（它作用的是蓝点），所以由这里注入
+                followEnabled = trackState.follow,
+                onToggleFollow = {
+                    if (!demo && it != trackState.follow) trackViewModel.toggleFollow()
+                },
                 onOpenDiagnostics = {
                     showSettings = false
                     onOpenDiagnostics()
@@ -1011,9 +1116,6 @@ fun MapScreen(
                                 ),
                             )
                         })
-                    },
-                    onToggleFollow = { enabled ->
-                        if (!demo && enabled != trackState.follow) trackViewModel.toggleFollow()
                     },
                     onDismissMessage = if (demo) ({}) else trackViewModel::dismissMessage,
                     onBack = trackViewModel::dismissBlocked,
@@ -1101,11 +1203,15 @@ fun MapScreen(
                 )
                 MenuRow(stringResource(R.string.measure_menu_length)) {
                     showMeasureMenu = false
-                    viewModel.startMeasure(isArea = false)
+                    viewModel.startMeasure(MeasureMode.LENGTH)
                 }
                 MenuRow(stringResource(R.string.measure_menu_area)) {
                     showMeasureMenu = false
-                    viewModel.startMeasure(isArea = true)
+                    viewModel.startMeasure(MeasureMode.AREA)
+                }
+                MenuRow(stringResource(R.string.measure_menu_coordinate)) {
+                    showMeasureMenu = false
+                    viewModel.startMeasure(MeasureMode.COORDINATE)
                 }
             }
         }
@@ -1152,6 +1258,100 @@ fun MapScreen(
         }
     }
 
+
+    // 查询要素：条件抽屉 → 应用后高亮全部命中、缩放到结果，并把结果清单交给属性表抽屉。
+    // 字段读回来之前不弹抽屉：`QuerySheet` 用 `remember(initial)` 记住初始条件，
+    // 字段为空时它会记下一个“没选字段”的草稿，之后字段到了也不会自己补上。
+    // 条件不合法时抽屉**留着**并在里面提示：关掉抽屉再换个地方报错，用户找不到是哪儿填错了
+    var querySheetError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.query?.layerId) { querySheetError = null }
+    state.query?.takeIf { !it.loading }?.let { query ->
+        QuerySheet(
+            fields = query.fields,
+            initial = FeatureQuery(),
+            error = querySheetError,
+            onApply = { applied ->
+                when (val built = QueryWhereBuilder.build(applied)) {
+                    is QueryWhereBuilder.Result.Invalid -> querySheetError = built.reason
+
+                    is QueryWhereBuilder.Result.Built -> {
+                        querySheetError = null
+                        viewModel.closeQuery()
+                        // 条件跟页数据一起发：先 open 再 applyQuery 会并发两次 load，
+                        // 先到的那次（没带条件）可能把筛选结果覆盖成全量
+                        attributeTable.open(query.layerId, query.layerName, applied)
+                        viewModel.selectQueryResults(query.layerId, applied)
+                    }
+                }
+            },
+            onClear = { viewModel.closeQuery() },
+            onDismiss = { viewModel.closeQuery() },
+        )
+    }
+
+    // 属性表抽屉：与其它面板同形态；关掉不丢筛选与页码，所以定位之后还能一键回到原处
+    if (tableState.visible) {
+        val tableSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { attributeTable.close() },
+            sheetState = tableSheetState,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = sheetMaxHeight),
+            ) {
+                AttributeTablePanel(
+                    state = tableState,
+                    onClose = { attributeTable.close() },
+                    onLocate = { objectId ->
+                        // 收抽屉再定位：选中与摘要卡在地图上，抽屉盖着就看不见
+                        attributeTable.close()
+                        viewModel.locateFeature(tableState.layerId, objectId)
+                    },
+                    onApplyQuery = attributeTable::applyQuery,
+                    onClearQuery = attributeTable::clearQuery,
+                    onDismissQueryError = attributeTable::dismissQueryError,
+                    onPageSize = attributeTable::setPageSize,
+                    onPrevious = attributeTable::previousPage,
+                    onNext = attributeTable::nextPage,
+                    onRetry = attributeTable::retry,
+                    onExportCsv = attributeTable::exportCsv,
+                    onExportGeoJson = attributeTable::exportGeoJson,
+                    onDismissMessage = attributeTable::dismissMessage,
+                    modifier = Modifier.safeDrawingPadding(),
+                )
+            }
+        }
+    }
+
+    // 删除图层：二次确认（要素一起消失，不可撤销）
+    deleteCandidate?.let { layer ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text(stringResource(R.string.layers_delete_title)) },
+            text = { Text(stringResource(R.string.layers_delete_body, layer.displayName)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleteCandidate = null
+                        viewModel.removeLayer(layer)
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.files_action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
 
     // 属性抽屉：会话内（新建/编辑中）与表内要素共用
     state.attributeEditor?.let { editor ->
@@ -1263,10 +1463,6 @@ fun MapScreen(
     }
 }
 
-/** 属性表“定位”用的两个键，必须与属性表页写入的一致。 */
-const val KEY_LOCATE_LAYER: String = "locateLayerId"
-const val KEY_LOCATE_OBJECT: String = "locateObjectId"
-
 /**
  * 量算结果卡。
  *
@@ -1279,25 +1475,35 @@ private fun MeasureCard(measure: MeasureState, modifier: Modifier = Modifier) {
         Column(modifier = Modifier.padding(horizontal = MbSpacing.md, vertical = MbSpacing.sm)) {
             Text(
                 text = stringResource(
-                    if (measure.isArea) R.string.measure_title_area else R.string.measure_title_length,
+                    when {
+                        measure.isArea -> R.string.measure_title_area
+                        measure.isCoordinate -> R.string.measure_title_coordinate
+                        else -> R.string.measure_title_length
+                    },
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
-                text = if (measure.isArea) {
-                    measureAreaText(measure.areaSquareMeters).resolve()
-                } else {
-                    measureLengthText(measure.lengthMeters).resolve()
-                },
-                style = MaterialTheme.typography.titleLarge,
-                fontFamily = FontFamily.Monospace,
-            )
-            Text(
-                text = stringResource(R.string.measure_point_count, measure.pointCount),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (measure.isCoordinate) {
+                val point = measure.coordinate
+                CoordinateRow(stringResource(R.string.measure_longitude), point?.longitude)
+                CoordinateRow(stringResource(R.string.measure_latitude), point?.latitude)
+            } else {
+                Text(
+                    text = if (measure.isArea) {
+                        measureAreaText(measure.areaSquareMeters).resolve()
+                    } else {
+                        measureLengthText(measure.lengthMeters).resolve()
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Text(
+                    text = stringResource(R.string.measure_point_count, measure.pointCount),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             // 结束测量的入口只有一个“测量”按钮，卡片里必须说清楚，否则用户会一直点地图
             Text(
                 text = stringResource(R.string.measure_hint),
@@ -1305,6 +1511,24 @@ private fun MeasureCard(measure: MeasureState, modifier: Modifier = Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** 经纬度一行：标签 + 六位小数；还没点过地图时显示占位符。 */
+@Composable
+private fun CoordinateRow(label: String, degrees: Double?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(32.dp),
+        )
+        Text(
+            text = degrees?.let { coordinateText(it) } ?: UNKNOWN_VALUE,
+            style = MaterialTheme.typography.titleMedium,
+            fontFamily = FontFamily.Monospace,
+        )
     }
 }
 
@@ -1359,3 +1583,11 @@ private fun shareExportedFile(context: android.content.Context, path: String, ti
         context.startActivity(Intent.createChooser(intent, title))
     }.onFailure { Timber.w(it, "分享导出文件失败：%s", path) }
 }
+
+/**
+ * 轨迹点气泡可拖动的边界（dp）：上让开状态栏，下让开底栏与导航条。
+ *
+ * 单独成类型是为了在 `pointerInput` 里用 `rememberUpdatedState` 读**最新**边界：拖动手势块
+ * 只在首次组合时捕获变量，旋转或卡片变高之后仍用旧边界会把卡片锁在错误位置。
+ */
+private data class CalloutBounds(val minX: Dp, val maxX: Dp, val minY: Dp, val maxY: Dp)

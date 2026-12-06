@@ -105,4 +105,51 @@ class SettingsStoreTest {
 
         assertEquals(listOf("custom-2"), settings.customBasemaps.map { it.id })
     }
+
+    @Test
+    fun recordParametersRoundTrip() {
+        val store = store()
+        val settings = MapSettings(
+            keepScreenOn = true,
+            exitWhenBackgrounded = true,
+            minRecordDistanceMeters = 7,
+            minRecordIntervalSeconds = 5,
+            notificationIntervalSeconds = 3,
+        )
+
+        store.write(settings)
+
+        assertEquals(settings, store.read())
+    }
+
+    @Test
+    fun recordParametersDefaultWhenFilePredatesThem() {
+        val file = File(temp, "old.json")
+        // A6 及更早版本的设置文件里没有这五项
+        file.writeText("""{"version":1,"canRotate":true}""", Charsets.UTF_8)
+
+        val settings = SettingsStore(file).read()
+
+        assertEquals(MapSettings.DEFAULT.keepScreenOn, settings.keepScreenOn, "屏幕常亮默认关")
+        assertEquals(MapSettings.DEFAULT.exitWhenBackgrounded, settings.exitWhenBackgrounded)
+        assertEquals(MapSettings.DEFAULT.minRecordDistanceMeters, settings.minRecordDistanceMeters)
+        assertEquals(MapSettings.DEFAULT.minRecordIntervalSeconds, settings.minRecordIntervalSeconds)
+        assertEquals(MapSettings.DEFAULT.notificationIntervalSeconds, settings.notificationIntervalSeconds)
+    }
+
+    @Test
+    fun outOfRangeRecordParametersFallBackInsteadOfSilentlyClamping() {
+        val file = File(temp, "range.json")
+        file.writeText(
+            """{"minRecordDistanceMeters":9999,"minRecordIntervalSeconds":0,"notificationIntervalSeconds":-3}""",
+            Charsets.UTF_8,
+        )
+
+        val settings = SettingsStore(file).read()
+
+        // 9999 米会让一颗点都落不下来：宁可回到默认 2 米，也不要“照写的跑”
+        assertEquals(MapSettings.DEFAULT.minRecordDistanceMeters, settings.minRecordDistanceMeters)
+        assertEquals(MapSettings.DEFAULT.minRecordIntervalSeconds, settings.minRecordIntervalSeconds)
+        assertEquals(MapSettings.DEFAULT.notificationIntervalSeconds, settings.notificationIntervalSeconds)
+    }
 }

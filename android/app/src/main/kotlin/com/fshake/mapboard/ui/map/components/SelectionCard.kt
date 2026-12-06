@@ -43,6 +43,13 @@ fun SelectionCard(
     onDelete: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 「属性表」入口：打开该图层的属性表抽屉。
+     *
+     * 传 null 表示不显示（没有工程、图层已不在时）。属性表是抽屉而不是独立页面，
+     * 所以点它回到的是**上次那份筛选与页码**——从属性表定位出来之后要能原路回去。
+     */
+    onOpenAttributeTable: (() -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier
@@ -102,6 +109,11 @@ fun SelectionCard(
             ) {
                 TextButton(onClick = onClose) {
                     Text(stringResource(R.string.action_close))
+                }
+                onOpenAttributeTable?.let { open ->
+                    TextButton(onClick = open) {
+                        Text(stringResource(R.string.attr_open))
+                    }
                 }
                 TextButton(onClick = onOpenAttributes) {
                     Text(stringResource(R.string.edit_action_attributes))

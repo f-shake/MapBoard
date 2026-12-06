@@ -38,6 +38,30 @@ data class MapSettings(
     val expandedGroups: Set<String> = setOf(LayerGroups.UNGROUPED),
     /** 图层面板用“按分组”还是“按顺序”平铺；同样是界面习惯。 */
     val layersGrouped: Boolean = true,
+    /**
+     * 前台时屏幕常亮。
+     *
+     * 默认关：常亮是“野外一直盯着看”时才需要的，默认开会让所有人的待机都变短，
+     * 而真正需要它的场景（骑行、徒步）用户自己会来打开。
+     */
+    val keepScreenOn: Boolean = false,
+    /**
+     * 退到后台满 [BACKGROUND_EXIT_SECONDS] 秒就退出应用。
+     *
+     * 默认关。记录轨迹或开着 FTP 时**不退出**（见 `MainActivity`）：那是用户明确要它
+     * 在后台继续干的活，自动退出会把记录掐断。
+     */
+    val exitWhenBackgrounded: Boolean = false,
+    /**
+     * 最短记录距离（米）：位移小于它不落点。
+     *
+     * 默认 2 与 `TrackPointFilter` 的出厂值一致；0 表示“每个采样都记”。
+     */
+    val minRecordDistanceMeters: Int = DEFAULT_MIN_RECORD_DISTANCE_METERS,
+    /** 最短记录时间间隔（秒）：两个落库点之间的最小间隔。 */
+    val minRecordIntervalSeconds: Int = DEFAULT_MIN_RECORD_INTERVAL_SECONDS,
+    /** 轨迹常驻通知的重建周期（秒）。 */
+    val notificationIntervalSeconds: Int = DEFAULT_NOTIFICATION_INTERVAL_SECONDS,
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_MB: Int = 512
@@ -45,6 +69,17 @@ data class MapSettings(
 
         /** `maxScale` 的合法区间：下限来自 Esri（比例尺接近 0 没有意义），上限只是防手滑。 */
         val MAX_SCALE_RANGE: ClosedFloatingPointRange<Double> = 1.0..100_000.0
+
+        const val DEFAULT_MIN_RECORD_DISTANCE_METERS: Int = 2
+        const val DEFAULT_MIN_RECORD_INTERVAL_SECONDS: Int = 2
+        const val DEFAULT_NOTIFICATION_INTERVAL_SECONDS: Int = 10
+
+        /** 后台多久自动退出（秒）。写成常量而不是可配置：这一项没有第二种合理值。 */
+        const val BACKGROUND_EXIT_SECONDS: Long = 60L
+
+        val MIN_RECORD_DISTANCE_RANGE: IntRange = 0..100
+        val MIN_RECORD_INTERVAL_RANGE: IntRange = 1..60
+        val NOTIFICATION_INTERVAL_RANGE: IntRange = 1..60
 
         val DEFAULT: MapSettings = MapSettings()
     }

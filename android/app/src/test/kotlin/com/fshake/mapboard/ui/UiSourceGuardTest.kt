@@ -1,6 +1,7 @@
 package com.fshake.mapboard.ui
 
 import java.io.File
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -90,6 +91,98 @@ class UiSourceGuardTest {
         assertTrue(
             offenders.isEmpty(),
             "图标必须经 components/MbIcon.kt，这些文件直接调了 Icon(...)：$offenders",
+        )
+    }
+
+    /**
+     * 属性表翻页栏不许再用 `weight` 抢宽度。
+     *
+     * 2026-12-06 用户报“部分设备上左下角文字挤成一坨”：窄屏 + 系统大字号时，
+     * 一行里四个按钮把宽度吃光，`weight(1f)` 那一格被压到 0，「共 N 条」就糊成一条竖线。
+     * 修法是改成两行，所以这条守卫盯的就是“别再回到单行 + weight”的老形态。
+     */
+    @Test
+    fun attributeTablePagerDoesNotSqueezeItsText() {
+        val file = File(uiRoot, "attribute/AttributeTableScreen.kt")
+        assertTrue(file.isFile, "属性表面板不见了：$file")
+        val text = file.readText()
+        val start = text.indexOf("private fun Pager(")
+        assertTrue(start >= 0, "找不到 Pager：函数被改名的话这条守卫要跟着改")
+        // 取到下一个顶层声明为止（Pager 是文件里最后一个函数，后面只剩常量）
+        val pager = text.substring(start).substringBefore("private const val COLUMN_WIDTH_DP")
+
+        assertTrue(
+            !pager.contains("weight("),
+            "翻页栏里出现 weight( 了：单行布局在大字号窄屏上会把文字压成一坨",
+        )
+    }
+
+    /**
+     * 轨迹点气泡不许再“跟着地图走”（用户 2026-12-06 裁决：跟着走看着卡）。
+     *
+     * 修完那版本来是按视点重算屏幕坐标的（`trackPointScreenPosition`），用户明确要求改回
+     * 固定位置 + 可拖动。这条守卫盯的就是“别再回到重算位置的老形态”。
+     */
+    @Test
+    fun trackPointCalloutKeepsAStablePosition() {
+        val file = File(uiRoot, "map/MapScreen.kt")
+        assertTrue(file.isFile, "地图页不见了：$file")
+        val text = file.readText()
+
+        assertTrue(
+            !text.contains("trackPointScreenPosition") && !text.contains("screenPositionOf"),
+            "气泡又按视点重算屏幕位置了：用户要求固定位置 + 拖动，跟随会看着卡",
+        )
+        assertTrue(
+            text.contains("detectDragGestures"),
+            "气泡必须可拖动：没有任何拖动手势，用户只能接受它挡在默认位置",
+        )
+    }
+
+    /**
+     * 记录用时与“有没有定位到”无关（用户 2026-12-06 要求）。
+     *
+     * 早先实现里 `rememberRecordingDuration` 收一个 `hasPoint`，一颗点都没落时返回 null，
+     * 于是刚点「开始记录」的那几秒显示 `--:--`，看着像没启动。
+     */
+    @Test
+    fun recordingClockIgnoresWhetherAnyPointArrived() {
+        val file = File(uiRoot, "track/RecordClock.kt")
+        assertTrue(file.isFile, "记录时钟不见了：$file")
+        val text = file.readText()
+        val signature = text.substringAfter("fun rememberRecordingDuration(")
+            .substringBefore("): Long?")
+
+        assertTrue(
+            !signature.contains("hasPoint") && !text.contains("pointCount"),
+            "记录计时又去看有没有点了：用户要求点下开始就一秒一秒走",
+        )
+    }
+
+    /**
+     * 设置页固定三段：地图 / 轨迹记录 / 关于（用户 2026-12-06 指出“关于”被并进轨迹组）。
+     *
+     * 只查常量名字出现是不够的——标题写在注释里、或写在一个不再渲染的分支里照样能过。
+     * 这里要求三次**渲染调用**按顺序出现。
+     */
+    @Test
+    fun settingsKeepThreeLabelledSections() {
+        val file = File(uiRoot, "settings/SettingsScreen.kt")
+        assertTrue(file.isFile, "设置页不见了：$file")
+        val text = file.readText()
+
+        val renders = listOf("settings_map_section", "settings_track_section", "settings_about_section")
+            .map { id -> "stringResource(R.string.$id)" to text.indexOf("stringResource(R.string.$id)") }
+        renders.forEach { (call, index) ->
+            assertTrue(index >= 0, "设置页缺少组标题渲染调用 $call：三段必须各有标题")
+        }
+        val order = renders.map { it.second }
+        assertEquals(order.sorted(), order, "三段标题必须按 地图 → 轨迹记录 → 关于 的顺序渲染")
+        assertEquals(
+            renders.size,
+            Regex("stringResource\\(R\\.string\\.settings_(map|track|about)_section\\)")
+                .findAll(text).count(),
+            "组标题渲染调用数必须正好三个",
         )
     }
 }

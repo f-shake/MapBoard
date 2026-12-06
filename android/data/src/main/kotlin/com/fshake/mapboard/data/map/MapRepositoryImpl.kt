@@ -15,6 +15,7 @@ import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.contract.layers.LayerInfo
 import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.LocationSample
+import com.fshake.mapboard.domain.model.MeasureMode
 import com.fshake.mapboard.domain.model.MeasureState
 import com.fshake.mapboard.domain.model.ProjectState
 import com.fshake.mapboard.domain.model.TrackSessionState
@@ -143,8 +144,8 @@ class MapRepositoryImpl @Inject constructor(
     /** 当前量算状态；null = 没在测量。 */
     val measure: StateFlow<MeasureState?> get() = runtime.measure
 
-    fun startMeasure(isArea: Boolean) {
-        runtime.startMeasure(isArea)
+    fun startMeasure(mode: MeasureMode) {
+        runtime.startMeasure(mode)
     }
 
     fun stopMeasure() {
@@ -165,6 +166,8 @@ class MapRepositoryImpl @Inject constructor(
     override suspend fun applyLayerOrder(ids: List<LayerId>) {
         runtime.applyLayerOrder(ids)
     }
+
+    override suspend fun removeLayer(id: LayerId): Boolean = runtime.deleteLayer(id)
 
     override fun setSymbolColor(id: LayerId, argb: Int, key: String?) {
         runtime.setSymbolColor(id, argb, key)
@@ -192,8 +195,11 @@ class MapRepositoryImpl @Inject constructor(
 
     override suspend fun identifyTrack(xDp: Float, yDp: Float): TrackHit? = runtime.identifyTrack(xDp, yDp)
 
-    override suspend fun selectFeature(layerId: LayerId, objectId: Long): Boolean =
-        runtime.selectFeature(layerId, objectId)
+    override suspend fun locateFeature(layerId: LayerId, objectId: Long): IdentifyHit? =
+        runtime.locateFeature(layerId, objectId)
+
+    override suspend fun selectFeatures(layerId: LayerId, where: String?): Int =
+        runtime.selectFeaturesWhere(layerId, where)
 
     override fun clearSelection() {
         runtime.clearSelection()
@@ -226,11 +232,19 @@ class MapRepositoryImpl @Inject constructor(
     }
 
     /**
-     * 清掉一条轨迹的叠加。
+     * 标出被点中的轨迹点。
      *
-     * 和 [showTrack] 一样要切主线程：调用方多半刚从 IO 线程回来（例如删除轨迹后清叠加），
-     * 而 `GraphicsOverlay` 只能在主线程改。
+     * 和 [showTrack] 一样要切主线程：调用方多半刚从 IO 线程回来（查轨迹点详情走的是
+     * `store.points`，会切到 IO），而 `GraphicsOverlay` 只能在主线程改。
      */
+    override suspend fun highlightTrackPoint(trackId: String, pointIndex: Int): Boolean =
+        withContext(dispatchers.main) { runtime.highlightTrackPoint(trackId, pointIndex) }
+
+    /** 收掉选中点标志；同 [highlightTrackPoint] 的理由切主线程。 */
+    override suspend fun clearTrackPointHighlight() {
+        withContext(dispatchers.main) { runtime.clearTrackPointHighlight() }
+    }
+
     override suspend fun clearTrack(trackId: String) {
         withContext(dispatchers.main) { runtime.clearTrack(trackId) }
     }

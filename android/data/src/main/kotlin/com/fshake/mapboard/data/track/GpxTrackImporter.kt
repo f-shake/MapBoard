@@ -28,8 +28,8 @@ import timber.log.Timber
  *
  * 只取第一条 `trk` 的全部 `trkseg`：本仓库的 GPX 是单轨的（A4 的写出格式），外部文件
  * 即使有多条轨，多条轨会变成“一条轨迹的多个分段”（分段之间不连线，不会出现假线）。
- * 点级 `<extensions>` 里的精度/气压暂不回填：那是我们自己写出去的附加信息，位置与时间
- * 才是“轨迹”本身；需要时再补。
+ * 点级 `<extensions>` 里的精度/速度/气压**会**回填（A7.3 第 4 条，见 [GpxPointExtensions]）：
+ * 那是我们自己写出去的附加信息，不回填的话气泡里“速度”“精度”永远是横线。
  */
 @Singleton
 class GpxTrackImporter @Inject constructor(
@@ -73,15 +73,21 @@ class GpxTrackImporter @Inject constructor(
                 val gapFromPrevious = previousTime?.let {
                     time.toEpochMilli() - it.toEpochMilli() > GpxFormat.SEGMENT_GAP_MILLIS
                 } ?: false
+                // 点级 extensions：精度/速度/气压（A7.3 第 4 条）。以前这里写死 null，
+                // 于是导入的轨迹“没有速度、没有精度”，而着色却用位移补算速度。
+                val extensions = GpxPointExtensions.parse(gpxPoint.extensionsXml)
                 points += TrackPoint(
                     seq = points.size + 1,
                     latitude = gpxPoint.latitude,
                     longitude = gpxPoint.longitude,
                     altitudeMeters = gpxPoint.elevation,
-                    accuracyMeters = null,
-                    speedMps = null,
+                    accuracyMeters = extensions.accuracyMeters,
+                    speedMps = extensions.speedMps,
                     timeUtc = time,
                     startsSegment = (segmentIndex > 0 && pointIndex == 0) || gapFromPrevious,
+                    verticalAccuracyMeters = extensions.verticalAccuracyMeters,
+                    pressureHpa = extensions.pressureHpa,
+                    pressureDeltaMeters = extensions.pressureDeltaMeters,
                 )
                 previousTime = time
             }

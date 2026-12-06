@@ -10,18 +10,14 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import com.fshake.mapboard.ui.attribute.AttributeTableScreen
 import com.fshake.mapboard.ui.diagnostics.DiagnosticsScreen
-import com.fshake.mapboard.ui.map.KEY_LOCATE_LAYER
-import com.fshake.mapboard.ui.map.KEY_LOCATE_OBJECT
 import com.fshake.mapboard.ui.map.MapScreen
-import com.fshake.mapboard.ui.settings.SettingsScreen
 
 /**
  * 应用的 NavHost 装配。
  *
- * 属性表的“定位”通过前一个返回栈条目的 savedStateHandle 回传参数，
- * 再 popBackStack 回到地图——比再塞一个共享 ViewModel 简单，也不怕进程重建。
+ * 只剩地图与诊断两条路由：属性表、图层、轨迹、设置都是地图页上的抽屉，地图页不离开组合
+ * （离开一次就要重读工程、重建所有图层，用户 2026-12-06 反馈过这个卡顿）。
  */
 @Composable
 fun MapBoardNavHost(
@@ -46,28 +42,13 @@ fun MapBoardNavHost(
                 fadeOut(animationSpec = tween(220))
         },
     ) {
-        composable<MapRoute> { entry ->
+        composable<MapRoute> {
             MapScreen(
-                // 设置不再是路由：它在 MapScreen 里以全屏覆盖层出现，地图不离开组合
                 onOpenDiagnostics = { navController.navigate(DiagnosticsRoute) },
-                onOpenAttributeTable = { layerId, layerName ->
-                    navController.navigate(AttributeTableRoute(layerId, layerName))
-                },
-                savedStateHandle = entry.savedStateHandle,
             )
         }
         composable<DiagnosticsRoute> {
             DiagnosticsScreen(onBack = { navController.popBackStack() })
-        }
-        composable<AttributeTableRoute> {
-            AttributeTableScreen(
-                onBack = { navController.popBackStack() },
-                onLocate = { layerId, objectId ->
-                    navController.previousBackStackEntry?.savedStateHandle?.set(KEY_LOCATE_LAYER, layerId)
-                    navController.previousBackStackEntry?.savedStateHandle?.set(KEY_LOCATE_OBJECT, objectId)
-                    navController.popBackStack()
-                },
-            )
         }
     }
 }

@@ -1,8 +1,6 @@
 package com.fshake.mapboard.ui.project
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -14,53 +12,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.fshake.mapboard.R
 import com.fshake.mapboard.domain.model.ImportStage
 import com.fshake.mapboard.ui.formatBytes
 import com.fshake.mapboard.ui.map.ImportUi
 import com.fshake.mapboard.ui.theme.MbSpacing
-
-/**
- * 没有工程时的空状态：一句说明 + 一个导入入口。
- *
- * 不做插画、不做卡片网格——这里只有一件事可做。
- */
-@Composable
-fun EmptyProject(
-    onPickPackage: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = MbSpacing.page),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = stringResource(R.string.map_empty_title),
-            style = MaterialTheme.typography.headlineSmall,
-            // 显式给色：空状态是整个界面里唯一没有父级容器的位置，不能靠 LocalContentColor
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = stringResource(R.string.map_empty_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = MbSpacing.sm),
-        )
-        TextButton(
-            onClick = onPickPackage,
-            modifier = Modifier.padding(top = MbSpacing.lg),
-        ) {
-            Text(stringResource(R.string.map_empty_action))
-        }
-    }
-}
 
 /**
  * 导入进度/失败对话框。

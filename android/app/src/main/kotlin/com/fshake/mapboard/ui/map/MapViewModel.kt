@@ -10,6 +10,8 @@ import com.fshake.mapboard.contract.layers.MapViewExtent
 import com.fshake.mapboard.data.map.MapRepositoryImpl
 import com.fshake.mapboard.domain.attribute.AttributeValue
 import com.fshake.mapboard.domain.model.AttributeTarget
+import com.fshake.mapboard.domain.query.FeatureQuery
+import com.fshake.mapboard.domain.query.QueryWhereBuilder
 import com.fshake.mapboard.domain.model.ImportProgress
 import com.fshake.mapboard.domain.model.ImportSource
 import com.fshake.mapboard.domain.model.ImportStage
@@ -17,6 +19,7 @@ import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerGroups
 import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.MapSnapshot
+import com.fshake.mapboard.domain.model.MeasureMode
 import com.fshake.mapboard.domain.model.ProjectState
 import com.fshake.mapboard.contract.layers.LayersJsonPatcher.Patch as LayersPatch
 import com.fshake.mapboard.domain.model.MapSettings
@@ -34,6 +37,7 @@ import com.fshake.mapboard.domain.repo.TrackHit
 import com.fshake.mapboard.domain.repo.EditRepository
 import com.fshake.mapboard.domain.repo.EditResult
 import com.fshake.mapboard.domain.repo.AttributeLoadResult
+import com.fshake.mapboard.domain.repo.AttributePageResult
 import com.fshake.mapboard.domain.usecase.CancelEditUseCase
 import com.fshake.mapboard.domain.usecase.DeleteFeatureUseCase
 import com.fshake.mapboard.domain.usecase.EditableLayersUseCase
@@ -166,8 +170,8 @@ class MapViewModel @Inject constructor(
     /** 当前量算状态；null = 没在测量。 */
     val measure get() = mapViewBinding.measure
 
-    fun startMeasure(isArea: Boolean) {
-        mapViewBinding.startMeasure(isArea)
+    fun startMeasure(mode: MeasureMode) {
+        mapViewBinding.startMeasure(mode)
     }
 
     fun stopMeasure() {
@@ -206,12 +210,10 @@ class MapViewModel @Inject constructor(
 
             when (val result = loadProject.run()) {
                 is ProjectLoadResult.Loaded -> applyProject(result.state)
-                ProjectLoadResult.Empty -> _state.update {
-                    it.copy(loading = false, hasProject = false, packageName = null)
-                }
+                ProjectLoadResult.Empty -> _state.update { it.copy(loading = false) }
 
                 is ProjectLoadResult.Failed -> _state.update {
-                    it.copy(loading = false, hasProject = false, error = result.error.userMessage())
+                    it.copy(loading = false, error = result.error.userMessage())
                 }
             }
             // 底图可能整块起不来（地址失效、网络不可用），把原因交给界面提示一次
@@ -253,8 +255,6 @@ class MapViewModel @Inject constructor(
         _state.update {
             it.copy(
                 loading = false,
-                hasProject = loaded.hasProject,
-                packageName = loaded.packageName,
                 layers = entries,
                 groups = LayerGroups.build(entries, expandedFor(entries)),
                 selectedIndex = loaded.selectedIndex,
@@ -279,6 +279,9 @@ class MapViewModel @Inject constructor(
     /** 导入进度的节流状态（见 [onImportProgress]）。 */
     private var lastProgressStage: ImportStage? = null
     private var lastProgressAtMillis: Long = 0L
+
+    /** 上一次查询的条件：失败提示上的“重试”拿它重发，不必让用户重填。 */
+    private var pendingQuery: Pair<LayerId, FeatureQuery>? = null
 
     private fun updateViewport(block: (MapSnapshot) -> MapSnapshot) {
         val current = latestViewport ?: _state.value.snapshot
@@ -496,13 +499,7 @@ class MapViewModel @Inject constructor(
             if (extent != null) {
                 mapRepository.zoomToViewpoint(extent)
             }
-            val entry = project.layers.firstOrNull { it.id == hit.layerId }
-            if (entry != null && !entry.visible) {
-                val updated = setLayerVisible.run(project, hit.layerId, true)
-                project = updated
-                refreshLayers(updated)
-                persistPatches(listOf(LayersPatch.SetVisible(hit.layerId.value, true)))
-            }
+            ensureLayerVisible(hit.layerId)
             _state.update {
                 it.copy(
                     selection = SelectionUi(
@@ -516,21 +513,167 @@ class MapViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 把“恰好被隐藏”的图层打开。
+     *
+     * 定位与查询都是“用户的注意力已经落到这一层上了”，而隐藏图层上的高亮谁也看不见：
+     * 视野飞过去、摘要卡弹出来、图上却什么都没有。与手动点选同一处理（并写回 layers.json）。
+     */
+    private fun ensureLayerVisible(layerId: LayerId) {
+        val entry = project.layers.firstOrNull { it.id == layerId } ?: return
+        if (entry.visible) {
+            return
+        }
+        val updated = setLayerVisible.run(project, layerId, true)
+        project = updated
+        refreshLayers(updated)
+        persistPatches(listOf(LayersPatch.SetVisible(layerId.value, true)))
+    }
+
     fun clearSelection() {
         mapRepository.clearSelection()
         _state.update { it.copy(selection = null) }
     }
 
-    /** 选中并缩放到某个要素（属性表“定位”用）。 */
+    /**
+     * 选中并缩放到某个要素（属性表/查询结果的「定位」用）。
+     *
+     * 走的是与手动点选完全相同的落地状态：图上高亮 + 顶部摘要卡。早先这里只选中不建卡片，
+     * 于是“定位之后按返回”没有任何东西可取消，返回直接落到双击退出上（用户 2026-12-06 反馈）。
+     */
     fun locateFeature(layerId: String, objectId: Long) {
         viewModelScope.launch {
             val id = LayerId(layerId)
-            if (!mapRepository.selectFeature(id, objectId)) {
+            val hit = mapRepository.locateFeature(id, objectId)
+            if (hit == null) {
                 _state.update { it.copy(message = UiText.Res(R.string.map_feature_not_found)) }
                 return@launch
             }
             featureRepository.featureExtent(id, objectId)?.let { mapRepository.zoomToViewpoint(it) }
-            _state.update { it.copy(selection = null) }
+            ensureLayerVisible(id)
+            _state.update {
+                it.copy(
+                    selection = SelectionUi(
+                        title = hit.title,
+                        details = hit.details,
+                        layerId = hit.layerId.value,
+                        objectId = hit.objectId,
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * 打开某个图层的「查询要素」条件抽屉。
+     *
+     * 字段要先把表读一页才知道（`layers.json` 里的字段配置可能缺项），所以抽屉先以
+     * 空字段打开、读到再填；读失败就整条提示掉，不要留一个空白的条件列表。
+     */
+    fun startQuery(entry: LayerEntry) {
+        _state.update { it.copy(query = QueryUi(entry.id.value, entry.displayName, loading = true)) }
+        viewModelScope.launch {
+            when (val result = featureRepository.loadPage(entry.id, 0, 1, null)) {
+                is AttributePageResult.Loaded -> _state.update { current ->
+                    current.copy(query = current.query?.copy(fields = result.page.fields, loading = false))
+                }
+
+                is AttributePageResult.Failed -> _state.update {
+                    it.copy(query = null, message = UiText.Literal(result.error.userMessage()))
+                }
+            }
+        }
+    }
+
+    fun closeQuery() {
+        _state.update { it.copy(query = null) }
+    }
+
+    /**
+     * 执行查询：命中要素**全部选中**并缩放到结果范围，结果清单交给属性表抽屉。
+     *
+     * 与桌面 `QueryFeaturesViewModel.QueryAsync` 同一口径（查 → 全选 → 缩放到合并范围），
+     * 只是“结果列表”复用了属性表——手机屏幕放不下“对话框 + 地图 + 列表”三件套。
+     */
+    fun selectQueryResults(layerId: String, query: FeatureQuery) {
+        _state.update { it.copy(query = null) }
+        pendingQuery = LayerId(layerId) to query
+        runQuery(LayerId(layerId), query)
+    }
+
+    /** 查询失败后重试上一次的条件（提示里的“重试”按钮）。 */
+    fun retryQuery() {
+        val pending = pendingQuery ?: return
+        runQuery(pending.first, pending.second)
+    }
+
+    fun dismissQueryFailure() {
+        _state.update { it.copy(queryFailed = false) }
+    }
+
+    private fun runQuery(layerId: LayerId, query: FeatureQuery) {
+        viewModelScope.launch {
+            val clause = when (val built = QueryWhereBuilder.build(query)) {
+                is QueryWhereBuilder.Result.Invalid -> {
+                    _state.update { it.copy(message = UiText.Literal(built.reason)) }
+                    return@launch
+                }
+
+                is QueryWhereBuilder.Result.Built -> built.clause
+            }
+            // 隐藏图层上“全选高亮”等于什么也没发生：先把它打开
+            ensureLayerVisible(layerId)
+            val count = runCatching { mapRepository.selectFeatures(layerId, clause) }
+                .getOrElse { error ->
+                    Timber.w(error, "查询要素失败")
+                    -1
+                }
+            // 图上现在亮着的是一批要素，摘要卡却还指着上一次单选的要素：清掉，
+            // 否则“卡片说 A、图上一片都亮着”，看不出这批结果是查询来的
+            when {
+                // 查询本身失败：与“命中 0 条”分开提示，否则库坏了会被当成条件写错
+                count < 0 -> _state.update { it.copy(queryFailed = true, selection = null) }
+
+                count == 0 -> _state.update {
+                    it.copy(message = UiText.Res(R.string.query_result_empty), selection = null)
+                }
+
+                else -> _state.update { it.copy(selection = null) }
+            }
+        }
+    }
+
+    /**
+     * 删除图层：先把工程配置写回，再摘图层、删表。
+     *
+     * 顺序是“工程事实优先”：写盘失败就整体不动（图上与库里都保持原样），
+     * 表删不掉则只提示一句——图层已经不在工程里了，不该为此把它再挂回去。
+     */
+    fun removeLayer(entry: LayerEntry) {
+        viewModelScope.launch {
+            val written = runCatching {
+                projectRepository.applyLayerPatches(listOf(LayersPatch.RemoveLayer(entry.id.value)))
+            }.onFailure { Timber.w(it, "删除图层：写回 layers.json 失败") }.getOrDefault(false)
+            if (!written) {
+                _state.update { it.copy(message = UiText.Res(R.string.layers_delete_failed)) }
+                return@launch
+            }
+            val tableDeleted = runCatching { mapRepository.removeLayer(entry.id) }
+                .onFailure { Timber.w(it, "删除图层：删表失败") }
+                .getOrDefault(false)
+            project = project.copy(layers = project.layers.filterNot { it.id == entry.id })
+            refreshLayers(project)
+            _state.update {
+                it.copy(
+                    // 摘要卡指着被删的图层时，卡片必须一起消失
+                    selection = if (it.selection?.layerId == entry.id.value) null else it.selection,
+                    message = if (tableDeleted) {
+                        UiText.Res(R.string.layers_delete_done, listOf(entry.displayName))
+                    } else {
+                        UiText.Res(R.string.layers_delete_table_failed)
+                    },
+                )
+            }
         }
     }
 

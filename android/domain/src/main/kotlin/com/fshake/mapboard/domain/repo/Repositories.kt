@@ -129,6 +129,14 @@ interface MapRepository {
     suspend fun applyLayerOrder(ids: List<LayerId>)
 
     /**
+     * 删除图层：从地图上摘掉，并删掉地数据库里对应的表。
+     *
+     * 返回 false 有两种情况——图层本来就不在（别处已删），或表删不掉（不存在/被占用）。
+     * 后者仍然把图层从地图上摘掉了：调用方据此只提示一句，不把工程留在“看着有、点着没有”的状态。
+     */
+    suspend fun removeLayer(id: LayerId): Boolean
+
+    /**
      * 改符号颜色：[argb] 是 0xAARRGGBB，[key] 为空改默认符号，否则改该分类值的符号。
      *
      * 只改显示，不改数据；写回 `layers.json` 由调用方负责。
@@ -170,7 +178,22 @@ interface MapRepository {
      */
     suspend fun identifyTrack(xDp: Float, yDp: Float): TrackHit?
 
-    suspend fun selectFeature(layerId: LayerId, objectId: Long): Boolean
+    /**
+     * 选中一个要素并返回它的摘要；要素不存在时返回 null。
+     *
+     * 属性表/查询结果里的「定位」用它：选中与摘要必须是同一个要素，分两次查会出现
+     * “卡片显示 A、图上亮着 B”的窗口期。
+     */
+    suspend fun locateFeature(layerId: LayerId, objectId: Long): IdentifyHit?
+
+    /**
+     * 按条件把该图层的要素**全部**选中，并缩放到结果范围；返回命中数（0 = 没命中）。
+     *
+     * 查询要素用。桌面端就是“查 → `SelectFeaturesAsync` 全选 → 缩放到合并范围”
+     * （`QueryFeaturesViewModel.QueryAsync`），这里保持同一语义：选中态交给 SDK 渲染，
+     * 不自己画覆盖层——覆盖层会和要素的压盖关系脱节，选中色也会与桌面不一致。
+     */
+    suspend fun selectFeatures(layerId: LayerId, where: String?): Int
 
     fun clearSelection()
 
@@ -210,6 +233,17 @@ interface MapRepository {
 
     /** 清掉一条轨迹的叠加；不碰其它轨迹、要素图层与底图。 */
     suspend fun clearTrack(trackId: String)
+
+    /**
+     * 在地图上标出被点中的轨迹点（圆环标志）。
+     *
+     * 气泡自己会跟着地图走，但用户仍然需要“到底指哪一颗点”的视觉锚点；桌面端用的是
+     * `GpxMapView.pointGraphic` 那张定位标志图。轨迹没在显示、索引越界时返回 false。
+     */
+    suspend fun highlightTrackPoint(trackId: String, pointIndex: Int): Boolean
+
+    /** 收掉选中点标志（卡片关闭、点空白、切轨迹时都要调）。 */
+    suspend fun clearTrackPointHighlight()
 
     /**
      * 清掉**全部**轨迹叠加（“关闭全部轨迹”）。

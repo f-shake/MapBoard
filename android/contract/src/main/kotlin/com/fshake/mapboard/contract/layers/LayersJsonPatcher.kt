@@ -72,6 +72,14 @@ object LayersJsonPatcher {
 
         /** 当前选中图层下标。 */
         data class SetSelectedIndex(val index: Int) : Patch
+
+        /**
+         * 删除一个图层：从 `Layers` 数组里摘掉对应对象，其余节点原样保留。
+         *
+         * `SelectedIndex` 跟着挪：指向被删项时置 -1（没有选中），排在其后的减一。
+         * 只改这个下标，不碰别的键——桌面端下一次打开时它仍然是“同一个图层被选中”。
+         */
+        data class RemoveLayer(val sourceName: String) : Patch
     }
 
     /** 应用一组指令；[original] 是原文件文本，返回新文本。解析失败时抛 [IllegalArgumentException]。 */
@@ -126,6 +134,8 @@ object LayersJsonPatcher {
                 )
 
                 is Patch.SetSelectedIndex -> root.putNumber(KEY_SELECTED_INDEX, patch.index.toDouble())
+
+                is Patch.RemoveLayer -> removeLayer(root, patch.sourceName)
             }
         }
         // 什么都没变就原样返回：写回方据此判断“不必写盘、不必留备份”。
@@ -194,6 +204,41 @@ object LayersJsonPatcher {
         // 没在顺序表里的（新包兜底的图层、缺 SourceName 的坏条目）保持原相对顺序排在后面
         layers.forEach { element -> if (element !in ordered) ordered += element }
         return withLayers(root, ordered)
+    }
+
+    /**
+     * 删除一个图层，并把 `SelectedIndex` 一起挪好。
+     *
+     * 找不到该图层时原样返回：写回方据此判定“没变化”，于是不写盘、不留备份。
+     * 只删 `Layers` 里的那一个对象，兄弟对象的键与顺序都不动。
+     */
+    private fun removeLayer(root: JsonObject, sourceName: String): JsonObject {
+        val layers = root[KEY_LAYERS] as? JsonArray ?: return root
+        val removedIndex = layers.indexOfFirst { element ->
+            (element as? JsonObject)?.sourceNameOf() == sourceName
+        }
+        if (removedIndex < 0) {
+            return root
+        }
+        val remaining = layers.filterIndexed { index, _ -> index != removedIndex }
+        val selected = readSelectedIndex(root)
+        val next = when {
+            selected < 0 -> selected
+            selected == removedIndex -> -1
+            selected > removedIndex -> selected - 1
+            else -> selected
+        }
+        val trimmed = withLayers(root, remaining)
+        return if (next == selected) trimmed else trimmed.putNumber(KEY_SELECTED_INDEX, next.toDouble())
+    }
+
+    /** 读 `SelectedIndex` 的整数；缺失、null 或非整数 token 都按 0（与 LayersCodec 的缺省一致）。 */
+    private fun readSelectedIndex(root: JsonObject): Int {
+        val element = root[KEY_SELECTED_INDEX] ?: return 0
+        if (element is JsonNull) {
+            return 0
+        }
+        return (element as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
     }
 
     private fun buildLabels(existing: JsonElement?, patch: Patch.SetLabels): JsonArray {

@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fshake.mapboard.R
+import com.fshake.mapboard.domain.model.MapSettings
 import com.fshake.mapboard.domain.model.SpeedUnit
 import com.fshake.mapboard.ui.basemap.BasemapPanel
 import com.fshake.mapboard.ui.basemap.BasemapViewModel
@@ -59,10 +62,20 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     /** 放在抽屉里时隐藏自带的标题栏：抽屉已经有一条拖动条与圆角，再顶一个标题栏会很重。 */
     embedded: Boolean = false,
+    /**
+     * 跟随位置：它作用在地图（蓝点）上，状态却在轨迹 ViewModel 里，所以由宿主传进来。
+     *
+     * 放在设置而不放轨迹抽屉（用户 2026-12-06 要求）：它是“一直有效”的地图行为，
+     * 不是某一次记录的一部分。
+     */
+    followEnabled: Boolean = false,
+    onToggleFollow: (Boolean) -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var scaleDialog by remember { mutableStateOf(false) }
+    /** 正在编辑的整型设置项；null = 没有输入框。 */
+    var numberField by remember { mutableStateOf<NumberField?>(null) }
     // 底图设置从地图页底栏挪到这里（2026-12-06 用户要求）：它属于“设置”，不该占一个底栏格子
     var showBasemap by remember { mutableStateOf(false) }
     val basemapViewModel: BasemapViewModel = hiltViewModel()
@@ -133,6 +146,20 @@ fun SettingsScreen(
             )
             HorizontalDivider()
             SwitchRow(
+                title = stringResource(R.string.settings_keep_screen_on),
+                subtitle = stringResource(R.string.settings_keep_screen_on_desc),
+                checked = state.settings.keepScreenOn,
+                onCheckedChange = viewModel::setKeepScreenOn,
+            )
+            HorizontalDivider()
+            SwitchRow(
+                title = stringResource(R.string.settings_background_exit),
+                subtitle = stringResource(R.string.settings_background_exit_desc),
+                checked = state.settings.exitWhenBackgrounded,
+                onCheckedChange = viewModel::setExitWhenBackgrounded,
+            )
+            HorizontalDivider()
+            SwitchRow(
                 title = stringResource(R.string.settings_cache),
                 subtitle = stringResource(
                     R.string.basemap_cache_stats,
@@ -170,25 +197,6 @@ fun SettingsScreen(
                 }
             }
             HorizontalDivider()
-            // 分组标题只出现在“轨迹”这一组：前面的开关都属于地图，用户扫一眼就知道
-            // 从这里开始是另一类设置，不需要给每组都加标题把页面切碎
-            Text(
-                text = stringResource(R.string.settings_track_section),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = MbSpacing.md),
-            )
-            SwitchRow(
-                title = stringResource(R.string.settings_high_accuracy),
-                subtitle = stringResource(R.string.settings_high_accuracy_desc),
-                checked = state.settings.onlyHighAccuracySource,
-                onCheckedChange = viewModel::setOnlyHighAccuracySource,
-            )
-            SpeedUnitRow(
-                current = state.settings.speedUnit,
-                onChange = viewModel::setSpeedUnit,
-            )
-            HorizontalDivider()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -211,6 +219,60 @@ fun SettingsScreen(
                 }
             }
             HorizontalDivider()
+            // 三组各有标题：地图（底图、比例尺、前面那些开关）、轨迹记录、关于。
+            // 只有轨迹组有标题时，「关于」会被读成轨迹组的一部分（用户 2026-12-06 指出）
+            Text(
+                text = stringResource(R.string.settings_track_section),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = MbSpacing.md),
+            )
+            SwitchRow(
+                title = stringResource(R.string.settings_high_accuracy),
+                subtitle = stringResource(R.string.settings_high_accuracy_desc),
+                checked = state.settings.onlyHighAccuracySource,
+                onCheckedChange = viewModel::setOnlyHighAccuracySource,
+            )
+            SpeedUnitRow(
+                current = state.settings.speedUnit,
+                onChange = viewModel::setSpeedUnit,
+            )
+            HorizontalDivider()
+            SwitchRow(
+                title = stringResource(R.string.settings_follow),
+                subtitle = stringResource(R.string.settings_follow_desc),
+                checked = followEnabled,
+                onCheckedChange = onToggleFollow,
+            )
+            HorizontalDivider()
+            ValueRow(
+                title = stringResource(R.string.settings_record_distance),
+                subtitle = stringResource(R.string.settings_record_distance_desc),
+                value = "${state.settings.minRecordDistanceMeters} m",
+                onClick = { numberField = NumberField.DISTANCE },
+            )
+            HorizontalDivider()
+            ValueRow(
+                title = stringResource(R.string.settings_record_interval),
+                subtitle = stringResource(R.string.settings_record_interval_desc),
+                value = "${state.settings.minRecordIntervalSeconds} s",
+                onClick = { numberField = NumberField.INTERVAL },
+            )
+            HorizontalDivider()
+            ValueRow(
+                title = stringResource(R.string.settings_notification_interval),
+                subtitle = stringResource(R.string.settings_notification_interval_desc),
+                value = "${state.settings.notificationIntervalSeconds} s",
+                onClick = { numberField = NumberField.NOTIFICATION },
+            )
+            HorizontalDivider()
+            // 关于：单独一组（版本号 + 诊断入口），不再挂在轨迹设置后面
+            Text(
+                text = stringResource(R.string.settings_about_section),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = MbSpacing.md),
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,6 +295,23 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    numberField?.let { field ->
+        NumberDialog(
+            title = stringResource(field.titleRes),
+            initial = field.current(state.settings).toString(),
+            error = state.numberError?.resolve(),
+            onDismiss = {
+                numberField = null
+                viewModel.clearNumberError()
+            },
+            onConfirm = { text ->
+                if (field.submit(viewModel, text)) {
+                    numberField = null
+                }
+            },
+        )
     }
 
     if (scaleDialog) {
@@ -293,14 +372,110 @@ fun SettingsScreen(
     }
 }
 
+/** 一行“标题 + 当前值 + 编辑”：数值类设置项共用，避免每项写一遍同样的排版。 */
+@Composable
+private fun ValueRow(
+    title: String,
+    subtitle: String,
+    value: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = MbSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onClick) {
+            Text(value)
+        }
+    }
+}
+
+/** 设置里的整型参数；每项自带标题、当前值与“怎么存”。 */
+private enum class NumberField(val titleRes: Int) {
+    DISTANCE(R.string.settings_record_distance) {
+        override fun current(settings: MapSettings): Int = settings.minRecordDistanceMeters
+        override fun submit(viewModel: SettingsViewModel, text: String): Boolean =
+            viewModel.setMinRecordDistance(text)
+    },
+    INTERVAL(R.string.settings_record_interval) {
+        override fun current(settings: MapSettings): Int = settings.minRecordIntervalSeconds
+        override fun submit(viewModel: SettingsViewModel, text: String): Boolean =
+            viewModel.setMinRecordInterval(text)
+    },
+    NOTIFICATION(R.string.settings_notification_interval) {
+        override fun current(settings: MapSettings): Int = settings.notificationIntervalSeconds
+        override fun submit(viewModel: SettingsViewModel, text: String): Boolean =
+            viewModel.setNotificationInterval(text)
+    },
+    ;
+
+    abstract fun current(settings: MapSettings): Int
+
+    abstract fun submit(viewModel: SettingsViewModel, text: String): Boolean
+}
+
+/** 单个整数的输入框；校验失败时把原因挂在输入框下面，关掉才清。 */
+@Composable
+private fun NumberDialog(
+    title: String,
+    initial: String,
+    error: String?,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    isError = error != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                error?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(text) }) {
+                Text(stringResource(R.string.action_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
 @Composable
 private fun SwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
-) {
-    Row(
+) {    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = MbSpacing.md),

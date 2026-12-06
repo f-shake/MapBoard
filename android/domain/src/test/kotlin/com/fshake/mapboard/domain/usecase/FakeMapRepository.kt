@@ -84,7 +84,28 @@ class FakeMapRepository : MapRepository {
 
     override suspend fun identifyTrack(xDp: Float, yDp: Float): TrackHit? = trackHit
 
-    override suspend fun selectFeature(layerId: LayerId, objectId: Long): Boolean = true
+    /** 定位到某个要素：默认返回一个固定摘要，需要时由用例设 [locateHit]。 */
+    var locateHit: IdentifyHit? = null
+
+    override suspend fun locateFeature(layerId: LayerId, objectId: Long): IdentifyHit? = locateHit
+
+    /** 查询要素：记下条件，返回预设的命中数。 */
+    val selectFeaturesCalls = mutableListOf<Pair<String, String?>>()
+    var selectFeaturesCount: Int = 0
+
+    override suspend fun selectFeatures(layerId: LayerId, where: String?): Int {
+        selectFeaturesCalls += layerId.value to where
+        return selectFeaturesCount
+    }
+
+    /** 删除图层的调用记录与返回值。 */
+    val removedLayers = mutableListOf<String>()
+    var removeLayerResult: Boolean = true
+
+    override suspend fun removeLayer(id: LayerId): Boolean {
+        removedLayers += id.value
+        return removeLayerResult
+    }
 
     override fun clearSelection() = Unit
 
@@ -112,6 +133,10 @@ class FakeMapRepository : MapRepository {
         appendedPoints += point to level
         appendedSegments += newSegment
     }
+
+    override suspend fun highlightTrackPoint(trackId: String, pointIndex: Int): Boolean = true
+
+    override suspend fun clearTrackPointHighlight() = Unit
 
     override suspend fun clearTrack(trackId: String) {
         clearTrackCalls += 1

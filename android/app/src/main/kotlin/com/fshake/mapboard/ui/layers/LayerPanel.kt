@@ -68,7 +68,8 @@ fun LayerPanel(
     onSetColor: (LayerEntry, Int) -> Unit,
     onSetLabels: (LayerEntry, Boolean, String?, Double?) -> Unit,
     onOpenAttributes: (LayerEntry) -> Unit,
-    onNotImplemented: () -> Unit,
+    onQuery: (LayerEntry) -> Unit,
+    onDelete: (LayerEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuLayerId by remember { mutableStateOf<String?>(null) }
@@ -131,7 +132,8 @@ fun LayerPanel(
                         onOpenStyle = { stylingLayerId = layer.id.value },
                                 onDismissMenu = { menuLayerId = null },
                                 onOpenAttributes = { onOpenAttributes(layer) },
-                                onNotImplemented = onNotImplemented,
+                                onQuery = { onQuery(layer) },
+                                onDelete = { onDelete(layer) },
                             )
                         }
                     }
@@ -155,7 +157,8 @@ fun LayerPanel(
                         onOpenStyle = { stylingLayerId = layer.id.value },
                         onDismissMenu = { menuLayerId = null },
                         onOpenAttributes = { onOpenAttributes(layer) },
-                        onNotImplemented = onNotImplemented,
+                        onQuery = { onQuery(layer) },
+                        onDelete = { onDelete(layer) },
                         modifier = Modifier
                             .zIndex(if (dragging) 1f else 0f)
                             .graphicsLayer { translationY = if (dragging) dragDelta else 0f }
@@ -282,7 +285,8 @@ private fun LayerRow(
     onMenu: () -> Unit,
     onDismissMenu: () -> Unit,
     onOpenAttributes: () -> Unit,
-    onNotImplemented: () -> Unit,
+    onQuery: () -> Unit,
+    onDelete: () -> Unit,
     onMoveGroup: () -> Unit,
     onOpenStyle: () -> Unit,
     modifier: Modifier = Modifier,
@@ -314,11 +318,11 @@ private fun LayerRow(
         )
         Switch(checked = layer.visible, onCheckedChange = onToggle)
         DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
-            LaterMenuItem(
-                text = stringResource(R.string.layers_menu_query),
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.layers_menu_query)) },
                 onClick = {
                     onDismissMenu()
-                    onNotImplemented()
+                    onQuery()
                 },
             )
             DropdownMenuItem(
@@ -343,34 +347,20 @@ private fun LayerRow(
                     onOpenStyle()
                 },
             )
-            LaterMenuItem(
-                text = stringResource(R.string.layers_menu_delete),
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = stringResource(R.string.layers_menu_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                },
                 onClick = {
                     onDismissMenu()
-                    onNotImplemented()
+                    onDelete()
                 },
             )
         }
     }
-}
-
-/**
- * “后续版本提供”的菜单项：文字弱化，但**仍然可点**。
- *
- * Material3 的 `DropdownMenuItem(enabled = false)` 会连 `onClick` 一起禁掉，
- * 那样用户点灰项什么反应都没有——“置灰并提示后续版本提供”里的提示就永远出不来。
- */
-@Composable
-private fun LaterMenuItem(text: String, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = {
-            Text(
-                text = text,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-            )
-        },
-        onClick = onClick,
-    )
 }
 
 

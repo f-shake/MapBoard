@@ -177,4 +177,52 @@ class LayersJsonPatcherTest {
 
         assertTrue(error is IllegalArgumentException)
     }
+
+    @Test
+    fun `removing a layer drops only that entry and keeps the rest verbatim`() {
+        val text = patch(Patch.RemoveLayer("T1"))
+
+        val project = decode(text)
+        assertEquals(listOf("T2", null), project.layers.map { it.sourceName })
+        // 兄弟图层上的未知键同样要原样活着
+        assertTrue(decode(text).layers[0].layerVisible.not())
+        // 删掉的是第 0 个，原来选中的也是第 0 个：选中跟着清空
+        assertEquals(-1, project.selectedIndex)
+    }
+
+    @Test
+    fun `removing a layer before the selected one shifts the selection`() {
+        val sampleWithSelection = ContractTestFixtures.layersJson(
+            ContractTestFixtures.layer("道路", "T1", ""),
+            ContractTestFixtures.layer("水系", "T2", ""),
+            selectedIndex = 1,
+        )
+
+        val text = LayersJsonPatcher.apply(sampleWithSelection, listOf(Patch.RemoveLayer("T1")))
+
+        assertEquals(listOf("T2"), decode(text).layers.map { it.sourceName })
+        // 选中的是“水系”，它从第 1 个挪到第 0 个，选中必须跟着走
+        assertEquals(0, decode(text).selectedIndex)
+    }
+
+    @Test
+    fun `removing the selected layer clears the selection`() {
+        val sampleWithSelection = ContractTestFixtures.layersJson(
+            ContractTestFixtures.layer("道路", "T1", ""),
+            ContractTestFixtures.layer("水系", "T2", ""),
+            selectedIndex = 1,
+        )
+
+        val text = LayersJsonPatcher.apply(sampleWithSelection, listOf(Patch.RemoveLayer("T2")))
+
+        assertEquals(listOf("T1"), decode(text).layers.map { it.sourceName })
+        assertEquals(-1, decode(text).selectedIndex)
+    }
+
+    @Test
+    fun `removing an unknown layer leaves the file byte identical`() {
+        val text = patch(Patch.RemoveLayer("不存在"))
+
+        assertEquals(sample, text)
+    }
 }

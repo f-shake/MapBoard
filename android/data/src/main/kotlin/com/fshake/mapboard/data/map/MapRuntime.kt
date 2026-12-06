@@ -16,12 +16,16 @@ import com.arcgismaps.location.LocationDisplayAutoPanMode
 import com.arcgismaps.mapping.ArcGISMap
 import com.arcgismaps.mapping.layers.FeatureLayer
 import com.arcgismaps.mapping.layers.Layer
+import com.arcgismaps.mapping.layers.SelectionMode
+import com.arcgismaps.mapping.symbology.CompositeSymbol
+import com.arcgismaps.mapping.symbology.PictureMarkerSymbol
 import com.arcgismaps.mapping.symbology.SimpleFillSymbol
 import com.arcgismaps.mapping.symbology.SimpleFillSymbolStyle
 import com.arcgismaps.mapping.symbology.SimpleLineSymbol
 import com.arcgismaps.mapping.symbology.SimpleLineSymbolStyle
 import com.arcgismaps.mapping.symbology.SimpleMarkerSymbol
 import com.arcgismaps.mapping.symbology.SimpleMarkerSymbolStyle
+import com.arcgismaps.mapping.symbology.Symbol
 import com.arcgismaps.mapping.view.DoubleXY
 import com.arcgismaps.mapping.view.Graphic
 import com.arcgismaps.mapping.view.GraphicsOverlay
@@ -42,6 +46,7 @@ import com.fshake.mapboard.domain.model.GeometryKind
 import com.fshake.mapboard.domain.model.LayerAvailability
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerId
+import com.fshake.mapboard.domain.model.MeasureMode
 import com.fshake.mapboard.domain.model.MeasureState
 import com.fshake.mapboard.domain.map.ExtentUnion
 import com.fshake.mapboard.domain.model.ProjectState
@@ -706,27 +711,136 @@ class MapRuntime @Inject constructor(
             .getOrNull() ?: Double.MAX_VALUE
     }
 
-    suspend fun selectFeature(layerId: LayerId, objectId: Long): Boolean {
-        val layer = layers[layerId.value] ?: return false
-        val table = layer.featureTable ?: return false
+    /**
+     * 选中一个要素并返回它的摘要（属性表“定位”、查询结果“定位”用）。
+     *
+     * 比“先 selectFeature 再查一次摘要”少一次往返，也让“选中了什么”与“卡片显示什么”
+     * 天然是同一个要素。找不到要素时返回 null（图层被换掉、要素被删）。
+     */
+    suspend fun locateFeature(layerId: LayerId, objectId: Long): IdentifyHit? {
+        val layer = layers[layerId.value] ?: return null
+        val entry = metas[layerId.value] ?: return null
         if (layerId.value !in loaded) {
             ensureLoaded(layerId.value)
         }
-        val params = QueryParameters().apply {
-            objectIds.add(objectId)
-            returnGeometry = true
-        }
-        val result = table.queryFeatures(params).getOrNull() ?: return false
-        val feature = result.iterator().nextOrNull() ?: return false
+        val feature = queryFeature(layer, objectId) ?: return null
         // 清的是**全部图层**的选中：属性表对 B 图层“定位”时，A 图层上一次点选的高亮必须一起
         // 灭掉，否则图上同时亮着两个要素，而摘要卡只剩一个（2026-12-05 复核发现）
         clearSelection()
         layer.selectFeature(feature)
-        return true
+        return IdentifyHit(
+            layerId = entry.id,
+            objectId = objectId,
+            title = entry.displayName,
+            details = summaryOf(entry, feature),
+        )
     }
 
     fun clearSelection() {
         layers.values.forEach { runCatching { it.clearSelection() } }
+    }
+
+    /**
+     * 按条件把该图层的要素**全部**选中，并缩放到结果范围；返回命中数。
+     *
+     * 选中态交给 SDK 渲染（与桌面 `QueryFeaturesViewModel` 的 `SelectFeaturesAsync` 同一口径）：
+     * 自己画一层覆盖层，会与要素的压盖关系、符号渲染脱节，选中色也会和桌面不一致。
+     *
+     * 返回 **-1 表示查询本身失败**（图层没加载、查询参数非法、库出错）：调用方要把它与
+     * “命中 0 条”分开提示，否则“库坏了”会被显示成“没有符合条件的要素”。
+     */
+    suspend fun selectFeaturesWhere(layerId: LayerId, where: String?): Int {
+        val layer = layers[layerId.value] ?: return -1
+        if (layerId.value !in loaded) {
+            ensureLoaded(layerId.value)
+        }
+        val params = QueryParameters().apply {
+            if (!where.isNullOrBlank()) {
+                whereClause = where
+            }
+            returnGeometry = true
+        }
+        // 先数命中再决定要不要动选中：`SelectionMode.New` 会清空该图层原有的选中，
+        // 0 命中时如果先选再判，上一次的高亮就被无缘无故清掉了
+        val count = runCatching { layer.featureTable?.queryFeatureCount(params)?.getOrNull() }
+            .getOrNull() ?: return -1
+        if (count <= 0) {
+            return 0
+        }
+        // 清的是**全部图层**的选中：先点选 A 图层某个要素、再查询 B 图层时，
+        // A 的高亮必须一起灭掉，否则图上同时亮着两处，而摘要卡已经清空
+        clearSelection()
+        val result = layer.selectFeatures(params, SelectionMode.New).getOrNull() ?: return -1
+        // 只遍历一次就地累加范围：上万条命中时把要素全量 toList() 会在主线程上卡住，
+        // 而这里只要一个包围盒
+        var xmin = Double.MAX_VALUE
+        var ymin = Double.MAX_VALUE
+        var xmax = -Double.MAX_VALUE
+        var ymax = -Double.MAX_VALUE
+        var reference: SpatialReference? = null
+        var hits = 0
+        result.forEach { feature ->
+            hits++
+            val extent = runCatching { feature.geometry?.extent }.getOrNull() ?: return@forEach
+            if (reference == null) {
+                reference = extent.spatialReference
+            }
+            xmin = minOf(xmin, extent.xMin)
+            ymin = minOf(ymin, extent.yMin)
+            xmax = maxOf(xmax, extent.xMax)
+            ymax = maxOf(ymax, extent.yMax)
+        }
+        if (reference != null && xmin <= xmax) {
+            val envelope = Envelope(xmin, ymin, xmax, ymax, spatialReference = reference)
+            proxy?.setViewpointGeometry(envelope, DEFAULT_PADDING)
+        }
+        return hits
+    }
+
+    /**
+     * 删除一个图层：从工程状态里去掉，并删掉地数据库里的表。
+     *
+     * **必须整库关掉再删**：`Geodatabase.deleteTable` 在表仍被 `FeatureLayer` 持有时会返回成功
+     * 但物理表还在（2026-12-06 实测：删完 `sqlite_master` 与 `GDB_Items` 里都还有那张表，
+     * 等于“界面上没了、包里还留着”，导出的地图包会把已删数据带走）。所以这里关库、
+     * 用一个新句柄删表、再按剩下的图层重开——删图层是低频操作，多花几秒换“真的删掉”。
+     *
+     * 返回 false 表示表没能删掉（不存在/被占用），调用方据此提示一句；工程里已经当它删掉了。
+     */
+    suspend fun deleteLayer(id: LayerId): Boolean {
+        val name = id.value
+        // 重开时要还原“现在的”样式/显隐/顺序，不能拿 `lastState`——它只是进工程那一刻的快照，
+        // 本次会话改过的颜色、隐藏掉的图层、拖过的顺序都在 `metas`/`layerOrder` 里。
+        // 必须在摘层**之前**合成，摘完 `currentEntries` 会因数量对不上退回旧配置。
+        val remaining = lastState?.let { state ->
+            state.copy(layers = currentEntries(state.layers).filterNot { it.id == id })
+        }
+        layers.remove(name)?.let { layer ->
+            runCatching { arcGISMap.operationalLayers.remove(layer) }
+        }
+        metas.remove(name)
+        loaded.remove(name)
+        layerOrder = layerOrder.filterNot { it == name }
+        val databaseFile = File(paths.geodatabase.absolutePath)
+        clearLayers()
+        val deleted = runCatching {
+            val database = Geodatabase(databaseFile.absolutePath)
+            database.load().getOrThrow()
+            try {
+                database.deleteTable(name).getOrThrow()
+                true
+            } finally {
+                runCatching { database.close() }
+            }
+        }.onFailure { error ->
+            Timber.w(error, "删除图层表失败：%s", name)
+        }.getOrDefault(false)
+        // 按剩下的图层重开整库：表删掉了，但其它图层还得继续画
+        remaining?.let { state ->
+            loadLayers(state)
+            lastViewpoint?.let { zoomToViewpoint(it) }
+        }
+        return deleted
     }
 
     suspend fun featureExtent(layerId: LayerId, objectId: Long): MapViewExtent? {
@@ -864,8 +978,18 @@ class MapRuntime @Inject constructor(
     /** 量算图形的叠加层：点、折线、面都画在这一层，与轨迹分开，避免“关全部轨迹”把它清掉。 */
     private val measureOverlay = GraphicsOverlay().apply { id = MEASURE_OVERLAY_ID }
 
-    /** 各种叠加层：轨迹一个、量算一个，都是恒定的，`MapView` 只挂一次。 */
-    val trackOverlays: List<GraphicsOverlay> = listOf(trackOverlay, measureOverlay)
+    /**
+     * 轨迹选中点标志的叠加层。
+     *
+     * 单独一层是为了**压住轨迹线**：同一个 `GraphicsOverlay` 里，线段在重建色级段/兜底重建时
+     * 会被重新加入，一旦加在标志之后就画在圆环上面（真机截图放大 8 倍可见红线穿过白心，
+     * 看起来像“点掉到了线下面”）。列表顺序 = 绘制顺序，这一层排在轨迹层之后。
+     */
+    private val trackMarkerOverlay = GraphicsOverlay().apply { id = TRACK_MARKER_OVERLAY_ID }
+
+    /** 各种叠加层：轨迹一个、标志一个、量算一个，都是恒定的，`MapView` 只挂一次。 */
+    val trackOverlays: List<GraphicsOverlay> =
+        listOf(trackOverlay, trackMarkerOverlay, measureOverlay)
 
     /**
      * 用一整条轨迹重建某一条叠加层（历史轨迹、导入的 GPX、停止后定稿都走它）。
@@ -919,7 +1043,21 @@ class MapRuntime @Inject constructor(
 
     /** 取或建一条轨迹层，并把新层同步给 Compose。 */
     private fun layerOf(trackId: String): TrackLayer = trackLayers.getOrPut(trackId) {
-        TrackLayer(trackId, scope, trackSpatialReference, trackOverlay)
+        TrackLayer(trackId, scope, trackSpatialReference, trackOverlay, trackMarkerOverlay)
+    }
+
+    /**
+     * 标出被点中的轨迹点（圆环标志）。
+     *
+     * 标志与气泡是一对：气泡会跟着地图走，但“指哪一颗点”需要地图上有个锚点。
+     * 轨迹没在显示、或索引越界时返回 false（调用方只需不显示标志，不必报错）。
+     */
+    fun highlightTrackPoint(trackId: String, pointIndex: Int): Boolean =
+        trackLayers[trackId]?.showPointMarker(pointIndex) == true
+
+    /** 收掉所有轨迹的选中点标志（同一时刻只有一个是“被点中”的）。 */
+    fun clearTrackPointHighlight() {
+        trackLayers.values.forEach { it.clearPointMarker() }
     }
 
     // ---- 量算 ----
@@ -930,18 +1068,19 @@ class MapRuntime @Inject constructor(
     val measure: StateFlow<MeasureState?> = mutableMeasure.asStateFlow()
 
     private val measurePoints = ArrayList<GeoPoint>()
-    private var measureIsArea = false
+    private var measureMode = MeasureMode.LENGTH
 
-    /** 开始量算（[isArea] 为真量面积，否则量长度），清掉上一次的点。 */
-    fun startMeasure(isArea: Boolean) {
-        measureIsArea = isArea
+    /** 开始量算（长度 / 面积 / 经纬度），清掉上一次的点。 */
+    fun startMeasure(mode: MeasureMode) {
+        measureMode = mode
         measurePoints.clear()
         measureOverlay.graphics.clear()
         mutableMeasure.value = MeasureState(
-            isArea = isArea,
+            mode = mode,
             pointCount = 0,
             lengthMeters = 0.0,
             areaSquareMeters = 0.0,
+            coordinate = null,
         )
     }
 
@@ -956,6 +1095,7 @@ class MapRuntime @Inject constructor(
      * 在地图上加一个量算点（屏幕坐标，dp 口径与点击事件一致）。
      *
      * 坐标转换在这里做：界面只知道自己被点了一下，不该再碰坐标系。
+     * 经纬度模式是“换点”而不是“加点”——用户点哪儿就看哪儿，累计点数没有意义。
      */
     fun addMeasurePointAt(xDp: Float, yDp: Float) {
         if (mutableMeasure.value == null) {
@@ -964,22 +1104,38 @@ class MapRuntime @Inject constructor(
         val view = proxy ?: return
         val point = view.screenToLocationOrNull(DoubleXY(xDp.toDouble(), yDp.toDouble())) ?: return
         val wgs = toWgs84(point) ?: return
-        measurePoints += GeoPoint(wgs.y, wgs.x)
+        val geoPoint = GeoPoint(wgs.y, wgs.x)
+        if (measureMode == MeasureMode.COORDINATE) {
+            measurePoints.clear()
+            measurePoints += geoPoint
+            redrawMeasure()
+            mutableMeasure.value = MeasureState(
+                mode = measureMode,
+                pointCount = 1,
+                lengthMeters = 0.0,
+                areaSquareMeters = 0.0,
+                coordinate = geoPoint,
+            )
+            return
+        }
+        measurePoints += geoPoint
         redrawMeasure()
+        val isArea = measureMode == MeasureMode.AREA
         mutableMeasure.value = MeasureState(
-            isArea = measureIsArea,
+            mode = measureMode,
             pointCount = measurePoints.size,
             // 面积模式下长度按“闭合周长”算：用户看到的两条数才是同一个图形上的
-            lengthMeters = if (measureIsArea && measurePoints.size >= 3) {
+            lengthMeters = if (isArea && measurePoints.size >= 3) {
                 MeasureMath.pathLengthMeters(measurePoints + measurePoints.first())
             } else {
                 MeasureMath.pathLengthMeters(measurePoints)
             },
-            areaSquareMeters = if (measureIsArea) {
+            areaSquareMeters = if (isArea) {
                 MeasureMath.polygonAreaSquareMeters(measurePoints)
             } else {
                 0.0
             },
+            coordinate = null,
         )
     }
 
@@ -1003,7 +1159,7 @@ class MapRuntime @Inject constructor(
         }
         val builder = PolylineBuilder(trackSpatialReference)
         measurePoints.forEach { builder.addPoint(it.longitude, it.latitude) }
-        if (measureIsArea) {
+        if (measureMode == MeasureMode.AREA) {
             // 闭合：面积要的是一个环，不闭合的话用户看到的“面”和算出来的面积对不上
             builder.addPoint(measurePoints.first().longitude, measurePoints.first().latitude)
             val outline = SimpleLineSymbol(SimpleLineSymbolStyle.Solid, Color(MEASURE_COLOR), MEASURE_LINE_WIDTH)
@@ -1088,30 +1244,28 @@ class MapRuntime @Inject constructor(
      * 把蓝点、朝向箭头、精度圈一起放大到默认值的 [LOCATION_SYMBOL_SCALE] 倍。
      *
      * 读 SDK 当前的默认符号再等比放大，而不是写死尺寸：默认值随 SDK 版本与屏幕密度变化，
-     * 写死会出现“这个版本大了、下个版本又小了”。用户 2026-12-06 要求比现版本大 0.5 倍。
+     * 写死会出现“这个版本大了、下个版本又小了”。
+     *
+     * **为什么要按类型分派**：200.8.3 的 `defaultSymbol` 实际是 `PictureMarkerSymbol`（位图），
+     * 而它的 `width/height` 默认是 0——0 的含义是“按位图原始尺寸渲染”，乘任何倍数还是 0。
+     * A6 只处理了 `SimpleMarkerSymbol`，`as?` 遇到位图符号静默返回 null，于是“放大 1.5 倍”
+     * 从来没生效过（2026-12-06 实测：倍率 1.0 与 1.5 的截图蓝点直径完全一样，都是 44px）。
+     * 位图符号只能按“位图固有宽度 ÷ 屏幕密度 × 倍数”显式算出宽高。
      *
      * 三个符号一起放大是必须的：只放圆点、不放箭头，切换时尺寸会突变；精度圈不放，
-     * 圈和点的大小关系会反过来说话。
+     * 圈和点的大小关系会反过来说话。放大前后各记一行日志——那种“静默无效”的失败，
+     * 不留痕就只能靠人盯着屏幕猜。
      */
     private fun applyLocationSymbols(display: LocationDisplay) {
-        (display.defaultSymbol as? SimpleMarkerSymbol)?.let { marker ->
-            display.defaultSymbol = SimpleMarkerSymbol(
-                marker.style,
-                marker.color,
-                marker.size * LOCATION_SYMBOL_SCALE,
-            ).apply {
-                marker.outline?.let { outline = it }
-            }
-        }
-        (display.courseSymbol as? SimpleMarkerSymbol)?.let { marker ->
-            display.courseSymbol = SimpleMarkerSymbol(
-                marker.style,
-                marker.color,
-                marker.size * LOCATION_SYMBOL_SCALE,
-            ).apply {
-                marker.outline?.let { outline = it }
-            }
-        }
+        Timber.i(
+            "定位符号（放大前）：default=%s acquiring=%s course=%s",
+            describeSymbol(display.defaultSymbol),
+            describeSymbol(display.acquiringSymbol),
+            describeSymbol(display.courseSymbol),
+        )
+        display.defaultSymbol = scaleSymbol(display.defaultSymbol) ?: display.defaultSymbol
+        display.acquiringSymbol = scaleSymbol(display.acquiringSymbol) ?: display.acquiringSymbol
+        display.courseSymbol = scaleSymbol(display.courseSymbol) ?: display.courseSymbol
         (display.accuracySymbol as? SimpleFillSymbol)?.let { fill ->
             display.accuracySymbol = SimpleFillSymbol(
                 fill.style,
@@ -1121,6 +1275,51 @@ class MapRuntime @Inject constructor(
                 },
             )
         }
+        Timber.i(
+            "定位符号（放大后）：default=%s acquiring=%s course=%s",
+            describeSymbol(display.defaultSymbol),
+            describeSymbol(display.acquiringSymbol),
+            describeSymbol(display.courseSymbol),
+        )
+    }
+
+    /** 按类型放大一个符号；复合符号逐子符号递归。认不出的类型返回 null，由调用方保留原值。 */
+    private fun scaleSymbol(symbol: Symbol?): Symbol? = when (symbol) {
+        is SimpleMarkerSymbol -> SimpleMarkerSymbol(
+            symbol.style,
+            symbol.color,
+            symbol.size * LOCATION_SYMBOL_SCALE,
+        ).apply { symbol.outline?.let { outline = it } }
+
+        is PictureMarkerSymbol -> {
+            val intrinsicPx = symbol.image?.intrinsicWidth ?: 0
+            if (intrinsicPx <= 0) {
+                null
+            } else {
+                // 位图固有宽度是像素，Esri 的宽高是 dp：不除密度会在 420dpi 上放大到三倍
+                val baseDip = intrinsicPx / density
+                symbol.apply {
+                    width = baseDip * LOCATION_SYMBOL_SCALE
+                    height = baseDip * LOCATION_SYMBOL_SCALE
+                }
+            }
+        }
+
+        // 认不出的子符号必须原样带回去：被 mapNotNull 剔掉等于悄悄改了蓝点的形状
+        // （极端情况下整份复合符号空掉，蓝点直接看不见），与“认不出就保持原样”的口径相反
+        is CompositeSymbol -> CompositeSymbol(symbol.symbols.map { scaleSymbol(it) ?: it })
+        else -> null
+    }
+
+    /** 符号的一句话描述（类型 + 尺寸），日志里用它证明放大到底有没有落到 SDK 上。 */
+    private fun describeSymbol(symbol: Symbol?): String = when (symbol) {
+        null -> "null"
+        is SimpleMarkerSymbol -> "SimpleMarker(size=${symbol.size})"
+        is PictureMarkerSymbol -> "PictureMarker(${symbol.width}x${symbol.height}," +
+            "image=${symbol.image?.intrinsicWidth}px)"
+
+        is CompositeSymbol -> "Composite(" + symbol.symbols.joinToString("+") { describeSymbol(it) } + ")"
+        else -> symbol::class.java.simpleName
     }
 
     /** 蓝点累计收到的定位颗数（诊断日志用，B2 的判据之一）。 */
@@ -1519,9 +1718,10 @@ class MapRuntime @Inject constructor(
         const val BLUE_DOT_LOG_EVERY = 30L
 
         /**
-         * 蓝点符号的放大倍数。
+         * 蓝点符号的放大倍数（相对 SDK 默认值）。
          *
-         * 用户 2026-12-06 要求“比现版本大 0.5 倍”，三个符号（圆点、朝向、精度圈）一起等比放大。
+         * 用户 2026-12-06 的要求是“比现在看到的大 1.5 倍”；实测发现 A6 的放大从未生效过
+         * （见 [applyLocationSymbols]），所以 1.5 就是那个“1.5 倍”——不是再叠一层。
          */
         const val LOCATION_SYMBOL_SCALE = 1.5f
 
@@ -1530,6 +1730,9 @@ class MapRuntime @Inject constructor(
 
         /** 轨迹叠加层的固定名字：诊断与截图对比时按它认层。 */
         const val TRACK_OVERLAY_ID = "track"
+
+        /** 选中点标志层：排在轨迹层之后，保证圆环压在线上。 */
+        const val TRACK_MARKER_OVERLAY_ID = "track-marker"
 
         /** 量算叠加层的名字（与轨迹层分开）。 */
         const val MEASURE_OVERLAY_ID = "measure"

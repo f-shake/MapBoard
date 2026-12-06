@@ -297,13 +297,32 @@ class TrackRepositoryImpl @Inject constructor(
         finalizeSession(leftover).toFinishResult()
     }
 
-    override suspend fun list(): List<TrackSession> = store.sessions()
-        .map { record ->
+    override suspend fun list(): List<TrackSession> {
+        val sessions = store.sessions()
+        // 存量清理（A7.3 第 1 条）：旧版本在“一点没记到”时会留下一条 COMPLETED、0 点的空会话，
+        // 列表里显示 `0 点 · 0 m`，用户 2026-12-06 要求这类条目不要再出现。这里顺手软删——
+        // 只清 COMPLETED 且点数 < 2 的：RECORDING 是崩溃留下的未完成会话，要留给用户续记。
+        val empty = sessions.filter {
+            it.status == TrackStatus.COMPLETED && it.stats.pointCount < MIN_POINTS_FOR_GPX
+        }
+        if (empty.isNotEmpty()) {
+            empty.forEach { record ->
+                runCatching { paths.gpxFile(record.name).delete() }
+                runCatching { store.clearGpxFile(record.id) }
+                runCatching { store.softDelete(record.id, Instant.now()) }
+                    .onFailure { Timber.w(it, "清理空会话失败：%d", record.id) }
+            }
+            Timber.i("清理了 %d 条 0 点空会话", empty.size)
+        }
+        val visible = if (empty.isEmpty()) sessions else sessions - empty.toSet()
+        val listed = visible.map { record ->
             // 文件大小现读一次：库里没有这一列（它是派生事实，存了会与磁盘漂移），
             // 列表行要显示“3939 B / 1.2 MiB”，没有文件就是 null → 界面显示横线
             record.copy(gpxBytes = privateGpx(record)?.length())
         }
-        .also { notifyIfReset() }
+        notifyIfReset()
+        return listed
+    }
 
     override suspend fun load(id: Long): TrackLoadResult {
         val record = try {
@@ -607,12 +626,17 @@ class TrackRepositoryImpl @Inject constructor(
             stats = finalStats,
         )
         // 一个点连不成一条轨迹：写出来的是一份 0 条 <trkpt> 的空 GPX，列表却会把它当正常
-        // 轨迹、导出还能导出。按 E4 处理：会话 completed、不生成文件，由界面提示。
+        // 轨迹、导出还能导出。按 E4 处理：不生成文件，由界面提示。
         if (points.size < MIN_POINTS_FOR_GPX) {
             // 0~1 个点不生成 GPX；如果这之前已经留过一个同名文件（旧版本写的、或上次写一半），
             // 一并删掉——否则列表里那条“没记录到东西的轨迹”仍然显示有文件、还能被分享出去。
             runCatching { paths.gpxFile(finished.name).delete() }
             runCatching { store.clearGpxFile(finished.id) }
+            // 再把会话本身软删掉（用户 2026-12-06 裁决，方案 A）：点下开始又立刻停止会在历史里
+            // 留下一条 `0 点 · 0 m` 的空条目，用户明确要求“不要留痕”。软删而非物理删：库里
+            // 留痕，列表/导出/分享都不再认它，内部按 id 仍读得到。
+            runCatching { store.softDelete(finished.id, endedAtUtc) }
+                .onFailure { Timber.w(it, "空会话软删失败：%d", finished.id) }
             return TrackStopResult.Stopped(finished, gpxWritten = false)
         }
         val file = try {
@@ -663,9 +687,13 @@ class TrackRepositoryImpl @Inject constructor(
         // 真实设备上不存在这个 provider，这条偏好等于没写。
         //
         // 来源策略在记录开始时读一次：记录中改设置不该让“半条轨迹用一种策略、半条用另一种”，
-        // 那会让同一条轨迹前后两段的点密度突然变化。
-        val highAccuracyOnly = settingsRepository.settings.value.onlyHighAccuracySource
+        // 那会让同一条轨迹前后两段的点密度突然变化。距离/间隔同理（否则同一条轨迹会前松后紧）。
+        // 三件事共用**同一次**读取：分两次读的话，两次之间改了设置就会得到“新策略 + 旧间隔”的混合口径
+        val recordSettings = settingsRepository.settings.value
+        val highAccuracyOnly = recordSettings.onlyHighAccuracySource
         val filter = TrackPointFilter(
+            minIntervalMs = recordSettings.minRecordIntervalSeconds * 1_000L,
+            minDistanceMeters = recordSettings.minRecordDistanceMeters.toDouble(),
             preferredProviders = listOf(TrackDebugProvider.SIMULATED),
             sourcePolicy = if (highAccuracyOnly) {
                 SourcePolicy.HIGH_ACCURACY_ONLY

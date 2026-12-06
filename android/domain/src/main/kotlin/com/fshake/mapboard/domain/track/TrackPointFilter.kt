@@ -35,7 +35,15 @@ class TrackPointFilter(
     private val minIntervalMs: Long = 2_000L,
     private val minDistanceMeters: Double = 2.0,
     private val maxAccuracyMeters: Float = 100f,
-    private val maxPlausibleSpeedMps: Double = 40.0,
+    /**
+     * 绝对兜底上限（米/秒）：超过它就一定是“坐标翻到地球另一面”了，直接丢。
+     *
+     * 350 m/s ≈ 1260 km/h，比任何民航客机都快一倍。**这里刻意不再有“按地面交通定”的上限**：
+     * 用户会坐飞机记录轨迹（巡航约 250 m/s），固定 40 m/s 会让每一颗点都被判成跳变、
+     * 整条轨迹几乎一颗点都记不下（2026-12-06 实测复盘）。
+     * 真正的跳变判据是 [isImplausibleStep]：拿芯片自己报的速度做佐证。
+     */
+    private val absurdSpeedMps: Double = 350.0,
     private val stationaryWindow: Int = 5,
     private val stationarySpreadMeters: Double = 5.0,
     private val stationaryNetMeters: Double = 4.0,
@@ -78,6 +86,14 @@ class TrackPointFilter(
     /** 是否已经正式开了记录（见下方“第一颗点要确认”的说明）。 */
     private var sessionStarted = false
 
+    /**
+     * 上一次被接受那一步的速度（米/秒）。
+     *
+     * 用途：采样里没有芯片速度时（网络定位常见），拿它当“参考速度”判这一跳像不像跳变。
+     * 飞机上它会一路涨到 250，骑车时是 6 左右——判据因此跟着场景走，而不是写死一个数。
+     */
+    private var lastStepSpeedMps: Double? = null
+
     fun offer(sample: LocationSample): TrackPointDecision {
         // 严格档：低精度来源连“还活着”都不记。若先写 arrival，network 会把自己抬成当前
         // 供数来源，把 gps 挤掉——那就成了“越严格越没点”的反效果。
@@ -116,9 +132,9 @@ class TrackPointFilter(
                 sample.latitude,
                 sample.longitude,
             )
-            // 隐含速度离谱：144 km/h 以上几乎只能是坐标跳变（同一来源也会跳，例如隧道出口）。
+            // 隐含速度离谱：不再用固定上限判，而是拿芯片速度（或上一步速度）做佐证。
             // 丢掉这一颗，但把锚点挪到新位置——否则之后每一颗相对旧锚点都还是“瞬移”。
-            if (distance / (deltaMillis / 1000.0) > maxPlausibleSpeedMps) {
+            if (isImplausibleStep(distance, deltaMillis / 1000.0, sample)) {
                 lastByProvider[sample.provider] = sample
                 return TrackPointDecision.rejected(RejectReason.IMPLAUSIBLE_SPEED)
             }
@@ -129,6 +145,8 @@ class TrackPointFilter(
             val threshold = max(minDistanceMeters, (accuracy ?: 0f).toDouble() * ACCURACY_DISTANCE_FACTOR)
             // 静止补点（A6 的 D6）：一直不动时不能一颗都不记，否则停留段在 GPX 里成了几十分钟的
             // 空档，看起来和“进了室内没信号”一样。每 STATIC_TICK_MS 补一颗，里程几乎不增、时长照算。
+            // 但精度差到 50 m 时补出来的点是“随机挪一格”：16 分钟能攒出一百多米的假路径
+            // （2026-12-06 实测：餐馆坐着那段 109 m），所以这种精度的采样不配当补点。
             val sinceAccepted = lastAccepted?.let {
                 sample.timeUtc.toEpochMilli() - it.timeUtc.toEpochMilli()
             } ?: Long.MAX_VALUE
@@ -136,7 +154,8 @@ class TrackPointFilter(
             // 会在 60 秒后凭空开出一段会话——静态来源不能启动记录这条守卫必须保住。
             val staticTick = lastAccepted != null &&
                 distance < threshold &&
-                sinceAccepted >= STATIC_TICK_MS
+                sinceAccepted >= STATIC_TICK_MS &&
+                (accuracy == null || accuracy <= STATIC_TICK_MAX_ACCURACY_METERS)
             if (distance < threshold && !staticTick) return TrackPointDecision.rejected(RejectReason.TOO_CLOSE)
             // 又近又密才丢：只按时间判断会把长时间停留的点全丢掉，看不出“在这停过”。
             if (deltaMillis < minIntervalMs && distance < 10.0) {
@@ -163,15 +182,14 @@ class TrackPointFilter(
                 sample.latitude,
                 sample.longitude,
             )
-            val impliedSpeed = distance / (deltaMillis / 1000.0).coerceAtLeast(1.0)
-            if (impliedSpeed > maxPlausibleSpeedMps) {
+            if (isImplausibleStep(distance, deltaMillis / 1000.0, sample)) {
                 // 锚点仍要挪：否则这个来源之后每一颗相对旧锚点都还是“瞬移”
                 lastByProvider[sample.provider] = sample
                 return TrackPointDecision.rejected(RejectReason.IMPLAUSIBLE_SPEED)
             }
             // 换来源：统计一定跳过这一跳（两个来源的锚点不可比）；只有两点离得足够远时
             // 才在图上断线，靠得很近时硬断会在轨迹上留一个没有理由的洞（v4 的拆分）
-            crossProviderJump = distance > SESSION_JUMP_LIMIT_M
+            crossProviderJump = distance > sessionJumpLimitMeters(sample)
         } else if (sessionLast != null) {
             // 同一来源却离上一个已接受的点很远：收下，但标成新分段，统计跳过这一跳
             val distance = TrackMath.distanceMeters(
@@ -180,7 +198,7 @@ class TrackPointFilter(
                 sample.latitude,
                 sample.longitude,
             )
-            jumpSegment = distance > SESSION_JUMP_LIMIT_M
+            jumpSegment = distance > sessionJumpLimitMeters(sample)
         }
 
         lastByProvider[sample.provider] = sample
@@ -199,6 +217,19 @@ class TrackPointFilter(
             recent.clear()
             stationaryAnchor = null
         }
+        // 记下这一步的速度，供“没有芯片速度”的场景当参考速度用
+        val previousAccepted = lastAccepted
+        if (previousAccepted != null) {
+            val seconds = (sample.timeUtc.toEpochMilli() - previousAccepted.timeUtc.toEpochMilli()) / 1000.0
+            if (seconds > 0) {
+                lastStepSpeedMps = TrackMath.distanceMeters(
+                    previousAccepted.latitude,
+                    previousAccepted.longitude,
+                    sample.latitude,
+                    sample.longitude,
+                ) / seconds
+            }
+        }
         lastAcceptedProvider = sample.provider
         lastAccepted = sample
         stationaryAnchor?.let { if (!isInsideAnchor(sample)) stationaryAnchor = null }
@@ -214,6 +245,55 @@ class TrackPointFilter(
     /** 只看要不要落库，不看来源变化（单测与简单调用方用）。 */
     fun accept(sample: LocationSample): Boolean = offer(sample).accepted
 
+    /**
+     * 这一跳像不像“坐标跳变”（而不是人/车/飞机真的在移动）。
+     *
+     * 判据按可靠性排序，逐条兜底：
+     * 1. 荒谬上限：隐含速度超过 [absurdSpeedMps] 一定是坐标翻了（只防“地球另一面”那种）；
+     * 2. 芯片速度佐证：采样自带 `speedMps` 时，隐含速度要超过 `max(芯片速度×3, 芯片速度+25 m/s)`
+     *    才判跳变。骑车 7 m/s 时阈值 32 m/s（拦得住实测那个 37.8 的坏点：它报的速度是 0），
+     *    飞机 250 m/s 时阈值 750 m/s（正常巡航不会误杀）；
+     * 3. 没有芯片速度时只留一道**宽松**兜底（参考上一步速度 ×8 / +60 m/s）：隧道出口、换位置
+     *    那种“真的瞬移”本来就该被收下（由远跳规则去断线），紧判据会误杀；
+     * 4. 连参考速度都没有（会话刚开始）就不判跳变——没证据时宁可先收下。
+     *
+     * 为什么不能用固定上限（例如 40 m/s）：用户会坐飞机记录轨迹，巡航 250 m/s 时每一颗点都会
+     * 超限、每颗都被丢，整条轨迹几乎记不下点；而这条规则对“骑电瓶车时突然跳 151 m”的坏点又
+     * 太松。同一个数字同时要覆盖两种场景是不可能的，只能让判据跟着实测信号走。
+     */
+    private fun isImplausibleStep(distance: Double, seconds: Double, sample: LocationSample): Boolean {
+        val implied = distance / seconds.coerceAtLeast(MIN_STEP_SECONDS)
+        if (implied > absurdSpeedMps) {
+            return true
+        }
+        val reported = sample.speedMps?.takeIf { it.isFinite() && it >= 0.0 }
+        if (reported != null) {
+            // 芯片自己报了速度：以它为基准，宽容度可以很小（实测那个坏点：报 0、隐含 37.8）
+            return implied > maxOf(reported * SPEED_TOLERANCE, reported + SPEED_MARGIN_MPS)
+        }
+        val reference = lastStepSpeedMps
+        if (reference != null && reference > 0.0) {
+            // 没有芯片速度：只能拿上一步当参考，宽容度必须放大——隧道出口、换位置这类
+            // “真的瞬移”本来就该被收下（交给远跳规则去断线），不能用紧判据误杀
+            return implied > maxOf(reference * LOOSE_SPEED_TOLERANCE, reference + LOOSE_SPEED_MARGIN_MPS)
+        }
+        return false
+    }
+
+    /**
+     * 同一会话内“这一跳算不算换了一段”的门槛（米）：`max(200 m, 参考速度 × 30 秒)`。
+     *
+     * 固定 1 km 的写法在飞机上每 4 秒就会触发一次，把整条轨迹切成无数段、里程全被跳过。
+     * 30 秒是按“断档多久之后连线没有意义”定的：飞机上 7.5 km、徒步时回到 200 m 下限。
+     */
+    private fun sessionJumpLimitMeters(sample: LocationSample): Double {
+        val reference = maxOf(
+            sample.speedMps?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+            lastStepSpeedMps ?: 0.0,
+        )
+        return maxOf(SESSION_JUMP_FLOOR_M, reference * SESSION_JUMP_SECONDS)
+    }
+
     /** 清空历史，开始新会话时用。 */
     fun reset() {
         lastByProvider.clear()
@@ -223,6 +303,7 @@ class TrackPointFilter(
         lastAcceptedProvider = null
         lastAccepted = null
         sessionStarted = false
+        lastStepSpeedMps = null
     }
 
     /**
@@ -316,8 +397,29 @@ class TrackPointFilter(
         /** 静止补点的间隔：有定位但没位移时，至少每这么久记一颗（A6 的 D6）。 */
         const val STATIC_TICK_MS = 60_000L
 
-        /** 跨来源假点的判定：与上一个已接受的点相距 1 km 以上就不当下一次前进。 */
-        const val SESSION_JUMP_LIMIT_M = 1_000.0
+        /** 静止补点要求的精度上限：再差就是“随机挪一格”，补出来的点只会画出一团毛刺。 */
+        const val STATIC_TICK_MAX_ACCURACY_METERS = 50f
+
+        /** 跳变判据的宽容系数：隐含速度超过参考速度的这么多倍才算“不像真的在动”。 */
+        const val SPEED_TOLERANCE = 3.0
+
+        /** 跳变判据的绝对余量（米/秒）：低速场景下倍数没有意义，用余量兜底。 */
+        const val SPEED_MARGIN_MPS = 25.0
+
+        /** 没有芯片速度时的宽容系数：只当“宽松兜底”，别误杀隧道出口那种真实跳变。 */
+        const val LOOSE_SPEED_TOLERANCE = 8.0
+
+        /** 没有芯片速度时的绝对余量（米/秒）。 */
+        const val LOOSE_SPEED_MARGIN_MPS = 60.0
+
+        /** 算速度时的时间下限（秒）：两颗点时间戳几乎相同时，避免除出天文数字。 */
+        const val MIN_STEP_SECONDS = 0.5
+
+        /** “这一跳算换了一段”的地面下限（米）：徒步/骑行时不该因为走了 300 m 就断成两段。 */
+        const val SESSION_JUMP_FLOOR_M = 200.0
+
+        /** 远跳判据的时间尺度（秒）：参考速度 × 这个时间，才算“连线没有意义那么远”。 */
+        const val SESSION_JUMP_SECONDS = 30.0
 
         const val PROVIDER_GPS = "gps"
         const val PROVIDER_FUSED = "fused"

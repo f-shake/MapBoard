@@ -28,6 +28,8 @@ data class SettingsUiState(
     val versionName: String = "",
     val versionCode: Int = 0,
     val maxScaleError: UiText? = null,
+    /** 数值输入框（记录参数）的校验错误；同一时刻只会开一个输入框。 */
+    val numberError: UiText? = null,
     val message: UiText? = null,
 )
 
@@ -82,6 +84,58 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { updateSettings.run { it.copy(speedUnit = unit) } }
     }
 
+    /** 前台常亮：由宿主应用窗口标志，设置里只存开关。 */
+    fun setKeepScreenOn(enabled: Boolean) {
+        viewModelScope.launch { updateSettings.run { it.copy(keepScreenOn = enabled) } }
+    }
+
+    /** 后台 1 分钟自动退出：记录中/FTP 开着时不会退出，判断在 `MainActivity` 里。 */
+    fun setExitWhenBackgrounded(enabled: Boolean) {
+        viewModelScope.launch { updateSettings.run { it.copy(exitWhenBackgrounded = enabled) } }
+    }
+
+    /** 最短记录距离（米）。返回 true 表示已保存，false 时错误留在 [SettingsUiState.numberError]。 */
+    fun setMinRecordDistance(text: String): Boolean = setNumber(
+        text = text,
+        range = MapSettings.MIN_RECORD_DISTANCE_RANGE,
+        invalidRes = R.string.settings_record_distance_invalid,
+    ) { settings, value -> settings.copy(minRecordDistanceMeters = value) }
+
+    /** 最短记录时间间隔（秒）。 */
+    fun setMinRecordInterval(text: String): Boolean = setNumber(
+        text = text,
+        range = MapSettings.MIN_RECORD_INTERVAL_RANGE,
+        invalidRes = R.string.settings_record_interval_invalid,
+    ) { settings, value -> settings.copy(minRecordIntervalSeconds = value) }
+
+    /** 通知更新间隔（秒）。 */
+    fun setNotificationInterval(text: String): Boolean = setNumber(
+        text = text,
+        range = MapSettings.NOTIFICATION_INTERVAL_RANGE,
+        invalidRes = R.string.settings_notification_interval_invalid,
+    ) { settings, value -> settings.copy(notificationIntervalSeconds = value) }
+
+    /**
+     * 三个整型设置项的公共路径：解析 → 校验区间 → 落盘。
+     *
+     * 越界不夹而是**拒绝**：手输 999 想表达的是“很大”，悄悄改成 60 只会让人以为设置没生效。
+     */
+    private fun setNumber(
+        text: String,
+        range: IntRange,
+        invalidRes: Int,
+        transform: (MapSettings, Int) -> MapSettings,
+    ): Boolean {
+        val value = text.trim().toIntOrNull()
+        if (value == null || value !in range) {
+            _state.update { it.copy(numberError = UiText.Res(invalidRes, listOf(range.first, range.last))) }
+            return false
+        }
+        _state.update { it.copy(numberError = null) }
+        viewModelScope.launch { updateSettings.run { settings -> transform(settings, value) } }
+        return true
+    }
+
     /** 返回 true 表示保存成功；失败时把错误留在状态里给输入框下方显示。 */
     fun setMaxScale(text: String): Boolean {
         val value = text.trim().toDoubleOrNull()
@@ -134,5 +188,10 @@ class SettingsViewModel @Inject constructor(
 
     fun clearMaxScaleError() {
         _state.update { it.copy(maxScaleError = null) }
+    }
+
+    /** 数值输入框被关掉时清错误，避免下次打开还挂着上一条红字。 */
+    fun clearNumberError() {
+        _state.update { it.copy(numberError = null) }
     }
 }

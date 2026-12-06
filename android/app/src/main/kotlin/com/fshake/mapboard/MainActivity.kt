@@ -10,6 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fshake.mapboard.data.ftpserver.FtpServerRepositoryImpl
+import com.fshake.mapboard.domain.model.FtpServerState
+import com.fshake.mapboard.domain.model.MapSettings
+import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.repo.TrackRepository
 import com.fshake.mapboard.logging.CrashReportStore
 import com.fshake.mapboard.service.TrackNotifications
@@ -21,7 +24,9 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -43,6 +48,15 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var trackRepository: TrackRepository
+
+    @Inject
+    lateinit var settingsRepository: com.fshake.mapboard.domain.repo.SettingsRepository
+
+    /** 后台退出倒计时的句柄：回到前台就取消，别让“回来之后又被退出”。 */
+    private var backgroundExitJob: Job? = null
+
+    /** 与 Activity 同生命周期的轻活（读设置、计时）。 */
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /**
      * “回到地图页”的请求序号。
@@ -85,6 +99,72 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        // 屏幕常亮：设置里改一下就立刻生效，不必退出重进（D8）。
+        // 用窗口标志而不是 Wakelock：它随窗口的前台/后台自动失效，不会忘了释放。
+        uiScope.launch {
+            settingsRepository.settings.collect { settings ->
+                window.decorView.keepScreenOn = settings.keepScreenOn
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // 回到前台：上一次的“后台满 1 分钟退出”作废
+        backgroundExitJob?.cancel()
+        backgroundExitJob = null
+    }
+
+    override fun onStop() {
+        super.onStop()
+        scheduleBackgroundExit()
+    }
+
+    /**
+     * 旋转/重建会换一个 Activity 实例，旧实例必须把自己的协程收掉。
+     *
+     * 不收的后果：旧实例在 `onStop` 起的 60 秒计时器照旧跑，到点就 `finishAndRemoveTask` +
+     * 杀进程——用户正用着新实例，应用却自己没了。设置收集器也会跟着漏一个。
+     */
+    override fun onDestroy() {
+        uiScope.cancel()
+        super.onDestroy()
+    }
+
+    /**
+     * 进入后台满 [MapSettings.BACKGROUND_EXIT_SECONDS] 秒后退出应用。
+     *
+     * 两道豁免：**正在记录轨迹**（用户明确要它在后台记下去）与 **FTP 服务开着**
+     * （用户正从电脑传文件进来）。这两件事都不该被“省电”掐断，所以到点也不退。
+     */
+    private fun scheduleBackgroundExit() {
+        val settings = settingsRepository.settings.value
+        if (!settings.exitWhenBackgrounded) {
+            return
+        }
+        if (isBusyInBackground()) {
+            Timber.i("后台退出：记录或 FTP 仍在跑，跳过")
+            return
+        }
+        backgroundExitJob?.cancel()
+        backgroundExitJob = uiScope.launch {
+            delay(MapSettings.BACKGROUND_EXIT_SECONDS * 1_000L)
+            if (isBusyInBackground()) {
+                Timber.i("后台退出：倒计时结束时记录或 FTP 仍在跑，跳过")
+                return@launch
+            }
+            Timber.i("后台退出：已在后台 %d 秒", MapSettings.BACKGROUND_EXIT_SECONDS)
+            exitApp()
+        }
+    }
+
+    /** 后台里不该被打断的活：轨迹记录与 FTP。 */
+    private fun isBusyInBackground(): Boolean {
+        val session = trackRepository.session.value
+        if (session is TrackSessionState.Recording || session == TrackSessionState.Stopping) {
+            return true
+        }
+        return ftpRepository.state.value != FtpServerState.Stopped
     }
 
     /**

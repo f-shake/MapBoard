@@ -104,12 +104,33 @@ object TrackPalette {
 
     val ANCHORS: IntArray = intArrayOf(0xFF54A5F6.toInt(), 0xFFFFB300.toInt(), 0xFFFF0000.toInt())
 
+    /** 色带级数：与 [TrackColorScale.levels] 的默认值一致。 */
+    const val LEVELS: Int = 32
+
     /** [fraction] 取 0（最慢）到 1（最快）。 */
     fun colorAt(fraction: Double): Int {
         val t = fraction.coerceIn(0.0, 1.0) * (ANCHORS.size - 1)
         val index = t.toInt().coerceIn(0, ANCHORS.size - 2)
         val local = t - index
         return blend(ANCHORS[index], ANCHORS[index + 1], local)
+    }
+
+    /**
+     * 色级 → 色带位置；[divisor] 是段的归并倍数（1 = 未归并）。
+     *
+     * 为什么需要它：段数过多时 `TrackLayer` 会把色级除以 4 压住 Graphic 数，取色却仍按 32 档
+     * 算比例，于是归并后的 0~7 被当成“色带最慢的前四分之一”——整条轨迹只剩蓝与浅蓝绿。
+     * 2026-12-06 真机实测：色带 2.4~33.5 km/h 的一条轨迹，图上一条黄线红线都没有。
+     *
+     * 取该档区间的中点，[divisor] = 1 时等于原来的 `(level + 0.5) / levels`。
+     */
+    fun fractionForLevel(level: Int, divisor: Int = 1, levels: Int = LEVELS): Double {
+        if (levels <= 0) {
+            return 0.0
+        }
+        val span = divisor.coerceAtLeast(1)
+        val position = level.coerceIn(0, levels - 1) * span + span / 2.0
+        return (position / levels).coerceIn(0.0, 1.0)
     }
 
     private fun blend(from: Int, to: Int, fraction: Double): Int {

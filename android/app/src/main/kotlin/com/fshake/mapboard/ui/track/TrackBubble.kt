@@ -68,6 +68,14 @@ import com.fshake.mapboard.ui.trackSpeedText
 @Composable
 fun TrackBubble(
     stats: TrackStats?,
+    /**
+     * 每秒在走的用时；null = 不在记录。
+     *
+     * 不用 `stats.durationMillis` 直接显示：那个值只在落点时更新，GPS 停更就冻住
+     * （见 [rememberRecordingDuration]）。也**不再**因为“还没有点”而给 null：用户要求
+     * 开始记录后计时立刻走，与是否定位到无关。
+     */
+    durationMillis: Long?,
     speedUnit: SpeedUnit,
     offset: DpOffset,
     onOffsetChange: (DpOffset) -> Unit,
@@ -89,11 +97,7 @@ fun TrackBubble(
 
     val value = stats
     val hasPoint = value != null && value.pointCount > 0
-    val duration = if (value != null && hasPoint) {
-        trackDurationText(value.durationMillis)
-    } else {
-        DURATION_PLACEHOLDER
-    }
+    val duration = durationMillis?.let { trackDurationText(it) } ?: DURATION_PLACEHOLDER
     val detail = if (value == null || !hasPoint) {
         stringResource(R.string.track_state_waiting)
     } else {

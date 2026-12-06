@@ -222,7 +222,8 @@ class TrackRepositoryImplTest {
 
     @Test
     fun stopWithoutAnyPointStillReturnsStopped() = runBlocking {
-        val repository = repository()
+        val store = FakeTrackStore()
+        val repository = repository(store = store)
         repository.start()
 
         val result = repository.stop()
@@ -239,6 +240,39 @@ class TrackRepositoryImplTest {
         // 用户 2026-12-06 反馈“0 个点也生成了 gpx”：旧版本可能已经把文件留在盘上，
         // 收尾时要把同名残留删掉，否则列表里那条空轨迹仍然显示有文件、还能被分享出去
         assertFalse(paths.gpxFile(stopped.session.name).exists(), "0 点不该在 tracks/ 留下 GPX")
+        // 同一轮反馈（A7.3 第 1 条）：空会话本身也不该留在历史里——停止即软删
+        assertTrue(
+            store.deletedAt.containsKey(stopped.session.id),
+            "0 点会话应被软删，否则历史列表里会多一条 `0 点 · 0 m`",
+        )
+    }
+
+    @Test
+    fun listDropsEmptyCompletedSessionsButKeepsRealOnes() = runBlocking {
+        val store = FakeTrackStore()
+        // 存量污染：旧版本留下的 COMPLETED + 0 点会话，以及一条正常的、一条未完成的
+        val emptyId = store.createSession("20261206-163430", BASE_TIME)
+        store.finishSession(emptyId, BASE_TIME.plusMillis(2_000), TrackStats.Empty)
+        val realId = store.createSession("20261206-143644", BASE_TIME.plusMillis(10_000))
+        repeat(2) { index ->
+            store.appendPoint(
+                realId,
+                point(index + 1, 30.0 + index * 0.0001, BASE_TIME.plusMillis(10_000L + index * 2_000)),
+            )
+        }
+        // 正常会话：点数 2，远高于 MIN_POINTS_FOR_GPX，不该被清
+        store.finishSession(realId, BASE_TIME.plusMillis(30_000), TrackStats.Empty.copy(pointCount = 2))
+        val recordingId = store.createSession("20261206-170000", BASE_TIME.plusMillis(60_000))
+        val repository = repository(store = store)
+
+        val listed = repository.list()
+
+        assertEquals(listOf(recordingId, realId), listed.map { it.id }, "空会话不该出现在列表里")
+        assertTrue(store.deletedAt.containsKey(emptyId), "空会话应被软删")
+        assertFalse(
+            store.deletedAt.containsKey(recordingId),
+            "记录中的会话是“崩溃留下的未完成”，要留给用户续记，不能当空会话清掉",
+        )
     }
 
     @Test
