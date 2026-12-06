@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import com.fshake.mapboard.data.location.LocationUnavailableException
-import com.fshake.mapboard.data.location.SimulatedTrackInjector
+import com.fshake.mapboard.data.location.TrackDebugProvider
 import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.error.TrackNotice
@@ -637,7 +637,7 @@ class TrackRepositoryImpl @Inject constructor(
         // 那会让同一条轨迹前后两段的点密度突然变化。
         val highAccuracyOnly = settingsRepository.settings.value.onlyHighAccuracySource
         val filter = TrackPointFilter(
-            preferredProviders = listOf(SimulatedTrackInjector.PROVIDER),
+            preferredProviders = listOf(TrackDebugProvider.SIMULATED),
             sourcePolicy = if (highAccuracyOnly) {
                 SourcePolicy.HIGH_ACCURACY_ONLY
             } else {
@@ -671,10 +671,11 @@ class TrackRepositoryImpl @Inject constructor(
                         }
                         return@collect
                     }
-                    // 换了来源（或这是续记后的第一颗）：标成新分段，统计（实时与停止后重算）
-                    // 都会跳过这一次距离
-                    val startsSegment = decision.providerChanged || (firstPointStartsSegment && !firstAcceptedSeen)
+                    // 续记后的第一颗：必须同时跳过距离并断线，否则里程会虚增、图上会连出一条假线
+                    val firstAfterResume = firstPointStartsSegment && !firstAcceptedSeen
                     firstAcceptedSeen = true
+                    val breakLine = decision.breakLine || firstAfterResume
+                    val skipDistance = decision.skipDistance || firstAfterResume
                     // 气压只在“读数与这个点相差不超过 5 秒”时才带上：传感器停了（省电、被系统
                     // 回收）以后不能拿几分钟前的气压当成此刻的气压，那会让高差曲线出现平台
                     val reading = pressureFor(raw.timeUtc)
@@ -684,7 +685,8 @@ class TrackRepositoryImpl @Inject constructor(
                     }
                     val point = raw.toTrackPoint(
                         seq = nextSeq,
-                        startsSegment = startsSegment,
+                        startsSegment = breakLine,
+                        skipDistance = skipDistance,
                         pressureHpa = reading?.pressureHpa,
                         pressureDeltaMeters = delta,
                     )
@@ -804,6 +806,7 @@ class TrackRepositoryImpl @Inject constructor(
     private fun LocationSample.toTrackPoint(
         seq: Int,
         startsSegment: Boolean,
+        skipDistance: Boolean,
         pressureHpa: Double? = null,
         pressureDeltaMeters: Double? = null,
     ): TrackPoint = TrackPoint(
@@ -815,6 +818,7 @@ class TrackRepositoryImpl @Inject constructor(
         speedMps = speedMps,
         timeUtc = timeUtc,
         startsSegment = startsSegment,
+        skipDistance = skipDistance,
         verticalAccuracyMeters = verticalAccuracyMeters,
         pressureHpa = pressureHpa,
         pressureDeltaMeters = pressureDeltaMeters,

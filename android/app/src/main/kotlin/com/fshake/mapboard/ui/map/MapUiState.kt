@@ -1,5 +1,8 @@
 package com.fshake.mapboard.ui.map
 
+import com.fshake.mapboard.domain.attribute.AttributeDraft
+import com.fshake.mapboard.domain.model.AttributeTarget
+import com.fshake.mapboard.domain.model.EditingState
 import com.fshake.mapboard.domain.model.ImportStage
 import com.fshake.mapboard.domain.model.LayerEntry
 import com.fshake.mapboard.domain.model.LayerGroup
@@ -46,6 +49,28 @@ data class ImportUi(
         }
 }
 
+/**
+ * 属性抽屉的界面状态。
+ *
+ * [target] 决定保存往哪写：会话内（新建/编辑中的要素）只改内存，随“保存”一起落库；
+ * 表内已有要素当场 `updateFeature` 并进撤销历史。
+ */
+data class AttributeEditorUi(
+    val target: AttributeTarget,
+    val drafts: List<AttributeDraft>,
+    val title: String,
+    val saving: Boolean = false,
+    /** 抽屉自己的提示（保存失败等）；主界面的 Snackbar 会被抽屉盖住。 */
+    val message: UiText? = null,
+    /** 同一条提示重复出现时也要触发一次。 */
+    val messageToken: Long = 0L,
+)
+
+/** Snackbar 上的撤销/重做提示；[token] 让同一条提示重复出现时也能触发一次。 */
+data class UndoHint(val message: UiText, val action: UndoAction, val token: Long)
+
+enum class UndoAction { UNDO, REDO }
+
 /** 主地图的全部界面状态。 */
 data class MapUiState(
     val loading: Boolean = true,
@@ -63,4 +88,7 @@ data class MapUiState(
     val message: UiText? = null,
     val error: String? = null,
     val unavailableNotice: UiText? = null,
+    val editing: EditingState = EditingState(),
+    val attributeEditor: AttributeEditorUi? = null,
+    val undoHint: UndoHint? = null,
 )

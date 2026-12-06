@@ -45,12 +45,20 @@ data class TrackPoint(
     val speedMps: Double?,
     val timeUtc: Instant,
     /**
-     * 这个点是否开启一个新分段（定位来源刚切换过）。
+     * 这个点是否要在**图上断线**（GPX 的 `trkseg` 断段、叠加层不连线）。
      *
-     * 两个来源之间的差值不是走出来的距离：统计（实时与事后重算 GPX 统计）看到它为真
-     * 就跳过“与上一点的距离/速度”。落库而不是只放内存，是为了停止时按库重算也能一致。
+     * 只在“两个点之间确实隔着一次不可信的跳跃”时为真：来源切换但两边位置接近时不需要断，
+     * 断了反而在轨迹上留一个洞。与 [skipDistance] 分开是 A5 的事（v4 库结构）：
+     * 前者管画线，后者管统计，两者常常同时为真，但不是一回事。
      */
     val startsSegment: Boolean = false,
+    /**
+     * 这个点是否要**跳过与上一点的距离**（实时统计与停止后重算都看它）。
+     *
+     * 默认跟随 [startsSegment]：断线处一定不能算距离；而“只跳过距离、不断线”的情况
+     * （换来源但两点靠得很近）由记录时显式置真。
+     */
+    val skipDistance: Boolean = startsSegment,
     /** 垂直精度（米）；null = provider 没报。 */
     val verticalAccuracyMeters: Float? = null,
     /**

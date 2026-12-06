@@ -143,6 +143,7 @@ class TrackPointFilter(
         // 拉到整个世界。同一来源的远跳不在这里拦：那可能是隧道出口、也可能是一次真正的
         // 位置切换，交给下面“按分段收下”的路径。
         var jumpSegment = false
+        var crossProviderJump = false
         val sessionLast = lastAccepted
         if (sessionLast != null && sample.provider != lastAcceptedProvider) {
             val deltaMillis = sample.timeUtc.toEpochMilli() - sessionLast.timeUtc.toEpochMilli()
@@ -158,6 +159,9 @@ class TrackPointFilter(
                 lastByProvider[sample.provider] = sample
                 return TrackPointDecision.rejected(RejectReason.IMPLAUSIBLE_SPEED)
             }
+            // 换来源：统计一定跳过这一跳（两个来源的锚点不可比）；只有两点离得足够远时
+            // 才在图上断线，靠得很近时硬断会在轨迹上留一个没有理由的洞（v4 的拆分）
+            crossProviderJump = distance > SESSION_JUMP_LIMIT_M
         } else if (sessionLast != null) {
             // 同一来源却离上一个已接受的点很远：收下，但标成新分段，统计跳过这一跳
             val distance = TrackMath.distanceMeters(
@@ -179,9 +183,8 @@ class TrackPointFilter(
             }
             sessionStarted = true
         }
-        val providerChanged = jumpSegment ||
-            (lastAcceptedProvider != null && lastAcceptedProvider != sample.provider)
-        if (providerChanged) {
+        val providerChanged = lastAcceptedProvider != null && lastAcceptedProvider != sample.provider
+        if (providerChanged || jumpSegment) {
             // 换来源：停留判定也要从头开始，否则拿另一个来源的锚点判“没动”
             recent.clear()
             stationaryAnchor = null
@@ -191,7 +194,11 @@ class TrackPointFilter(
         stationaryAnchor?.let { if (!isInsideAnchor(sample)) stationaryAnchor = null }
         recent.addLast(sample)
         while (recent.size > stationaryWindow) recent.removeFirst()
-        return TrackPointDecision(accepted = true, providerChanged = providerChanged)
+        return TrackPointDecision(
+            accepted = true,
+            skipDistance = providerChanged || jumpSegment,
+            breakLine = jumpSegment || crossProviderJump,
+        )
     }
 
     /** 只看要不要落库，不看来源变化（单测与简单调用方用）。 */
@@ -354,12 +361,17 @@ enum class SourcePolicy {
 /**
  * 一颗采样的判定结果。
  *
- * [providerChanged] 为真时，调用方要把统计的距离基准重设一次——两个来源之间的差值
- * 不是“走出来的里程”。
+ * 两个标记分开（A5 v4）：
+ * - [skipDistance]：换来源时为真——两个来源的锚点不可比，这一跳不是走出来的里程；
+ * - [breakLine]：两点确实隔着一次不可信的跳跃（换来源且相距很远、或同来源远跳）时为真，
+ *   GPX 断段与叠加层断线看它。
+ *
+ * 换来源但两点靠得很近时，只跳距离、不断线：以前一刀切断段，轨迹上会多出没有理由的洞。
  */
 data class TrackPointDecision(
     val accepted: Boolean,
-    val providerChanged: Boolean = false,
+    val skipDistance: Boolean = false,
+    val breakLine: Boolean = false,
     val rejectedBecause: RejectReason? = null,
 ) {
     companion object {

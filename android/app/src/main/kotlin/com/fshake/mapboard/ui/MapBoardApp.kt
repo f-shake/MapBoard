@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,10 +39,18 @@ fun MapBoardApp(
     crashReportStore: CrashReportStore,
     onExitRequested: () -> Unit,
     modifier: Modifier = Modifier,
+    openMapRequest: Int = 0,
 ) {
     val navController = rememberNavController()
     val currentEntry by navController.currentBackStackEntryAsState()
     val isRoot = currentEntry?.destination?.route == MapRoute::class.qualifiedName
+
+    // 点轨迹通知要回到地图页：把子页面全部弹掉，回到根目的地
+    LaunchedEffect(openMapRequest) {
+        if (openMapRequest > 0 && !isRoot) {
+            navController.popBackStack(MapRoute, inclusive = false)
+        }
+    }
 
     DisposableEffect(navController, isRoot) {
         navController.enableOnBackPressed(!isRoot)
@@ -54,15 +63,11 @@ fun MapBoardApp(
     val exitBackTracker = remember { ExitBackTracker() }
 
     Box(modifier = modifier.fillMaxSize()) {
-        MapBoardNavHost(navController = navController)
-        val report = pendingCrash
-        if (report != null && !crashDialogDismissed) {
-            CrashReportDialog(
-                report = report,
-                onDismiss = { crashDialogDismissed = true },
-            )
-        }
         // 只在根目的地接管返回；子页面交给 NavHost 的 popBackStack。
+        //
+        // 必须写在 NavHost **之前**：Compose 的返回回调按组合顺序后者优先，地图页里的
+        // “编辑中取消”“选中时清选中”都是 NavHost 内部组合的；这个根处理器若写在后面，
+        // 它会先吃掉返回，编辑中按返回就变成“再按一次退出应用”（2026-12-06 小米6 实测）。
         BackHandler(enabled = isRoot) {
             val exit = exitBackTracker.onBackPressed()
             Timber.i("返回键：%s", if (exit) "退出" else "等待第二次")
@@ -71,6 +76,14 @@ fun MapBoardApp(
             } else {
                 Toast.makeText(context, R.string.app_exit_hint, Toast.LENGTH_SHORT).show()
             }
+        }
+        MapBoardNavHost(navController = navController)
+        val report = pendingCrash
+        if (report != null && !crashDialogDismissed) {
+            CrashReportDialog(
+                report = report,
+                onDismiss = { crashDialogDismissed = true },
+            )
         }
     }
 }

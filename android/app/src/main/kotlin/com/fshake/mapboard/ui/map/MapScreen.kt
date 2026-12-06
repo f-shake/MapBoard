@@ -27,8 +27,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -58,6 +60,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arcgismaps.toolkit.geoviewcompose.rememberLocationDisplay
+import com.arcgismaps.mapping.view.geometryeditor.GeometryEditor
 import com.fshake.mapboard.R
 import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.model.ImportSource
@@ -69,8 +72,8 @@ import com.fshake.mapboard.ui.SystemBarIcons
 import com.fshake.mapboard.ui.components.MbCallout
 import com.fshake.mapboard.ui.components.MbFloatSurface
 import com.fshake.mapboard.ui.design.DesignDemo
-import com.fshake.mapboard.ui.basemap.BasemapPanel
-import com.fshake.mapboard.ui.basemap.BasemapViewModel
+import com.fshake.mapboard.ui.edit.AttributeEditorSheet
+import com.fshake.mapboard.ui.edit.EditBar
 import com.fshake.mapboard.ui.files.FilesPanel
 import com.fshake.mapboard.ui.files.FilesViewModel
 import com.fshake.mapboard.ui.layers.LayerPanel
@@ -107,6 +110,10 @@ import timber.log.Timber
  * 空工程时整屏换成导入引导；导入对话框不可取消（解包与替换是原子的）。
  * 有工程之后换包走左上角工程名菜单里的“导入地图包”。
  */
+/** 当前 Activity 的稳定标识：Activity 重建会变，同一 Activity 内导航不变。 */
+@Composable
+private fun contextActivityToken(): Int = System.identityHashCode(LocalContext.current)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(
@@ -117,8 +124,12 @@ fun MapScreen(
     viewModel: MapViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val basemapViewModel: BasemapViewModel = hiltViewModel()
-    val basemapState by basemapViewModel.state.collectAsStateWithLifecycle()
+    // Activity 重建（旋转、深浅色切换）时旧视图可能还没销毁，共用同一张 ArcGISMap 会在
+    // 组合阶段抛 ObjectAlreadyOwnedException。换图必须赶在 MapView 组合之前，所以先问一次；
+    // 同一个 Activity 内来回导航 token 不变，不会重建。
+    val activityToken = contextActivityToken()
+    remember(activityToken) { viewModel.prepareMapForActivity(activityToken) }
+    val map by viewModel.map.collectAsStateWithLifecycle()
     val filesViewModel: FilesViewModel = hiltViewModel()
     val filesState by filesViewModel.state.collectAsStateWithLifecycle()
     val trackViewModel: TrackViewModel = hiltViewModel()
@@ -189,15 +200,19 @@ fun MapScreen(
     }
     val notImplementedText = stringResource(R.string.layers_menu_later)
     val zoomNoLayersText = stringResource(R.string.map_zoom_no_layers)
+    val editHintEditText = stringResource(R.string.edit_hint_finish_edit)
+    val editHintMeasureText = stringResource(R.string.edit_hint_finish_measure)
+    val undoActionLabel = stringResource(R.string.edit_message_undo)
+    val redoActionLabel = stringResource(R.string.edit_message_redo)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showLayers by remember { mutableStateOf(false) }
-    var showBasemap by remember { mutableStateOf(false) }
     var showFiles by remember { mutableStateOf(false) }
     var showTrack by remember { mutableStateOf(false) }
     var showZoomTargets by remember { mutableStateOf(false) }
     var showLocateMenu by remember { mutableStateOf(false) }
     var showMeasureMenu by remember { mutableStateOf(false) }
+    var showDrawLayers by remember { mutableStateOf(false) }
     // 导出走系统文件选择器：先在面板里记下要导出哪一条，选择器回来了再带 uri 调 VM。
     // 必须可保存：系统文件选择器期间 Activity 可能被重建（旋转、分屏改尺寸），用 remember
     // 会在新组合里读到 null，于是“既没导出也没提示”，用户以为保存成功了。
@@ -205,6 +220,15 @@ fun MapScreen(
     // 蓝点、精度圈、朝向都由 Esri 的 LocationDisplay 画；数据源在 :data 里桥接我们自己的
     // LocationManager 采样流（见 MapRepositoryImpl），屏幕关掉时它自己停，记录不受影响
     val locationDisplay = rememberLocationDisplay { }
+    // 编辑器与地图视图同生命周期：Compose 建、MapView 挂、:data 持有会话。
+    // 视图销毁时要显式断开：数据层只持有句柄，不该让一个已死的编辑器继续活着。
+    val geometryEditor = remember { GeometryEditor() }
+    DisposableEffect(geometryEditor) {
+        onDispose {
+            viewModel.attachGeometryEditor(null)
+            viewModel.onViewDetached()
+        }
+    }
     // 从文件通道导入成功后自动打开图层面板：换完包最想看的就是新工程有哪些层
     var openLayersAfterImport by remember { mutableStateOf(false) }
     // 抽屉内容的高度上限：不设上限时内容比屏幕高，列表滚不动、抽屉里的提示也会掉到屏幕外。
@@ -405,17 +429,47 @@ fun MapScreen(
         }
     }
 
+    // 落库后的撤销/重做：Snackbar 上的按钮就是唯一入口（不放常驻按钮，免得界面变重）
+    val undoText = state.undoHint?.message?.resolve()
+    LaunchedEffect(state.undoHint?.token) {
+        val hint = state.undoHint ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar(
+            message = undoText.orEmpty(),
+            actionLabel = if (hint.action == UndoAction.UNDO) undoActionLabel else redoActionLabel,
+            withDismissAction = false,
+            // 带动作的 Snackbar 默认是 Indefinite（Material3 的约定），不显式给时长就会一直挂着
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            if (hint.action == UndoAction.UNDO) viewModel.undo() else viewModel.redo()
+        }
+    }
+
+    // 编辑中按返回 = 取消编辑；NavHost 与“双击退出”都不能抢这一层
+    // 与原版（MAUI MainActivity.OnBackPressed）一致：编辑中按返回 = 直接取消编辑并退出
+    androidx.activity.compose.BackHandler(enabled = state.editing.active) {
+        viewModel.cancelEdit()
+    }
+
+    // 选中要素时按返回：先取消选中（与桌面端一致），不退出应用、也不触发双击退出
+    androidx.activity.compose.BackHandler(enabled = !state.editing.active && state.selection != null) {
+        viewModel.clearSelection()
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         when {
             state.hasProject -> {
                 MapSurface(
-                    arcGISMap = viewModel.arcGISMap,
+                    arcGISMap = map,
                     canRotate = state.settings.canRotate,
                     locationDisplay = locationDisplay,
+                    geometryEditor = geometryEditor,
                     graphicsOverlays = viewModel.trackOverlays,
                     onReady = { proxy ->
                         // 密度一起交进去：屏幕坐标是像素，轨迹命中容差要按“视觉 10dp”换算
                         viewModel.attachProxy(proxy, density.density)
+                        // 编辑器要在 MapView 就绪之后才挂，否则它接管不到手势
+                        viewModel.attachGeometryEditor(geometryEditor)
                         // 地图视图就绪后再接定位源：dataSource 一设上，蓝点就开始跟采样走
                         viewModel.attachLocationDisplay(locationDisplay)
                     },
@@ -423,7 +477,11 @@ fun MapScreen(
                     onScale = viewModel::onScaleChanged,
                     onUnitsPerDip = viewModel::onUnitsPerDipChanged,
                     onRotation = viewModel::onRotationChanged,
-                    onTap = { x, y ->
+                    onTap = onTap@{ x, y ->
+                        // 编辑中所有点击都归编辑器：识别要素、弹轨迹气泡都会打断加顶点
+                        if (state.editing.active) {
+                            return@onTap
+                        }
                         Timber.i("地图点击：x=%s y=%s demo=%s", x, y, demo)
                         // Esri 的 screenCoordinate 是像素（实测 540/1689），而 Compose 的 offset
                         // 收 dp；不换算会把气泡算到屏幕外
@@ -500,12 +558,34 @@ fun MapScreen(
                             },
                         ),
                 )
+                // 编辑条：绘制/编辑时唯一的操作入口，压在地图顶端（底部留给手势）
+                if (state.editing.active) {
+                    EditBar(
+                        editing = state.editing,
+                        sessionCanUndo = state.editing.canUndo,
+                        sessionCanRedo = state.editing.canRedo,
+                        onUndo = viewModel::undoDraft,
+                        onRedo = viewModel::redoDraft,
+                        onDeleteElement = viewModel::deleteSelectedElement,
+                        onAddPart = viewModel::addPart,
+                        onAttributes = viewModel::openSessionAttributes,
+                        onSave = viewModel::saveEdit,
+                        // 与原版一致：取消就是直接丢弃并退出，不弹二次确认
+                        onCancel = viewModel::cancelEdit,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .safeDrawingPadding()
+                            .padding(horizontal = MbSpacing.md, vertical = MbSpacing.sm),
+                    )
+                }
                 state.selection?.let { selection ->
                     SelectionCard(
                         selection = selection,
-                        onOpenAttributes = {
-                            onOpenAttributeTable(selection.layerId, selection.title)
+                        onOpenAttributes = viewModel::openSelectedAttributes,
+                        onEditGeometry = {
+                            viewModel.startEditGeometry(selection.layerId, selection.objectId)
                         },
+                        onDelete = viewModel::deleteSelectedFeature,
                         onClose = viewModel::clearSelection,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -535,34 +615,74 @@ fun MapScreen(
                     recordDuration = trackState.liveStats?.let { trackDurationText(it.durationMillis) },
                     floating = !useBottomBar,
                     measuring = measureState != null,
-                    // 没在测量时先选“长度 / 面积”；测量中再点一下就结束
+                    // 绘制入口：测量中、编辑中都不该另起一摊，先说清楚要先结束什么
+                    onDraw = {
+                        when {
+                            measureState != null -> scope.launch {
+                                snackbar.showSnackbar(editHintMeasureText)
+                            }
+
+                            state.editing.active -> scope.launch {
+                                snackbar.showSnackbar(editHintEditText)
+                            }
+
+                            else -> showDrawLayers = true
+                        }
+                    },
+                    // 编辑中不整条压暗：按下要有提示，压暗后连“为什么点不动”都看不到
                     onMeasure = {
-                        if (measureState == null) {
+                        if (state.editing.active) {
+                            scope.launch { snackbar.showSnackbar(editHintEditText) }
+                        } else if (measureState == null) {
                             showMeasureMenu = true
                         } else {
                             viewModel.stopMeasure()
                         }
                     },
-                    onFiles = { showFiles = true },
-                    onLayers = { showLayers = true },
-                    onBasemap = {
-                        basemapViewModel.refresh()
-                        showBasemap = true
+                    onFiles = {
+                        if (state.editing.active) {
+                            scope.launch { snackbar.showSnackbar(editHintEditText) }
+                        } else {
+                            showFiles = true
+                        }
+                    },
+                    onLayers = {
+                        if (state.editing.active) {
+                            scope.launch { snackbar.showSnackbar(editHintEditText) }
+                        } else {
+                            showLayers = true
+                        }
                     },
                     onTrack = {
-                        // 抽屉与气泡抢同一块屏幕：打开抽屉就把气泡收掉
-                        if (!demo) trackViewModel.dismissCallout()
-                        showTrack = true
+                        if (state.editing.active) {
+                            scope.launch { snackbar.showSnackbar(editHintEditText) }
+                        } else {
+                            // 抽屉与气泡抢同一块屏幕：打开抽屉就把气泡收掉
+                            if (!demo) trackViewModel.dismissCallout()
+                            showTrack = true
+                        }
                     },
                     // 原版点这个按钮会列出可缩放目标让用户选，不是“缩放到当前选中图层”
                     onZoomToLayer = {
-                        if (state.layers.isEmpty()) {
-                            scope.launch { snackbar.showSnackbar(zoomNoLayersText) }
-                        } else {
-                            showZoomTargets = true
+                        when {
+                            state.editing.active -> scope.launch {
+                                snackbar.showSnackbar(editHintEditText)
+                            }
+
+                            state.layers.isEmpty() -> scope.launch {
+                                snackbar.showSnackbar(zoomNoLayersText)
+                            }
+
+                            else -> showZoomTargets = true
                         }
                     },
-                    onSettings = onOpenSettings,
+                    onSettings = {
+                        if (state.editing.active) {
+                            scope.launch { snackbar.showSnackbar(editHintEditText) }
+                        } else {
+                            onOpenSettings()
+                        }
+                    },
                     modifier = if (useBottomBar) {
                         Modifier.align(Alignment.BottomCenter)
                     } else {
@@ -643,46 +763,6 @@ fun MapScreen(
                     onNotImplemented = {
                         scope.launch { sheetSnackbar.showSnackbar(notImplementedText) }
                     },
-                    modifier = Modifier.safeDrawingPadding(),
-                )
-                SnackbarHost(
-                    hostState = sheetSnackbar,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .safeDrawingPadding(),
-                )
-            }
-        }
-    }
-
-    if (showBasemap) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val sheetSnackbar = remember { SnackbarHostState() }
-        val sheetMessage = basemapState.message?.resolve()
-        LaunchedEffect(basemapState.message) {
-            sheetMessage?.let {
-                sheetSnackbar.showSnackbar(it)
-                basemapViewModel.dismissMessage()
-            }
-        }
-        ModalBottomSheet(
-            onDismissRequest = { showBasemap = false },
-            sheetState = sheetState,
-            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = sheetMaxHeight),
-            ) {
-                BasemapPanel(
-                    state = basemapState,
-                    onSelect = { basemapViewModel.select(it) },
-                    onAdd = basemapViewModel::add,
-                    onDelete = basemapViewModel::delete,
-                    onCacheEnabled = basemapViewModel::setTileCacheEnabled,
-                    onClearCache = basemapViewModel::clearCache,
-                    onDismissAddError = basemapViewModel::clearAddError,
                     modifier = Modifier.safeDrawingPadding(),
                 )
                 SnackbarHost(
@@ -925,6 +1005,61 @@ fun MapScreen(
                 }
             }
         }
+    }
+
+    // 绘制：先选图层（只列可编辑的），再进编辑器
+    if (showDrawLayers) {
+        val drawable = remember(showDrawLayers) { viewModel.drawableLayers() }
+        val drawSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showDrawLayers = false },
+            sheetState = drawSheetState,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .safeDrawingPadding()
+                    .padding(horizontal = MbSpacing.page, vertical = MbSpacing.sm),
+            ) {
+                Text(
+                    text = stringResource(R.string.edit_layer_picker_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(vertical = MbSpacing.sm),
+                )
+                if (drawable.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.edit_layer_picker_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = MbSpacing.sm),
+                    )
+                } else {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        drawable.forEach { layer ->
+                            MenuRow(text = layer.displayName) {
+                                showDrawLayers = false
+                                viewModel.startDraw(layer.id)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+
+    // 属性抽屉：会话内（新建/编辑中）与表内要素共用
+    state.attributeEditor?.let { editor ->
+        AttributeEditorSheet(
+            editor = editor,
+            message = editor.message,
+            messageToken = editor.messageToken,
+            onUpdate = viewModel::updateAttribute,
+            onSave = viewModel::saveAttributes,
+            onDismiss = viewModel::dismissAttributeEditor,
+            onMessageShown = viewModel::dismissAttributeMessage,
+        )
     }
 
     // 长按“定位”：原版弹“定位 / 导航 / 指南针”三选，直接映射到 Esri 的 autoPanMode

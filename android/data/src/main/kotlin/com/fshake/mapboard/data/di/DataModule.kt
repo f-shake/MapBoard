@@ -18,6 +18,7 @@ import com.fshake.mapboard.data.location.AndroidBarometerSource
 import com.fshake.mapboard.data.location.AndroidGnssMonitor
 import com.fshake.mapboard.data.location.AndroidLocationSource
 import com.fshake.mapboard.data.map.EsriStyleFactory
+import com.fshake.mapboard.data.map.EditRepositoryImpl
 import com.fshake.mapboard.data.map.MapRepositoryImpl
 import com.fshake.mapboard.data.map.MapRuntime
 import com.fshake.mapboard.data.project.ContentSource
@@ -33,6 +34,7 @@ import com.fshake.mapboard.data.track.TrackStoreImpl
 import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.repo.BarometerSource
 import com.fshake.mapboard.domain.repo.BasemapRepository
+import com.fshake.mapboard.domain.repo.EditRepository
 import com.fshake.mapboard.domain.repo.FeatureRepository
 import com.fshake.mapboard.domain.repo.FtpServerRepository
 import com.fshake.mapboard.domain.repo.GnssMonitor
@@ -135,6 +137,10 @@ object DataModule {
     @Provides
     @Singleton
     fun provideFeatureRepository(impl: FeatureRepositoryImpl): FeatureRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideEditRepository(impl: EditRepositoryImpl): EditRepository = impl
 
     @Provides
     @Singleton

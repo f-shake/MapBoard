@@ -108,7 +108,7 @@ class TrackMathTest {
         accumulator.add(point(1, 0.0, 0.0, 0))
 
         // 换来源：这一颗离上一颗几公里，但那不是走出来的距离，也不该进最大速度
-        accumulator.add(point(2, 0.01, 0.0, 2).copy(startsSegment = true))
+        accumulator.add(point(2, 0.01, 0.0, 2).copy(skipDistance = true))
         val stats = accumulator.add(point(3, 0.0101, 0.0, 4))
 
         assertEquals(3, stats.pointCount)
@@ -152,7 +152,7 @@ class TrackMathTest {
         val points = listOf(
             point(1, 0.0, 0.0, 0),
             // 换来源：这一跳不是走出来的，累计距离不能因此多出 1.1 公里
-            point(2, 0.01, 0.0, 2).copy(startsSegment = true),
+            point(2, 0.01, 0.0, 2).copy(skipDistance = true),
             point(3, 0.011, 0.0, 4),
         )
 

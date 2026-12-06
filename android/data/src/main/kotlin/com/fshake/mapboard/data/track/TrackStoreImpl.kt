@@ -96,9 +96,10 @@ class TrackStoreImpl @Inject constructor(
         statement.bindNullableDouble(7, point.speedMps)
         statement.bindLong(8, TrackSql.millis(point.timeUtc))
         statement.bindLong(9, if (point.startsSegment) 1L else 0L)
-        statement.bindNullableDouble(10, point.verticalAccuracyMeters?.toDouble())
-        statement.bindNullableDouble(11, point.pressureHpa)
-        statement.bindNullableDouble(12, point.pressureDeltaMeters)
+        statement.bindLong(10, if (point.skipDistance) 1L else 0L)
+        statement.bindNullableDouble(11, point.verticalAccuracyMeters?.toDouble())
+        statement.bindNullableDouble(12, point.pressureHpa)
+        statement.bindNullableDouble(13, point.pressureDeltaMeters)
     }
 
     override suspend fun updateStats(sessionId: Long, stats: TrackStats) {
@@ -242,7 +243,7 @@ class TrackStoreImpl @Inject constructor(
     /**
      * 解一个点，严格按 [TrackSql.PointColumns.ALL] 的顺序：
      * 0 session_id、1 seq、2 lat、3 lon、4 ele、5 accuracy、6 speed、7 time、8 starts_segment、
-     * 9 vacc、10 pressure_hpa、11 pressure_delta_m。
+     * 9 skip_distance、10 vacc、11 pressure_hpa、12 pressure_delta_m。
      */
     private fun readPoint(cursor: Cursor): TrackPoint = TrackPoint(
         seq = cursor.getInt(1),
@@ -253,9 +254,10 @@ class TrackStoreImpl @Inject constructor(
         speedMps = cursor.nullableDouble(6),
         timeUtc = TrackSql.instant(cursor.getLong(7)),
         startsSegment = cursor.getInt(8) != 0,
-        verticalAccuracyMeters = cursor.nullableFloat(9),
-        pressureHpa = cursor.nullableDouble(10),
-        pressureDeltaMeters = cursor.nullableDouble(11),
+        skipDistance = cursor.getInt(9) != 0,
+        verticalAccuracyMeters = cursor.nullableFloat(10),
+        pressureHpa = cursor.nullableDouble(11),
+        pressureDeltaMeters = cursor.nullableDouble(12),
     )
 
     /**

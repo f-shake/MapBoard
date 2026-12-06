@@ -1,13 +1,18 @@
 package com.fshake.mapboard
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.fshake.mapboard.data.ftpserver.FtpServerRepositoryImpl
 import com.fshake.mapboard.domain.repo.TrackRepository
 import com.fshake.mapboard.logging.CrashReportStore
+import com.fshake.mapboard.service.TrackNotifications
 import com.fshake.mapboard.ui.MapBoardApp
 import com.fshake.mapboard.ui.design.DesignDemo
 import com.fshake.mapboard.ui.theme.MapBoardTheme
@@ -39,6 +44,15 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var trackRepository: TrackRepository
 
+    /**
+     * “回到地图页”的请求序号。
+     *
+     * 点轨迹通知时要回到地图页（用户可能正停在设置或属性表）。导航控制器在 Compose 里，
+     * Activity 只能把“请求了一次”这件事记下来，由 `MapBoardApp` 观察到变化后回退栈。
+     * 冷启动时栈本来就停在地图页，这个请求是空操作。
+     */
+    private var openMapRequest by mutableStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 设计演示只对 debug 包开放：用 `adb shell am start … --ez design_demo true` 打开，
@@ -50,18 +64,40 @@ class MainActivity : ComponentActivity() {
             BuildConfig.DEBUG && intent?.getBooleanExtra(DesignDemo.EXTRA_ENABLED, false) == true
         if (BuildConfig.DEBUG && !DesignDemo.enabled.value) {
             // 演示关闭时顺手清掉上次强杀留下的模拟 provider：它会被当成优先来源，
-            // 让真实记录一颗点都收不到（详见 SimulatedTrackInjector.removeLeftoverProvider）
-            com.fshake.mapboard.data.location.SimulatedTrackInjector.removeLeftoverProvider(this)
+            // 让真实记录一颗点都收不到（详见 DebugTrackHooks 与 debug 源集里的注入器）
+            com.fshake.mapboard.debughook.DebugTrackHooks.removeLeftoverProvider(this)
         }
 
         enableEdgeToEdge()
+        // 冷启动就带着“打开地图”的通知 extra 时也要计入一次。
+        // 处理完立刻摘掉 extra：否则旋转屏幕重新 onCreate 会再读一次，
+        // 用户从地图进设置后被弹回地图（一次性请求被重放）
+        if (intent?.getBooleanExtra(TrackNotifications.EXTRA_OPEN_MAP, false) == true) {
+            openMapRequest++
+            intent?.removeExtra(TrackNotifications.EXTRA_OPEN_MAP)
+        }
         setContent {
             MapBoardTheme {
                 MapBoardApp(
                     crashReportStore = crashReportStore,
                     onExitRequested = ::exitApp,
+                    openMapRequest = openMapRequest,
                 )
             }
+        }
+    }
+
+    /**
+     * 点轨迹通知（应用已在后台）时走这里。
+     *
+     * 必须 `setIntent` 后再处理：否则下一次 `getIntent()` 还是旧的，冷启动判断会错。
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(TrackNotifications.EXTRA_OPEN_MAP, false)) {
+            openMapRequest++
+            intent.removeExtra(TrackNotifications.EXTRA_OPEN_MAP)
         }
     }
 

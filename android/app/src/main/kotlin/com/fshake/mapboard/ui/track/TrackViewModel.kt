@@ -698,10 +698,11 @@ class TrackViewModel @Inject constructor(
             return
         }
         lastAppendedTime = point.timeUtc
-        // 分段起点上不能拿上一点算速度：两个来源（或崩溃前后的两段）之间的位移除以间隔
+        // 跳过距离的点上不能拿上一点算速度：两个来源（或崩溃前后的两段）之间的位移除以间隔
         // 会得到几百上千 km/h，那一点被涂成最快档，还会污染随后两点的平滑窗口。
-        // 领域侧 TrackStatsAccumulator 对分段起点同样跳过速度与距离，这里保持同一口径。
-        val kmh = speedKmh(point, if (point.startsSegment) null else previous)
+        // 领域侧 TrackStatsAccumulator 用的是 skipDistance，这里必须同一口径：v4 之后
+        // “换来源但两点很近”只跳距离、不断线，用 startsSegment 会漏掉这类点。
+        val kmh = speedKmh(point, if (point.skipDistance) null else previous)
         speedsKmh += kmh
         val level = colorScale.level(speedSmoother.add(kmh), currentScale)
         try {
@@ -732,7 +733,7 @@ class TrackViewModel @Inject constructor(
                 // 分段起点上不拿上一点算速度（同 onAccepted：跨来源的位移不是速度）
                 val speeds = points.indices.map { index ->
                     val point = points[index]
-                    speedKmh(point, if (point.startsSegment) null else points.getOrNull(index - 1))
+                    speedKmh(point, if (point.skipDistance) null else points.getOrNull(index - 1))
                 }
                 // 与实时路径同一口径：映射色级前先过 3 点滑动均值。少了这一步，同一条轨迹
                 // “记录中”是平滑后的颜色，“重新打开”是原始抖动颜色，看着像两条不同的轨迹。

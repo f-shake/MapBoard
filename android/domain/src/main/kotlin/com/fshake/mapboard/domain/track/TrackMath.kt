@@ -44,7 +44,7 @@ object TrackMath {
     /**
      * 逐个点的累计里程（米），与输入等长、首项 0.0。
      *
-     * 规则与 [TrackStatsAccumulator] 完全一致：`startsSegment` 为真的点跳过与上一点的距离
+     * 规则与 [TrackStatsAccumulator] 完全一致：`skipDistance` 为真的点跳过与上一点的距离
      * （换定位来源的那一跳不是走出来的）。气泡里的“累计距离”与面板里的总里程因此永远对得上，
      * 不会出现“点到第 100 个点显示 1.24 km，面板显示 1.19 km”。
      */
@@ -57,7 +57,7 @@ object TrackMath {
         result += 0.0
         for (index in 1 until points.size) {
             val point = points[index]
-            if (!point.startsSegment) {
+            if (!point.skipDistance) {
                 total += distanceMeters(points[index - 1].asGeoPoint(), point.asGeoPoint())
             }
             result += total
@@ -91,12 +91,12 @@ class TrackStatsAccumulator(private val startedAtUtc: Instant) {
     /**
      * 累计一个点。
      *
-     * [TrackPoint.startsSegment] 为真表示“与上一点之间隔着一次来源切换”，这一段不参与
+     * [TrackPoint.skipDistance] 为真表示“与上一点之间隔着一次来源切换”，这一段不参与
      * 距离、爬升与最大速度的累计——否则一次基站→卫星的切换会凭空多出上千公里。
      */
     fun add(point: TrackPoint): TrackStats {
         val previous = lastPoint
-        val broken = point.startsSegment
+        val broken = point.skipDistance
         if (previous != null && !broken) {
             distanceMeters += TrackMath.distanceMeters(previous.asGeoPoint(), point.asGeoPoint())
             val previousAltitude = previous.altitudeMeters

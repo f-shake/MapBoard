@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- FTP 开着时保持 CPU 与 Wi-Fi 不休眠，停止即释放（见 FtpForegroundService） -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 顶点吸附的触觉反馈（A5）：普通权限，无运行时弹窗；没有马达的设备只是没有反馈 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name="com.fshake.mapboard.MapBoardApplication"

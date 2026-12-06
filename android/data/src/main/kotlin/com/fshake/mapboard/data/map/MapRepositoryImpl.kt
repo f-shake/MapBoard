@@ -58,6 +58,18 @@ class MapRepositoryImpl @Inject constructor(
     val arcGISMap: ArcGISMap get() = runtime.arcGISMap
 
     /**
+     * 当前地图对象的可订阅版本。
+     *
+     * 视图重复挂载时运行时会换一张新地图（V0 的所有权修复），Compose 必须跟着换，
+     * 所以界面读的是这个流而不是一次性取值。
+     */
+    val map: StateFlow<ArcGISMap> get() = runtime.map
+
+    /** Activity 重建时在组合之前换一张地图（见 `MapRuntime.prepareMapForActivity`）。 */
+    fun prepareMapForActivity(token: Int): ArcGISMap = runtime.prepareMapForActivity(token)
+
+
+    /**
      * 叠加层（轨迹 + 量算），交给 Compose 的 `MapView(graphicsOverlays = …)`。
      *
      * 是恒定列表：`MapView` 只在首次组合时消费它，动态挂层在 200.8.3 上不生效
@@ -77,6 +89,21 @@ class MapRepositoryImpl @Inject constructor(
 
     fun attachProxy(proxy: MapViewProxy, density: Float) {
         runtime.attachProxy(proxy, density)
+    }
+
+    /** 视图销毁：放掉代理，允许下一个视图继续用同一张地图（V0 的所有权修复）。 */
+    fun detachView() {
+        runtime.detachView()
+    }
+
+    /**
+     * 挂上编辑器。
+     *
+     * `GeometryEditor` 必须在 `MapView` 上挂载才接管手势，而 `MapView` 只在 Compose 里存在，
+     * 所以由界面 `remember` 出来、经这里交给 `:data`——与 `LocationDisplay` 同一条先例。
+     */
+    fun attachGeometryEditor(editor: com.arcgismaps.mapping.view.geometryeditor.GeometryEditor?) {
+        runtime.attachGeometryEditor(editor)
     }
 
     /** 地图范围变化时由 Compose 侧回填，用于保存视点。 */

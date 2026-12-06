@@ -13,7 +13,7 @@ object TrackSql {
 
     const val DB_NAME: String = "tracks.db"
 
-    const val DATABASE_VERSION: Int = 3
+    const val DATABASE_VERSION: Int = 4
 
     const val TABLE_SESSION: String = "track_session"
     const val TABLE_POINT: String = "track_point"
@@ -67,8 +67,11 @@ object TrackSql {
         const val SPEED = "speed_mps"
         const val TIME = "time_utc"
 
-        /** 1 = 这个点开启了新分段（定位来源刚切换），统计时跳过与上一点的距离。 */
+        /** 1 = 这个点在图上要断线（GPX 断段、叠加层不连线）。 */
         const val STARTS_SEGMENT = "starts_segment"
+
+        /** 1 = 这个点跳过与上一点的距离（换来源时两点不可比）；v4 新增，与断线分开。 */
+        const val SKIP_DISTANCE = "skip_distance"
 
         /** 垂直精度（米），v3 新增；null = provider 没报。 */
         const val VERTICAL_ACCURACY = "vacc_m"
@@ -89,6 +92,7 @@ object TrackSql {
             SPEED,
             TIME,
             STARTS_SEGMENT,
+            SKIP_DISTANCE,
             VERTICAL_ACCURACY,
             PRESSURE_HPA,
             PRESSURE_DELTA,
@@ -124,6 +128,7 @@ object TrackSql {
             ${PointColumns.SPEED} REAL,
             ${PointColumns.TIME} INTEGER NOT NULL,
             ${PointColumns.STARTS_SEGMENT} INTEGER NOT NULL DEFAULT 0,
+            ${PointColumns.SKIP_DISTANCE} INTEGER NOT NULL DEFAULT 0,
             ${PointColumns.VERTICAL_ACCURACY} REAL,
             ${PointColumns.PRESSURE_HPA} REAL,
             ${PointColumns.PRESSURE_DELTA} REAL,
@@ -157,6 +162,22 @@ object TrackSql {
 
     val ADD_PRESSURE_DELTA: String =
         "ALTER TABLE $TABLE_POINT ADD COLUMN ${PointColumns.PRESSURE_DELTA} REAL"
+
+    /** v3 → v4：把“跳过距离”从 `starts_segment` 里拆出来。 */
+    val ADD_SKIP_DISTANCE: String =
+        "ALTER TABLE $TABLE_POINT ADD COLUMN ${PointColumns.SKIP_DISTANCE} INTEGER NOT NULL DEFAULT 0"
+
+    /**
+     * v3 → v4 的回填：老数据的 `starts_segment` 同时意味着“跳过距离”，
+     * 不补这一步会把这些点的距离算进里程（长轨迹上会虚增几公里）。
+     */
+    val BACKFILL_SKIP_DISTANCE: String =
+        "UPDATE $TABLE_POINT SET ${PointColumns.SKIP_DISTANCE} = ${PointColumns.STARTS_SEGMENT}"
+
+    val UPGRADE_V3_TO_V4: List<String> = listOf(
+        ADD_SKIP_DISTANCE,
+        BACKFILL_SKIP_DISTANCE,
+    )
 
     /** v2 → v3 的升级语句序列；`TrackDb.onUpgrade` 逐条执行。 */
     val UPGRADE_V2_TO_V3: List<String> = listOf(

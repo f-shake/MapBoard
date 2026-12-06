@@ -2,10 +2,14 @@ package com.fshake.mapboard.ui.map
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.arcgismaps.mapping.ArcGISMap
 import com.arcgismaps.mapping.view.LocationDisplay
+import com.arcgismaps.mapping.view.geometryeditor.GeometryEditor
 import com.fshake.mapboard.R
 import com.fshake.mapboard.contract.layers.MapViewExtent
 import com.fshake.mapboard.data.map.MapRepositoryImpl
+import com.fshake.mapboard.domain.attribute.AttributeValue
+import com.fshake.mapboard.domain.model.AttributeTarget
 import com.fshake.mapboard.domain.model.ImportProgress
 import com.fshake.mapboard.domain.model.ImportSource
 import com.fshake.mapboard.domain.model.ImportStage
@@ -24,6 +28,19 @@ import com.fshake.mapboard.domain.repo.ProjectLoadResult
 import com.fshake.mapboard.domain.repo.ProjectRepository
 import com.fshake.mapboard.domain.repo.SettingsRepository
 import com.fshake.mapboard.domain.repo.TrackHit
+import com.fshake.mapboard.domain.repo.EditRepository
+import com.fshake.mapboard.domain.repo.EditResult
+import com.fshake.mapboard.domain.repo.AttributeLoadResult
+import com.fshake.mapboard.domain.usecase.CancelEditUseCase
+import com.fshake.mapboard.domain.usecase.DeleteFeatureUseCase
+import com.fshake.mapboard.domain.usecase.EditableLayersUseCase
+import com.fshake.mapboard.domain.usecase.LoadAttributesUseCase
+import com.fshake.mapboard.domain.usecase.RedoEditUseCase
+import com.fshake.mapboard.domain.usecase.SaveAttributesUseCase
+import com.fshake.mapboard.domain.usecase.SaveEditUseCase
+import com.fshake.mapboard.domain.usecase.StartDrawUseCase
+import com.fshake.mapboard.domain.usecase.StartEditGeometryUseCase
+import com.fshake.mapboard.domain.usecase.UndoEditUseCase
 import com.fshake.mapboard.domain.usecase.ImportPackageUseCase
 import com.fshake.mapboard.domain.usecase.LoadProjectUseCase
 import com.fshake.mapboard.domain.usecase.SaveViewpointUseCase
@@ -56,6 +73,7 @@ class MapViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val basemapRepository: BasemapRepository,
     private val featureRepository: FeatureRepository,
+    private val editRepository: EditRepository,
 ) : ViewModel() {
 
     private val loadProject = LoadProjectUseCase(projectRepository, mapRepository)
@@ -65,14 +83,24 @@ class MapViewModel @Inject constructor(
     private val setGroupVisible = SetGroupVisibilityUseCase(mapRepository)
     private val zoomToLayers = ZoomToLayersUseCase(mapRepository)
 
+    // ---- 编辑（A5） ----
+    private val editableLayersUseCase = EditableLayersUseCase(editRepository)
+    private val startDrawUseCase = StartDrawUseCase(editRepository)
+    private val startEditGeometryUseCase = StartEditGeometryUseCase(editRepository)
+    private val saveEditUseCase = SaveEditUseCase(editRepository)
+    private val cancelEditUseCase = CancelEditUseCase(editRepository)
+    private val deleteFeatureUseCase = DeleteFeatureUseCase(editRepository)
+    private val undoEditUseCase = UndoEditUseCase(editRepository)
+    private val redoEditUseCase = RedoEditUseCase(editRepository)
+    private val loadAttributesUseCase = LoadAttributesUseCase(editRepository)
+    private val saveAttributesUseCase = SaveAttributesUseCase(editRepository)
+
     private val _state = MutableStateFlow(MapUiState())
     val state: StateFlow<MapUiState> = _state.asStateFlow()
 
     /** 当前工程的完整状态（含偏好里的视点与分组展开），界面只需要 UiState。 */
     private var project: ProjectState = ProjectState.NONE
     private var prefs: LayerPrefs = LayerPrefs.EMPTY
-
-    val arcGISMap get() = mapViewBinding.arcGISMap
 
     /**
      * 跟随蓝点的真实状态（SDK 的 `autoPanMode` 镜像）。
@@ -171,6 +199,7 @@ class MapViewModel @Inject constructor(
             prefs = projectRepository.loadPrefs()
             _state.update { it.copy(settings = settings) }
             mapRepository.setMaxScale(settings.maxScale)
+            editRepository.setSnappingEnabled(settings.snappingEnabled)
 
             when (val result = loadProject.run()) {
                 is ProjectLoadResult.Loaded -> applyProject(result.state)
@@ -189,7 +218,28 @@ class MapViewModel @Inject constructor(
             settingsRepository.settings.collect { latest ->
                 // 最大比例尺改了要立刻生效（Esri 200.8.3 没有 map 级 maxScale，只能自己夹）
                 mapRepository.setMaxScale(latest.maxScale)
+                // 吸附开关同理：下一次起会话读的就是它
+                editRepository.setSnappingEnabled(latest.snappingEnabled)
                 _state.update { it.copy(settings = latest) }
+            }
+        }
+        // 编辑状态镜像到界面状态（编辑条据此显示/隐藏）
+        viewModelScope.launch {
+            editRepository.state.collect { editing ->
+                _state.update { it.copy(editing = editing) }
+            }
+        }
+        // 地图被重建（V0 的所有权修复）：底图与图层都属于旧地图，底图要重新挂一层
+        viewModelScope.launch {
+            var previous: ArcGISMap? = null
+            mapViewBinding.map.collect { current ->
+                if (previous != null && previous !== current) {
+                    Timber.i("地图对象已重建，重挂底图")
+                    basemapRepository.applyCurrent()?.let { error ->
+                        _state.update { it.copy(message = UiText.Literal(error.userMessage())) }
+                    }
+                }
+                previous = current
             }
         }
     }
@@ -380,6 +430,8 @@ class MapViewModel @Inject constructor(
             when (val result = importUseCase.run(source) { onImportProgress(it) }) {
                 is ImportResult.Success -> {
                     prefs = projectRepository.loadPrefs()
+                    // 换包后旧历史里的 OID 已经指向另一份数据，撤销会删错要素
+                    editRepository.clearHistory()
                     applyProject(result.state)
                     basemapRepository.applyCurrent()?.let { error ->
                         _state.update { it.copy(message = UiText.Literal(error.userMessage())) }
@@ -462,6 +514,224 @@ class MapViewModel @Inject constructor(
                 )
             }.onFailure { Timber.w(it, "保存视点失败") }
         }
+    }
+
+    // ---- 编辑（A5） ----
+
+    /** 当前地图对象；视图重建后会换一张，界面必须订阅而不是读一次。 */
+    val map: StateFlow<ArcGISMap> get() = mapViewBinding.map
+
+    /**
+     * 组合开始前先确认地图对象归属于当前 Activity。
+     *
+     * 必须在 `MapView` 组合之前调用：`geoview-compose` 在组合阶段就 `setMap`，
+     * 等到 `attachProxy` 再换图已经来不及（会在组合阶段抛所有权异常）。
+     */
+    fun prepareMapForActivity(token: Int): ArcGISMap = mapViewBinding.prepareMapForActivity(token)
+
+
+    fun attachGeometryEditor(editor: GeometryEditor?) {
+        mapViewBinding.attachGeometryEditor(editor)
+    }
+
+    /** 视图销毁：告诉数据层“这个视图没了”，下一个视图才能安全复用同一张地图。 */
+    fun onViewDetached() {
+        mapViewBinding.detachView()
+    }
+
+    /** 可绘制的图层：可见 + 允许编辑 + 表可写。 */
+    fun drawableLayers(): List<LayerEntry> = editableLayersUseCase.run(project)
+
+    fun startDraw(layerId: LayerId) {
+        viewModelScope.launch {
+            when (val result = startDrawUseCase.run(project, layerId)) {
+                EditResult.Success -> _state.update { it.copy(selection = null) }
+                is EditResult.Failed -> showMessage(UiText.Literal(result.error.userMessage()))
+            }
+        }
+    }
+
+    fun startEditGeometry(layerId: String, objectId: Long) {
+        viewModelScope.launch {
+            when (val result = startEditGeometryUseCase.run(project, LayerId(layerId), objectId)) {
+                EditResult.Success -> _state.update { it.copy(selection = null) }
+                is EditResult.Failed -> showMessage(UiText.Literal(result.error.userMessage()))
+            }
+        }
+    }
+
+    fun saveEdit() {
+        viewModelScope.launch {
+            when (val result = saveEditUseCase.run()) {
+                EditResult.Success -> postUndoHint(R.string.edit_message_saved, UndoAction.UNDO)
+                is EditResult.Failed -> showMessage(UiText.Literal(result.error.userMessage()))
+            }
+        }
+    }
+
+    /** 取消编辑。是否有改动由界面判断（有改动先弹确认）。 */
+    fun cancelEdit() {
+        cancelEditUseCase.run()
+    }
+
+    fun undoDraft() = editRepository.undoDraft()
+
+    fun redoDraft() = editRepository.redoDraft()
+
+    fun deleteSelectedElement() = editRepository.deleteSelectedElement()
+
+    fun addPart() {
+        if (!editRepository.addPart()) {
+            showMessage(UiText.Res(R.string.edit_message_add_part_failed))
+        }
+    }
+
+    /** 删除当前选中的要素：不弹确认，靠随后的 Snackbar 撤销（裁决 Q4=C）。 */
+    fun deleteSelectedFeature() {
+        val selection = _state.value.selection ?: return
+        viewModelScope.launch {
+            when (val result = deleteFeatureUseCase.run(project, LayerId(selection.layerId), selection.objectId)) {
+                EditResult.Success -> {
+                    _state.update { it.copy(selection = null) }
+                    postUndoHint(R.string.edit_message_deleted, UndoAction.UNDO)
+                }
+
+                is EditResult.Failed -> showMessage(UiText.Literal(result.error.userMessage()))
+            }
+        }
+    }
+
+    /** 撤销最近一次已落库操作；没有可撤销的直接忽略。 */
+    fun undo() {
+        if (!editRepository.history.value.canUndo) {
+            return
+        }
+        viewModelScope.launch {
+            when (val result = undoEditUseCase.run()) {
+                EditResult.Success -> postUndoHint(R.string.edit_message_undone, UndoAction.REDO)
+                is EditResult.Failed -> showMessage(UiText.Literal(result.error.userMessage()))
+            }
+        }
+    }
+
+    fun redo() {
+        if (!editRepository.history.value.canRedo) {
+            return
+        }
+        viewModelScope.launch {
+            when (val result = redoEditUseCase.run()) {
+                EditResult.Success -> postUndoHint(R.string.edit_message_redone, UndoAction.UNDO)
+                is EditResult.Failed -> showMessage(UiText.Literal(result.error.userMessage()))
+            }
+        }
+    }
+
+    /** 选中卡片“属性”：直接编辑表内要素（不必先进几何编辑，裁决 Q5=A）。 */
+    fun openSelectedAttributes() {
+        val selection = _state.value.selection ?: return
+        openAttributes(AttributeTarget.Feature(LayerId(selection.layerId), selection.objectId))
+    }
+
+    /** 编辑条“属性”：编辑当前会话里的要素（新建时是草稿要素）。 */
+    fun openSessionAttributes() {
+        if (!_state.value.editing.active) {
+            return
+        }
+        openAttributes(AttributeTarget.CurrentSession)
+    }
+
+    fun updateAttribute(index: Int, text: String) {
+        val editor = _state.value.attributeEditor ?: return
+        if (index !in editor.drafts.indices) {
+            return
+        }
+        val drafts = editor.drafts.toMutableList()
+        drafts[index] = drafts[index].withText(text)
+        _state.update { it.copy(attributeEditor = editor.copy(drafts = drafts)) }
+    }
+
+    fun dismissAttributeEditor() {
+        _state.update { it.copy(attributeEditor = null) }
+    }
+
+    /** 抽屉里的提示已经显示过：清掉，避免下次打开又弹一遍。 */
+    fun dismissAttributeMessage() {
+        _state.update {
+            it.copy(attributeEditor = it.attributeEditor?.copy(message = null))
+        }
+    }
+
+    fun saveAttributes() {
+        val editor = _state.value.attributeEditor ?: return
+        if (editor.saving) {
+            return
+        }
+        _state.update { it.copy(attributeEditor = editor.copy(saving = true)) }
+        viewModelScope.launch {
+            when (val result = saveAttributesUseCase.run(editor.target, editor.drafts)) {
+                EditResult.Success -> {
+                    _state.update { it.copy(attributeEditor = null) }
+                    if (editor.target is AttributeTarget.Feature) {
+                        // 摘要卡里的字段是点选那一刻的快照，改完不刷新会显示旧值；
+                        // 收起卡片（并清掉图上高亮）比让用户怀疑“没保存”更直接
+                        mapRepository.clearSelection()
+                        _state.update { it.copy(selection = null) }
+                        postUndoHint(R.string.edit_message_saved, UndoAction.UNDO)
+                    }
+                }
+
+                is EditResult.Failed -> {
+                    // 提示必须留在抽屉里：抽屉是独立 Dialog 窗口，主界面 Snackbar 会被它盖住
+                    _state.update {
+                        it.copy(
+                            attributeEditor = _state.value.attributeEditor?.copy(
+                                saving = false,
+                                message = UiText.Literal(result.error.userMessage()),
+                                messageToken = System.nanoTime(),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+
+    private fun openAttributes(target: AttributeTarget) {
+        viewModelScope.launch {
+            when (val result = loadAttributesUseCase.run(target)) {
+                is AttributeLoadResult.Loaded -> {
+                    val title = when (target) {
+                        AttributeTarget.CurrentSession -> _state.value.editing.layerName.orEmpty()
+                        is AttributeTarget.Feature -> project.layers
+                            .firstOrNull { it.id == target.layerId }
+                            ?.displayName
+                            .orEmpty()
+                    }
+                    _state.update {
+                        it.copy(
+                            attributeEditor = AttributeEditorUi(
+                                target = target,
+                                drafts = result.drafts,
+                                title = title,
+                            ),
+                        )
+                    }
+                }
+
+                is AttributeLoadResult.Failed -> showMessage(UiText.Literal(result.error.userMessage()))
+            }
+        }
+    }
+
+    private fun postUndoHint(messageRes: Int, action: UndoAction) {
+        _state.update {
+            it.copy(undoHint = UndoHint(UiText.Res(messageRes), action, System.nanoTime()))
+        }
+    }
+
+    private fun showMessage(text: UiText) {
+        _state.update { it.copy(message = text) }
     }
 
     private fun refreshLayers(updated: ProjectState) {

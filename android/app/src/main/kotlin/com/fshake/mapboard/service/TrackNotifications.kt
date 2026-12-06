@@ -106,11 +106,19 @@ class TrackNotifications @Inject constructor(
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** 点通知回到应用；SINGLE_TOP 避免在已有任务栈上再叠一个 Activity。 */
+    /**
+     * 点通知回到应用的地图页。
+     *
+     * 只拉起 `MainActivity` 是不够的：用户可能正停在设置或属性表上，点“轨迹记录”的通知
+     * 却回到那张表，等于没回到现场。带上这个 extra，`MainActivity` 会把它转成一次
+     * “回根目的地”的请求（A5 V20①）。
+     */
     private fun contentIntent(): PendingIntent = PendingIntent.getActivity(
         context,
         REQUEST_CODE_OPEN,
-        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_OPEN_MAP, true),
         PendingIntent.FLAG_IMMUTABLE,
     )
 
@@ -124,6 +132,9 @@ class TrackNotifications @Inject constructor(
     companion object {
         const val NOTIFICATION_ID = 4444
         const val CHANNEL_ID = "track_channel"
+
+        /** 点通知要回到地图页（而不是停在当时的子页面）。 */
+        const val EXTRA_OPEN_MAP = "com.fshake.mapboard.extra.OPEN_MAP"
 
         // 两个 PendingIntent 类型不同，请求码即使相同也不会互相覆盖；分开写只为读代码时更明确
         private const val REQUEST_CODE_STOP = 1

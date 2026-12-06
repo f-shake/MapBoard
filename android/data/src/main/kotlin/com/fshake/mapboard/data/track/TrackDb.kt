@@ -154,6 +154,11 @@ class TrackDb @Inject constructor(
             TrackSql.UPGRADE_V2_TO_V3.forEach(db::execSQL)
             version = 3
         }
+        if (version < 4) {
+            // v4：把“跳过距离”从 starts_segment 拆成独立列，并把老数据回填成一致
+            TrackSql.UPGRADE_V3_TO_V4.forEach(db::execSQL)
+            version = 4
+        }
         if (version > TrackSql.DATABASE_VERSION) {
             // 走不到：oldVersion 一定小于 newVersion == DATABASE_VERSION。留着是为了让“未来加
             // 一列忘了写 ALTER”变成这里的一句话，而不是一次静默的数据丢失。

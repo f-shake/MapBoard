@@ -14,6 +14,7 @@ import com.arcgismaps.mapping.ArcGISMap
 import com.arcgismaps.mapping.view.GraphicsOverlay
 import com.arcgismaps.mapping.view.LocationDisplay
 import com.arcgismaps.mapping.view.MapViewInteractionOptions
+import com.arcgismaps.mapping.view.geometryeditor.GeometryEditor
 import com.arcgismaps.toolkit.geoviewcompose.MapView
 import com.arcgismaps.toolkit.geoviewcompose.MapViewProxy
 import com.fshake.mapboard.contract.layers.MapViewExtent
@@ -33,6 +34,7 @@ fun MapSurface(
     arcGISMap: ArcGISMap,
     canRotate: Boolean,
     locationDisplay: LocationDisplay,
+    geometryEditor: GeometryEditor,
     graphicsOverlays: List<GraphicsOverlay>,
     onReady: (MapViewProxy) -> Unit,
     onExtent: (MapViewExtent?) -> Unit,
@@ -56,6 +58,8 @@ fun MapSurface(
                 .negativeVerticalMargin(WATERMARK_CROP_HEIGHT),
             mapViewProxy = proxy,
             locationDisplay = locationDisplay,
+            // 编辑器挂到 MapView 上才接管手势；实例由 MapScreen 建、经这里传下去
+            geometryEditor = geometryEditor,
             graphicsOverlays = graphicsOverlays,
             mapViewInteractionOptions = interaction,
             isAttributionBarVisible = false,

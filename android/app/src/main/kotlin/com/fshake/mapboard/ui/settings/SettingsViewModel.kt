@@ -63,6 +63,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { updateSettings.run { it.copy(canRotate = enabled) } }
     }
 
+    /** 顶点吸附：绘制/编辑时吸到可见图层的顶点与线；界面侧再同步给编辑仓储。 */
+    fun setSnapping(enabled: Boolean) {
+        viewModelScope.launch { updateSettings.run { it.copy(snappingEnabled = enabled) } }
+    }
+
     fun setTileCacheEnabled(enabled: Boolean) {
         viewModelScope.launch { updateSettings.run { it.copy(tileCacheEnabled = enabled) } }
     }

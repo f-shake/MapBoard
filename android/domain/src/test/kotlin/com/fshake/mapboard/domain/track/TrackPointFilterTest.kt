@@ -262,7 +262,7 @@ class TrackPointFilterTest {
             meters += 2.4
             val gps = filter.offer(sample(meters, second + 1, provider = "gps"))
             assertTrue(gps.accepted, "第 ${index + 1} 轮 gps 的点该收下")
-            assertFalse(gps.providerChanged, "来源没变就不该断段")
+            assertFalse(gps.skipDistance, "来源没变就不该跳过距离")
         }
     }
 
@@ -275,7 +275,7 @@ class TrackPointFilterTest {
         val handover = filter.offer(sample(10.0, 22, provider = "fused"))
 
         assertTrue(handover.accepted)
-        assertTrue(handover.providerChanged, "断供后换来源要重设距离基准，否则会多算几公里")
+        assertTrue(handover.skipDistance, "断供后换来源要重设距离基准，否则会多算几公里")
     }
 
     @Test

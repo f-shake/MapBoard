@@ -22,6 +22,13 @@ data class MapSettings(
     val onlyHighAccuracySource: Boolean = false,
     /** 速度显示单位：默认 km/h（野外看 km/h 更直观），可在设置页切到 m/s。 */
     val speedUnit: SpeedUnit = SpeedUnit.KILOMETERS_PER_HOUR,
+    /**
+     * 绘制/编辑时的顶点吸附。
+     *
+     * 默认开：野外画线经常要“贴到已有的路边”，关掉是少数情况（比如故意画一条平行线）。
+     * 吸附源只取可见且允许捕捉的图层，见 A5 计划 §2.4。
+     */
+    val snappingEnabled: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_MB: Int = 512

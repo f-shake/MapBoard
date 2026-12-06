@@ -168,7 +168,7 @@ class TrackRepositoryImplTest {
     }
 
     @Test
-    fun acceptedPointPublishesStoredPointsAndMarksSegmentStart() = runBlocking {
+    fun acceptedPointPublishesStoredPointsAndSplitsSegmentFlags() = runBlocking {
         val location = FakeLocationSource()
         val store = FakeTrackStore()
         val repository = repository(location = location, store = store)
@@ -176,15 +176,18 @@ class TrackRepositoryImplTest {
 
         location.emit(sample(30.0, 120.0, BASE_TIME))
         location.emit(sample(30.00005, 120.0, BASE_TIME.plusMillis(5_000)))
-        // gps 断供 20 秒后 network 接手：坐标几乎没动，但这是真正的来源切换，
-        // 这一颗必须标成分段起点（来源没断时另一个来源的点根本不参与记录，见 TrackPointFilter）
+        // gps 断供 20 秒后 network 接手：坐标几乎没动，但这是真正的来源切换。
+        // 这一颗要跳过距离（两个来源的锚点不可比），但**不该断线**——两点只差几米，
+        // 断线会在轨迹上留一个没有理由的洞（v4 的拆分，见 TrackSegmentFlagsTest）。
         val switched = sample(30.00005, 120.0, BASE_TIME.plusMillis(25_000), provider = "network")
         location.emit(switched)
         awaitMarker(repository, switched)
 
         val stored = store.pointsOf(sessionId(repository))
         assertEquals(stored.last(), repository.acceptedPoint.value, "叠加层只该拿到真的落库的点")
-        assertTrue(repository.acceptedPoint.value?.startsSegment == true, "换了来源的点要标分段起点")
+        val last = repository.acceptedPoint.value
+        assertTrue(last?.skipDistance == true, "换了来源的点要跳过距离")
+        assertFalse(last?.startsSegment == true, "换来源但两点很近，不应在图上断线")
     }
 
     @Test

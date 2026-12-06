@@ -5,6 +5,7 @@ import com.arcgismaps.data.Feature
 import com.arcgismaps.data.Geodatabase
 import com.arcgismaps.data.QueryParameters
 import com.arcgismaps.geometry.Envelope
+import com.arcgismaps.geometry.Geometry
 import com.arcgismaps.geometry.GeometryEngine
 import com.arcgismaps.geometry.Point
 import com.arcgismaps.geometry.PolylineBuilder
@@ -25,6 +26,7 @@ import com.arcgismaps.mapping.view.DoubleXY
 import com.arcgismaps.mapping.view.Graphic
 import com.arcgismaps.mapping.view.GraphicsOverlay
 import com.arcgismaps.mapping.view.LocationDisplay
+import com.arcgismaps.mapping.view.geometryeditor.GeometryEditor
 import com.arcgismaps.toolkit.geoviewcompose.MapViewProxy
 import androidx.compose.ui.unit.Dp
 import com.fshake.mapboard.contract.layers.MapViewExtent
@@ -32,7 +34,9 @@ import com.fshake.mapboard.data.project.ProjectPaths
 import com.fshake.mapboard.domain.attribute.AttributeFieldResolver
 import com.fshake.mapboard.domain.attribute.AttributeValueFormatter
 import com.fshake.mapboard.domain.attribute.TableField
+import com.fshake.mapboard.domain.error.EditError
 import com.fshake.mapboard.domain.model.AttributeFieldType
+import com.fshake.mapboard.domain.model.EditingState
 import com.fshake.mapboard.domain.model.GeoPoint
 import com.fshake.mapboard.domain.model.GeometryKind
 import com.fshake.mapboard.domain.model.LayerAvailability
@@ -84,11 +88,44 @@ class MapRuntime @Inject constructor(
     private val styleFactory: EsriStyleFactory,
 ) {
 
-    val arcGISMap: ArcGISMap = ArcGISMap(SpatialReference.webMercator())
+    /**
+     * 当前地图对象。
+     *
+     * 不再是“一辈子一张”：视图被重建（Activity 被系统回收后回来、旧视图没释放）时，
+     * 旧地图可能还被旧 `MapView` 占着，`setMap` 会抛 `ObjectAlreadyOwnedException`。
+     * 这时换一张新地图并把图层重建上去（见 [rebuildMap]）。Compose 要订阅这个流，
+     * 不能只在组合时读一次值。
+     */
+    private val mutableMap = MutableStateFlow(newMap())
+
+    val map: StateFlow<ArcGISMap> = mutableMap.asStateFlow()
+
+    /** 同步取值：内部与不需要订阅的调用方用；与 [map] 指向同一个对象。 */
+    val arcGISMap: ArcGISMap get() = mutableMap.value
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var proxy: MapViewProxy? = null
+
+    /** 当前是否有一个视图挂在运行时上；重复挂载说明上一个视图没被释放。 */
+    private var viewAttached = false
+
+    /** 最近一次加载的工程状态：地图重建时用它把图层原样搭回来。 */
+    private var lastState: ProjectState? = null
+
+    /** 上一次挂载地图视图的 Activity 标识；变了说明是 Activity 重建，要换一张地图。 */
+    private var lastSurfaceToken: Int? = null
+
+    /** 编辑会话：编辑器由 `:app` 建好后经 [attachGeometryEditor] 交进来。 */
+    private val session = GeometryEditSession(scope) { snapSources() }
+
+    /** 会话状态，界面据它显示编辑条。 */
+    val editing: StateFlow<EditingState> = session.state
+
+    private var editor: GeometryEditor? = null
+
+    /** 吸附开关（来自设置；起会话时读取）。 */
+    private var snappingEnabled: Boolean = true
 
     /**
      * 屏幕密度（dp → px）。
@@ -129,7 +166,19 @@ class MapRuntime @Inject constructor(
     private val metas = LinkedHashMap<String, LayerEntry>()
     private val loaded = HashSet<String>()
 
+    /**
+     * 挂上地图视图。
+     *
+     * 正常路径是“旧视图先 [detachView]、新视图再挂”；如果上一个视图没释放就来了新的，
+     * 旧 `MapView` 很可能还占着这张地图——这就是 `ObjectAlreadyOwnedException` 的来源
+     * （2026-12-06 小米14 崩溃）。此时换一张新地图，而不是把同一张塞进第二个视图。
+     */
     fun attachProxy(value: MapViewProxy, density: Float) {
+        if (viewAttached) {
+            Timber.w("地图视图重复挂载：上一个视图未释放，重建地图避免所有权冲突")
+            rebuildMap()
+        }
+        viewAttached = true
         proxy = value
         this.density = density
         // 恢复视点可能发生在 Compose 挂载之前：先记下，等代理就位再补一次
@@ -139,12 +188,179 @@ class MapRuntime @Inject constructor(
         }
     }
 
+    /** 视图销毁时调用：放掉代理，并允许下一个视图继续用同一张地图。 */
+    fun detachView() {
+        viewAttached = false
+        proxy = null
+        locationDisplay = null
+        followJob?.cancel()
+        followJob = null
+        locationJobs.forEach { it.cancel() }
+        locationJobs.clear()
+    }
+
+    /**
+     * 换一张新地图并把工程原样搭回来。
+     *
+     * 只在“旧视图没释放”这条异常路径上调用：正常进出地图页不重建，否则进一次设置页
+     * 就要重新加载 27 个图层。
+     */
+    private fun rebuildMap() {
+        val state = lastState ?: return
+        // 旧地图上的图层与底图都属于旧地图，先摘掉再从新地图重建
+        clearLayers()
+        basemapLayer = null
+        mutableMap.value = newMap()
+        scope.launch {
+            loadLayers(state)
+            rebindSessionAfterRebuild()
+            lastViewpoint?.let { zoomToViewpoint(it) }
+            Timber.i("地图已重建：图层 %d 个", state.layers.size)
+        }
+    }
+
+    /**
+     * 重建后把正在编辑的会话接到新图层对象上。
+     *
+     * `clearLayers()` 会关掉旧 geodatabase，会话里缓存的 `FeatureLayer`/`Feature` 随之作废；
+     * 不重绑的话“画一半→旋转→保存”会写一张已关闭的表。要素查不回来（被删了）就取消会话，
+     * 免得用户对着一个不存在的要素继续画。
+     */
+    private suspend fun rebindSessionAfterRebuild() {
+        val entry = session.targetEntry ?: return
+        val newLayer = layers[entry.id.value] ?: run {
+            Timber.w("重建后找不到图层 %s，取消编辑会话", entry.id.value)
+            session.cancel()
+            return
+        }
+        if (entry.id.value !in loaded) {
+            ensureLoaded(entry.id.value)
+        }
+        val newFeature = if (session.isCreating) {
+            newLayer.featureTable?.createFeature()
+        } else {
+            session.editingObjectId?.let { objectId -> queryFeature(newLayer, objectId) }
+        }
+        if (newFeature == null) {
+            Timber.w("重建后找不到要素，取消编辑会话")
+            session.cancel()
+            return
+        }
+        session.rebind(newLayer, entry, newFeature)
+    }
+
+    private fun newMap(): ArcGISMap = ArcGISMap(SpatialReference.webMercator())
+
+    /** 接上（或换掉、断开）编辑器。编辑器由 Compose 创建，`:data` 只持有句柄。 */
+    fun attachGeometryEditor(value: GeometryEditor?) {
+        editor = value
+        session.attach(value, snappingEnabled)
+    }
+
+    fun setSnappingEnabled(enabled: Boolean) {
+        snappingEnabled = enabled
+    }
+
+    /** 开始绘制；图层与要素表都在运行时里解析。 */
+    fun startCreate(layerId: LayerId): Boolean {
+        val entry = metas[layerId.value] ?: return false
+        val layer = layers[layerId.value] ?: return false
+        return session.startCreate(layer, entry, snappingEnabled)
+    }
+
+    /** 开始编辑已有要素的几何。 */
+    suspend fun startEdit(layerId: LayerId, objectId: Long): Boolean {
+        val entry = metas[layerId.value] ?: return false
+        val layer = layers[layerId.value] ?: return false
+        if (layerId.value !in loaded) {
+            ensureLoaded(layerId.value)
+        }
+        val feature = queryFeature(layer, objectId) ?: return false
+        return session.startEdit(layer, feature, entry, snappingEnabled, objectId)
+    }
+
+    /** 按 OID 查一个要素（带几何）。查询失败或不存在返回 null。 */
+    suspend fun queryFeature(layer: FeatureLayer, objectId: Long): Feature? {
+        val table = layer.featureTable ?: return null
+        val params = QueryParameters().apply {
+            objectIds.add(objectId)
+            returnGeometry = true
+        }
+        return table.queryFeatures(params).getOrNull()?.iterator()?.nextOrNull()
+    }
+
+    /** 当前会话里的要素（新建时是草稿要素），供属性编辑读写。 */
+    fun sessionFeature(): Feature? = session.editingFeature
+
+    /** 会话目标图层。 */
+    fun sessionLayer(): FeatureLayer? = session.targetLayer
+
+    /** 保存前校验；返回 null 表示可以保存。 */
+    fun sessionValidationError(): EditError? = session.validationError()
+
+    /** 起会话那一刻的几何（撤销“改几何”时写回旧形状要用）。 */
+    fun sessionInitialGeometryJson(): String? = session.initialGeometryJson()
+
+    fun sessionFinish(): Geometry? = session.finish()
+
+    /** 保存成功后清会话（失败时由 sessionResume 把会话还回去）。 */
+    fun sessionClear() = session.clearAfterSave()
+
+    /** 保存写库失败时把会话原样还回去，让用户能修好再点一次保存。 */
+    fun sessionResume(geometry: Geometry) = session.resumeAfterFailedSave(geometry)
+
+    fun sessionCancel() = session.cancel()
+
+    fun sessionUndo() = session.undoDraft()
+
+    fun sessionRedo() = session.redoDraft()
+
+    fun sessionDeleteSelected() = session.deleteSelectedElement()
+
+    fun sessionAddPart(): Boolean = session.addPart()
+
+    /**
+     * Activity 换了就换一张地图。
+     *
+     * 为什么必须换：`geoview-compose` 在组合阶段就把 `arcGISMap` 塞给 `MapView`，而旧 Activity
+     * 的视图可能还没销毁——同一个 `ArcGISMap` 被两个 `MapView` 同时持有就会抛
+     * `ObjectAlreadyOwnedException`（小米14 上实测到过）。换图的决定必须发生在组合之前，
+     * 所以由界面在组合开头带着 Activity 的标识来问一次；同一 Activity 内来回导航不会换。
+     */
+    fun prepareMapForActivity(token: Int): ArcGISMap {
+        val previous = lastSurfaceToken
+        lastSurfaceToken = token
+        if (previous != null && previous != token) {
+            Timber.i("Activity 已更换（%d → %d），重建地图对象", previous, token)
+            rebuildMap()
+        }
+        return mutableMap.value
+    }
+
+    /** 编辑器是否已挂上（首帧之前、地图重建期间为 false）。 */
+    fun hasEditor(): Boolean = editor != null
+
+    /**
+     * 吸附源：可见、已加载、且 `layers.json` 允许捕捉的要素图层。
+     *
+     * 只给这些图层开源，是因为吸到看不见的图层等于“点着点着跳到屏幕外”。
+     */
+    private fun snapSources(): List<FeatureLayer> = layers.entries
+        .filter { (id, layer) ->
+            layer.isVisible &&
+                id in loaded &&
+                metas[id]?.info?.interaction?.canCatch == true
+        }
+        .map { it.value }
+
     /** 地图回调上来的当前范围，[currentViewpoint] 用它。 */
     fun updateViewpoint(extent: MapViewExtent?) {
         lastViewpoint = extent
     }
 
     suspend fun loadLayers(state: ProjectState): List<LayerEntry> {
+        // 地图重建（视图重复挂载）时要用这份状态把图层搭回来
+        lastState = state
         clearLayers()
         val database = File(paths.geodatabase.absolutePath)
         if (!database.isFile) {
@@ -513,6 +729,9 @@ class MapRuntime @Inject constructor(
     }
 
     fun tableFor(layerId: LayerId) = layers[layerId.value]?.featureTable
+
+    /** 按 id 取要素图层（编辑要直接操作它）。 */
+    fun layerFor(layerId: LayerId): FeatureLayer? = layers[layerId.value]
 
     fun entries(): Map<String, LayerEntry> = metas
 
@@ -1060,18 +1279,10 @@ class MapRuntime @Inject constructor(
         "${extent.xmin},${extent.ymin},${extent.xmax},${extent.ymax}（wkid=${extent.wkid}）"
     }
 
-    private fun toAttributeType(field: Field): AttributeFieldType = when (field.fieldType) {
-        FieldType.Oid -> AttributeFieldType.OBJECT_ID
-        FieldType.GlobalId, FieldType.Guid -> AttributeFieldType.GUID
-        FieldType.Int16, FieldType.Int32, FieldType.Int64 -> AttributeFieldType.INTEGER
-        FieldType.Float32, FieldType.Float64 -> AttributeFieldType.FLOAT
-        FieldType.Date -> AttributeFieldType.DATE
-        FieldType.DateOnly -> AttributeFieldType.DATE
-        FieldType.TimeOnly -> AttributeFieldType.OTHER
-        FieldType.TimestampOffset -> AttributeFieldType.DATE_TIME
-        FieldType.Text -> AttributeFieldType.TEXT
-        else -> AttributeFieldType.OTHER
-    }
+    // 字段类型映射只有 EsriAttributeMapper 一份：以前这里另有一份同样内容的 when，
+    // 改了一处、另一处没改就会“测试过了但线上没生效”
+    private fun toAttributeType(field: Field): AttributeFieldType =
+        EsriAttributeMapper.toFieldType(field.fieldType)
 
     private companion object {
         /** identify 的容差（dp），与现版一致。 */

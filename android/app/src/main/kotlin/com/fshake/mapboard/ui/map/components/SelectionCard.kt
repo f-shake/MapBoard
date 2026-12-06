@@ -29,6 +29,8 @@ import com.fshake.mapboard.ui.theme.MbSpacing
 fun SelectionCard(
     selection: SelectionUi,
     onOpenAttributes: () -> Unit,
+    onEditGeometry: () -> Unit,
+    onDelete: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -74,7 +76,17 @@ fun SelectionCard(
                     Text(stringResource(R.string.action_close))
                 }
                 TextButton(onClick = onOpenAttributes) {
-                    Text(stringResource(R.string.map_selection_attributes))
+                    Text(stringResource(R.string.edit_action_attributes))
+                }
+                TextButton(onClick = onEditGeometry) {
+                    Text(stringResource(R.string.action_edit))
+                }
+                // 删除不需要确认（2026-12-06 裁决 Q4=C）：误删靠随后的 Snackbar 撤销兜底
+                TextButton(onClick = onDelete) {
+                    Text(
+                        text = stringResource(R.string.files_action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         }

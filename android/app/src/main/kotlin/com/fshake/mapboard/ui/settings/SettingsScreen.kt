@@ -1,11 +1,15 @@
 package com.fshake.mapboard.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -16,6 +20,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -24,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,10 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fshake.mapboard.R
 import com.fshake.mapboard.domain.model.SpeedUnit
+import com.fshake.mapboard.ui.basemap.BasemapPanel
 import com.fshake.mapboard.ui.basemap.BasemapViewModel
 import com.fshake.mapboard.ui.components.MbIcon
 import com.fshake.mapboard.ui.resolve
@@ -53,6 +61,16 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var scaleDialog by remember { mutableStateOf(false) }
+    // 底图设置从地图页底栏挪到这里（2026-12-06 用户要求）：它属于“设置”，不该占一个底栏格子
+    var showBasemap by remember { mutableStateOf(false) }
+    val basemapViewModel: BasemapViewModel = hiltViewModel()
+    val basemapState by basemapViewModel.state.collectAsStateWithLifecycle()
+    val basemapName = basemapState.sources.firstOrNull { it.id == basemapState.selectedId }?.name
+    LaunchedEffect(showBasemap) {
+        if (showBasemap) {
+            basemapViewModel.refresh()
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     val messageText = state.message?.resolve()
     LaunchedEffect(state.message) {
@@ -93,6 +111,13 @@ fun SettingsScreen(
             )
             HorizontalDivider()
             SwitchRow(
+                title = stringResource(R.string.settings_snapping),
+                subtitle = stringResource(R.string.settings_snapping_desc),
+                checked = state.settings.snappingEnabled,
+                onCheckedChange = viewModel::setSnapping,
+            )
+            HorizontalDivider()
+            SwitchRow(
                 title = stringResource(R.string.settings_cache),
                 subtitle = stringResource(
                     R.string.basemap_cache_stats,
@@ -104,6 +129,30 @@ fun SettingsScreen(
             )
             TextButton(onClick = viewModel::clearCache) {
                 Text(stringResource(R.string.basemap_clear_cache))
+            }
+            HorizontalDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = MbSpacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.map_action_basemap),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    basemapName?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                TextButton(onClick = { showBasemap = true }) {
+                    Text(stringResource(R.string.action_edit))
+                }
             }
             HorizontalDivider()
             // 分组标题只出现在“轨迹”这一组：前面的开关都属于地图，用户扫一眼就知道
@@ -185,6 +234,47 @@ fun SettingsScreen(
                 }
             },
         )
+    }
+
+    // 底图抽屉：与地图页原来那张是同一个面板，只是入口换到设置里
+    if (showBasemap) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetSnackbar = remember { SnackbarHostState() }
+        val sheetMessage = basemapState.message?.resolve()
+        LaunchedEffect(basemapState.message) {
+            sheetMessage?.let {
+                sheetSnackbar.showSnackbar(it)
+                basemapViewModel.dismissMessage()
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showBasemap = false },
+            sheetState = sheetState,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp),
+            ) {
+                BasemapPanel(
+                    state = basemapState,
+                    onSelect = basemapViewModel::select,
+                    onAdd = basemapViewModel::add,
+                    onDelete = basemapViewModel::delete,
+                    onCacheEnabled = basemapViewModel::setTileCacheEnabled,
+                    onClearCache = basemapViewModel::clearCache,
+                    onDismissAddError = basemapViewModel::clearAddError,
+                    modifier = Modifier.safeDrawingPadding(),
+                )
+                SnackbarHost(
+                    hostState = sheetSnackbar,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .safeDrawingPadding(),
+                )
+            }
+        }
     }
 }
 

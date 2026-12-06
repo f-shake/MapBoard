@@ -9,7 +9,6 @@
     <string name="map_action_basemap">底图</string>
     <string name="map_action_files">文件</string>
     <string name="map_action_settings">设置</string>
-    <string name="map_selection_attributes">属性表</string>
 
     <!-- 空工程与导入 -->
     <string name="map_empty_title">还没有工程</string>
@@ -271,4 +270,40 @@
     <string name="crash_dialog_location">位置：%1$s</string>
     <string name="crash_dialog_copied">已复制到剪贴板</string>
     <string name="crash_clip_label">崩溃详情</string>
+
+    <!-- 编辑（A5） -->
+    <string name="map_action_draw">绘制</string>
+    <string name="map_action_zoom_short">缩放</string>
+    <string name="edit_title_creating">正在绘制</string>
+    <string name="edit_title_editing">正在编辑</string>
+    <string name="edit_action_undo">撤销</string>
+    <string name="edit_action_redo">重做</string>
+    <string name="edit_action_delete_element">删除选中</string>
+    <string name="edit_action_add_part">新增部分</string>
+    <string name="edit_action_attributes">属性</string>
+    <string name="edit_action_save">保存</string>
+    <string name="edit_action_cancel">取消</string>
+    <string name="edit_layer_picker_title">选择要绘制的图层</string>
+    <string name="edit_layer_picker_empty">没有可编辑的可见图层</string>
+    <string name="edit_message_saved">已保存</string>
+    <string name="edit_message_deleted">已删除</string>
+    <string name="edit_message_undone">已撤销</string>
+    <string name="edit_message_redone">已重做</string>
+    <string name="edit_message_undo">撤销</string>
+    <string name="edit_message_redo">重做</string>
+    <!-- 新增部分失败的兜底提示：按钮本身叫“新增部分”，不能拿它当错误文案 -->
+    <string name="edit_message_add_part_failed">新增部分失败，请先在图上点一个点</string>
+    <string name="edit_hint_finish_edit">请先结束编辑</string>
+    <string name="edit_hint_finish_measure">请先结束测量</string>
+
+    <!-- 属性编辑（A5） -->
+    <string name="attr_editor_title">属性</string>
+    <string name="attr_editor_counter">%1$d 个字段，%2$d 个可编辑</string>
+    <string name="attr_editor_save">保存</string>
+    <string name="attr_editor_clear_date">清除</string>
+    <string name="attr_editor_pick_date">选择日期</string>
+
+    <!-- 设置：吸附（A5） -->
+    <string name="settings_snapping">顶点吸附</string>
+    <string name="settings_snapping_desc">绘制或编辑时吸附到可见图层的顶点和图线，并有轻微振动</string>
 </resources>

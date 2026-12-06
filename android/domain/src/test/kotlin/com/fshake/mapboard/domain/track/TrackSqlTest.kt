@@ -88,11 +88,11 @@ class TrackSqlTest {
         assertEquals("COMPLETED", TrackSql.statusValue(recording = false))
     }
 
-    // ---- v3 增量升级 ----
+    // ---- v3 / v4 增量升级 ----
 
     @Test
-    fun databaseVersionIsThree() {
-        assertEquals(3, TrackSql.DATABASE_VERSION)
+    fun databaseVersionIsFour() {
+        assertEquals(4, TrackSql.DATABASE_VERSION)
     }
 
     @Test
@@ -111,9 +111,25 @@ class TrackSqlTest {
     }
 
     @Test
+    fun upgradeFromV3SplitsSkipDistanceOutOfStartsSegment() {
+        assertTrue(
+            TrackSql.UPGRADE_V3_TO_V4.any { it.contains("ADD COLUMN ${TrackSql.PointColumns.SKIP_DISTANCE}") },
+            "v3→v4 必须补上 skip_distance 列",
+        )
+        assertTrue(
+            TrackSql.UPGRADE_V3_TO_V4.any {
+                it.startsWith("UPDATE ${TrackSql.TABLE_POINT}") &&
+                    it.contains("${TrackSql.PointColumns.SKIP_DISTANCE} = ${TrackSql.PointColumns.STARTS_SEGMENT}")
+            },
+            "老数据要按 starts_segment 回填，否则这些点的距离会算进里程",
+        )
+    }
+
+    @Test
     fun upgradeNeverDropsOrRebuildsTables() {
-        TrackSql.UPGRADE_V2_TO_V3.forEach { statement ->
+        (TrackSql.UPGRADE_V2_TO_V3 + TrackSql.UPGRADE_V3_TO_V4).forEach { statement ->
             assertTrue(!statement.contains("DROP", ignoreCase = true), "升级不能删表：历史轨迹会全丢")
+            // 回填用的 UPDATE 里会出现表名，但绝不能重建表
             assertTrue(!statement.contains("CREATE TABLE", ignoreCase = true))
         }
     }
