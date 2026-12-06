@@ -2,16 +2,17 @@ package com.fshake.mapboard.data.project
 
 import com.fshake.mapboard.contract.layers.LayersCodec
 import com.fshake.mapboard.contract.layers.LayersDecodeResult
+import com.fshake.mapboard.contract.layers.LayersJsonPatcher
 import com.fshake.mapboard.data.AppFiles
 import com.fshake.mapboard.data.util.InboxNames
 import com.fshake.mapboard.domain.error.ProjectError
+import com.fshake.mapboard.domain.model.LayerEntry
+import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.ImportProgress
 import com.fshake.mapboard.domain.model.ImportSource
 import com.fshake.mapboard.domain.model.ImportStage
 import com.fshake.mapboard.domain.model.ProjectSource
 import com.fshake.mapboard.domain.model.ProjectState
-import com.fshake.mapboard.domain.prefs.LayerPrefs
-import com.fshake.mapboard.domain.prefs.LayerPrefsMerger
 import com.fshake.mapboard.domain.repo.ImportResult
 import com.fshake.mapboard.domain.repo.ProjectLoadResult
 import com.fshake.mapboard.domain.repo.ProjectRepository
@@ -40,10 +41,12 @@ import timber.log.Timber
 class LocalProjectRepository @Inject constructor(
     private val paths: ProjectPaths,
     private val appFiles: AppFiles,
-    private val prefsStore: LayerPrefsStore,
     private val contentSource: ContentSource,
     private val importer: MbmpkgImporter,
 ) : ProjectRepository {
+
+    /** 图层配置的写回入口；路径由 [ProjectPaths] 决定，单独建一份不必进 DI。 */
+    private val layersStore: LayersJsonStore = LayersJsonStore(paths.layersJson)
 
     override suspend fun loadProject(): ProjectLoadResult = withContext(Dispatchers.IO) {
         if (!paths.layersJson.isFile) {
@@ -51,6 +54,13 @@ class LocalProjectRepository @Inject constructor(
         }
         if (!paths.geodatabase.isFile) {
             return@withContext ProjectLoadResult.Failed(ProjectError.NoGeodatabase)
+        }
+        // 读坏了先回滚到上一份备份：备份机制存在的意义就是这一刻。恢复成功后按新内容再解一次；
+        // 备份也坏/不存在才把错误交给界面。注意恢复就是用备份内容覆盖当前文件（不另存坏文件），
+        // 坏文件靠已有的 .bak 保留下来——那些备份就是历史版本。
+        if (LayersCodec.decode(paths.layersJson) is LayersDecodeResult.Failure) {
+            Timber.w("layers.json 解析失败，尝试回滚到最近的备份")
+            layersStore.restoreLatestBackup()
         }
         val project = when (val decoded = LayersCodec.decode(paths.layersJson)) {
             is LayersDecodeResult.Success -> decoded.project
@@ -60,8 +70,12 @@ class LocalProjectRepository @Inject constructor(
                 )
             }
         }
-        val prefs = prefsStore.read()
-        val entries = LayerPrefsMerger.merge(project.layers, prefs)
+        // A6 起 layers.json 是图层配置的唯一来源：可见性、顺序、分组、视点、选中都从它读，
+        // 不再有“移动端偏好覆盖文件”这一层（用户 2026-12-06 裁决 Q14）
+        val entries = project.layers.mapNotNull { info ->
+            val id = info.sourceName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            LayerEntry(id = LayerId(id), info = info, visible = info.layerVisible)
+        }
         if (entries.size != project.layers.size) {
             Timber.w("有 %d 个图层缺 SourceName，已跳过", project.layers.size - entries.size)
         }
@@ -69,8 +83,8 @@ class LocalProjectRepository @Inject constructor(
             ProjectState(
                 packageName = readPackageName(),
                 layers = entries,
-                selectedIndex = LayerPrefsMerger.resolveSelectedIndex(entries, prefs, project.selectedIndex),
-                viewpoint = LayerPrefsMerger.resolveViewpoint(prefs, project.mapViewExtent),
+                selectedIndex = if (project.selectedIndex in entries.indices) project.selectedIndex else -1,
+                viewpoint = project.mapViewExtent,
                 warnings = project.warnings,
                 source = ProjectSource.Restored,
             ),
@@ -147,15 +161,16 @@ class LocalProjectRepository @Inject constructor(
         }
     }
 
-    override suspend fun loadPrefs(): LayerPrefs = withContext(Dispatchers.IO) { prefsStore.read() }
-
-    override suspend fun savePrefs(prefs: LayerPrefs) = withContext(Dispatchers.IO) {
-        try {
-            prefsStore.write(prefs)
-        } catch (e: Exception) {
-            Timber.w(e, "偏好写入失败")
+    override suspend fun applyLayerPatches(patches: List<LayersJsonPatcher.Patch>): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                layersStore.apply(patches)
+            } catch (e: Exception) {
+                // 写回失败不能让界面停在“看起来改了”的状态：调用方拿到 false 会回滚本地状态
+                Timber.w(e, "图层配置写回失败（%d 条指令）", patches.size)
+                false
+            }
         }
-    }
 
     /**
      * 系统文件选择器给的 uri：复制到临时文件，打不开返回 null（文件被删、权限被撤）。
@@ -254,3 +269,5 @@ class LocalProjectRepository @Inject constructor(
         const val PROGRESS_STEP_BYTES: Long = 64L * 1024
     }
 }
+
+

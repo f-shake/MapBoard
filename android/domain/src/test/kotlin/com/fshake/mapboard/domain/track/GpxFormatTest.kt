@@ -152,13 +152,13 @@ class GpxFormatTest {
         assertEquals(1, Regex("<extensions>").findAll(text).count(), "只能有一层 extensions")
         assertEquals(1, Regex("</extensions>").findAll(text).count())
         assertTrue(
-            text.indexOf("<accuracy>") < text.indexOf("<vspeed>") &&
-                text.indexOf("<vspeed>") < text.indexOf("<pressure>") &&
+            text.indexOf("<accuracy>") < text.indexOf("<speed>") &&
+                text.indexOf("<speed>") < text.indexOf("<pressure>") &&
                 text.indexOf("<pressure>") < text.indexOf("<pressureDelta>"),
             "扩展项顺序固定，回读与对账才可比",
         )
         assertTrue(text.contains("<accuracy>5.0</accuracy>"))
-        assertTrue(text.contains("<vspeed>1.5</vspeed>"))
+        assertTrue(text.contains("<speed>1.5</speed>"))
         assertTrue(text.contains("<pressure>1013.25</pressure>"))
         assertTrue(text.contains("<pressureDelta>-1.5</pressureDelta>"))
     }
@@ -168,7 +168,7 @@ class GpxFormatTest {
         val text = GpxFormat.pointLine(point(accuracy = null, speed = null, pressure = 1002.0))
 
         assertTrue(!text.contains("<accuracy>"))
-        assertTrue(!text.contains("<vspeed>"))
+        assertTrue(!text.contains("<speed>"))
         assertTrue(text.contains("<pressure>1002.00</pressure>"))
         assertTrue(!text.contains("<pressureDelta>"))
     }

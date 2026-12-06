@@ -14,4 +14,9 @@
     <cache-path
         name="share"
         path="share/" />
+    <!-- 导出的 CSV / GeoJSON / .mbmpkg：导出后可以直接走系统分享面板发出去 -->
+    <files-path
+        name="exports"
+        path="exports/" />
 </paths>
+

@@ -32,8 +32,15 @@
 
     <!-- 图层面板 -->
     <string name="layers_title">图层</string>
-    <string name="layers_mode_list">按图层</string>
+    <string name="layers_mode_list">按顺序</string>
     <string name="layers_mode_group">按分组</string>
+    <string name="layers_menu_move_group">移动到分组</string>
+    <string name="layers_style_color">颜色</string>
+    <string name="layers_style_labels">显示标注</string>
+    <string name="layers_style_label_field">选标注字段</string>
+    <string name="layers_style_label_size">字号 %1$d</string>
+    <string name="layers_move_out_group">移出分组</string>
+    <string name="layers_new_group">新建分组</string>
     <string name="layers_empty">这个工程没有图层</string>
     <string name="layers_group_all_visible">全部可见</string>
     <string name="layers_group_partial">部分可见</string>
@@ -76,7 +83,7 @@
     <string name="files_state_failed">启动失败</string>
     <string name="files_address_label">地址</string>
     <string name="files_no_address">暂无网络地址：请先连接 Wi-Fi</string>
-    <string name="files_hint">端口 2222，匿名登录，只能读写下面选中的目录；开启时不会进入省电</string>
+    <string name="files_hint">只能读写下面选中的目录，开启时不会进入省电</string>
     <string name="files_notification_denied_hint">通知已关闭：无法从通知栏停止 FTP，请回到本页操作</string>
     <string name="app_exit_hint">再按一次退出应用</string>
     <string name="files_inbox_title">地图包目录</string>
@@ -165,6 +172,9 @@
     <string name="track_list_gpx_missing">未生成文件</string>
     <string name="track_leftover_title">有未结束的轨迹</string>
     <string name="track_leftover_body">%1$s · %2$d 点，可以接着记录，也可以直接结束并生成文件。</string>
+    <string name="track_leftover_resume">继续记录</string>
+    <string name="track_leftover_finish">结束并保存</string>
+    <string name="track_leftover_later">稍后再说</string>
     <string name="track_follow">跟随位置</string>
     <string name="track_legend_title">速度</string>
     <string name="track_legend_range">%1$s – %2$s</string>
@@ -186,6 +196,29 @@
     <!-- 属性表 -->
     <string name="attr_empty">这个图层没有要素</string>
     <string name="attr_retry">重试</string>
+    <string name="files_export_package">导出地图包</string>
+    <string name="attr_export">导出属性表</string>
+    <string name="attr_export_share">分享</string>
+    <string name="attr_export_csv">导出属性表CSV</string>
+    <string name="attr_export_geojson">导出图层GeoJSON</string>
+    <string name="attr_filter">筛选</string>
+    <string name="attr_filter_no_field">这个图层的字段都暂不支持筛选</string>
+    <string name="attr_filter_and">与</string>
+    <string name="attr_filter_or">或</string>
+    <string name="attr_filter_field">选字段</string>
+    <string name="attr_filter_value">值</string>
+    <string name="attr_filter_add">添加条件</string>
+    <string name="attr_filter_remove">删除这条</string>
+    <string name="attr_filter_apply">应用</string>
+    <string name="attr_filter_clear">清除</string>
+    <string name="attr_op_equals">等于</string>
+    <string name="attr_op_not_equals">不等于</string>
+    <string name="attr_op_greater">大于</string>
+    <string name="attr_op_less">小于</string>
+    <string name="attr_op_greater_equal">大于等于</string>
+    <string name="attr_op_less_equal">小于等于</string>
+    <string name="attr_op_contains">包含</string>
+    <string name="attr_op_starts_with">开头是</string>
     <string name="attr_locate">定位</string>
     <string name="attr_total">共 %1$d 条</string>
     <string name="attr_prev">上一页</string>
@@ -199,6 +232,7 @@
     <string name="settings_cache">瓦片缓存</string>
     <string name="settings_max_scale">地图最大比例尺</string>
     <string name="settings_track_section">轨迹记录</string>
+    <string name="settings_map_section">地图</string>
     <string name="settings_high_accuracy">只用高精度来源记录轨迹</string>
     <string name="settings_high_accuracy_desc">关闭时网络定位也会记录，轨迹可能更毛糙</string>
     <string name="settings_speed_unit">速度单位</string>
@@ -307,3 +341,13 @@
     <string name="settings_snapping">顶点吸附</string>
     <string name="settings_snapping_desc">绘制或编辑时吸附到可见图层的顶点和图线，并有轻微振动</string>
 </resources>
+
+
+
+
+
+
+
+
+
+

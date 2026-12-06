@@ -140,8 +140,9 @@ class EditRepositoryImpl @Inject constructor(
             EditResult.Success
         } catch (e: Exception) {
             Timber.w(e, "编辑保存失败，会话已恢复：用户可修正后重试")
-            // finish() 已经把会话清了；写库失败时把几何原样塞回编辑器并恢复编辑态，
-            // 否则这次画的内容就随错误提示一起消失了（计划 V17 要求的“可重试”）
+            // 保存失败时会话还没清（只有保存成功才会 sessionClear()），这里是把它恢复成
+            // 可继续编辑的状态：几何原样塞回编辑器并恢复编辑态，否则这次画的内容就随错误提示
+            // 一起消失了（计划 V17 要求的“可重试”）
             runtime.sessionResume(geometry)
             EditResult.Failed(EditError.SaveFailed(e.message ?: "写库失败"))
         }

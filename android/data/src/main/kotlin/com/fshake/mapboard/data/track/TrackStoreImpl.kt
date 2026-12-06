@@ -136,6 +136,29 @@ class TrackStoreImpl @Inject constructor(
         }
     }
 
+    override suspend fun reopenSession(sessionId: Long) {
+        withContext(dispatchers.io) {
+            inTransaction { database ->
+                database.compileStatement(TrackSql.REOPEN_SESSION).use { statement ->
+                    statement.bindString(1, TrackSql.statusValue(recording = true))
+                    statement.bindLong(2, sessionId)
+                    statement.executeUpdateDelete()
+                }
+            }
+        }
+    }
+
+    override suspend fun clearGpxFile(sessionId: Long) {
+        withContext(dispatchers.io) {
+            inTransaction { database ->
+                database.compileStatement(TrackSql.CLEAR_GPX).use { statement ->
+                    statement.bindLong(1, sessionId)
+                    statement.executeUpdateDelete()
+                }
+            }
+        }
+    }
+
     override suspend fun attachGpxFile(sessionId: Long, fileName: String, writtenAtUtc: Instant) {
         withContext(dispatchers.io) {
             inTransaction { database ->
@@ -301,3 +324,4 @@ class TrackStoreImpl @Inject constructor(
         if (value == null) bindNull(index) else bindDouble(index, value)
     }
 }
+

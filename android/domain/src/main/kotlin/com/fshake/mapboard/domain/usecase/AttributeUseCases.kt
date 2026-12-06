@@ -13,13 +13,18 @@ import com.fshake.mapboard.domain.repo.FeatureRepository
 class LoadAttributePageUseCase(
     private val featureRepository: FeatureRepository,
 ) {
+    /**
+     * [where] 是筛选子句（由 `QueryWhereBuilder` 生成），null 表示不筛。
+     * 翻页与筛选必须走同一条路径：分两处查会让“共 N 条”和实际行数对不上。
+     */
     suspend fun run(
         layerId: LayerId,
         pageIndex: Int,
         pageSize: Int = AttributePage.DEFAULT_PAGE_SIZE,
+        where: String? = null,
     ): AttributePageResult {
         val safePage = pageIndex.coerceAtLeast(0)
         val safeSize = pageSize.coerceIn(1, 1000)
-        return featureRepository.loadPage(layerId, safePage, safeSize)
+        return featureRepository.loadPage(layerId, safePage, safeSize, where)
     }
 }

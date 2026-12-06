@@ -185,7 +185,15 @@ private class GpxReader {
                     } else {
                         val raw = child.textContent?.trim()
                         if (!raw.isNullOrEmpty()) {
-                            elevation = parseNumber(raw, "ele")
+                            // "NaN"/"Infinity" 能被 toDouble 接受，但带进统计会污染爬升与里程
+                            // （NaN 一路传播，界面上显示成 NaN 米）。高程这种非关键字段按
+                            // “丢弃 + 警告”处理，不因为一个点的高程把整份文件判死。
+                            val parsed = runCatching { parseNumber(raw, "ele") }.getOrNull()
+                            if (parsed != null && parsed.isFinite()) {
+                                elevation = parsed
+                            } else {
+                                warnings += GpxWarning.InvalidValue("trkpt/ele", raw)
+                            }
                         }
                     }
                     elevationSeen = true

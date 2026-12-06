@@ -140,6 +140,27 @@ class TrackViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 启动时的接回提示（D11）。
+     *
+     * 与 [onOpened] 的区别：那个是打开轨迹抽屉才查，这个是进地图页就查一次——
+     * 崩溃或被系统杀掉之后重开应用，用户不该先进抽屉才知道有半截轨迹。
+     */
+    fun promptLeftoverAtStartup() {
+        scope.launch {
+            if (_state.value.session is TrackSessionState.Recording) {
+                return@launch
+            }
+            val leftover = findLeftover()?.toRow() ?: return@launch
+            _state.update { it.copy(leftover = leftover, leftoverPrompt = true) }
+        }
+    }
+
+    /** 关掉接回提示（先不管，稍后从轨迹抽屉处理）。 */
+    fun dismissLeftoverPrompt() {
+        _state.update { it.copy(leftoverPrompt = false) }
+    }
+
     fun start() {
         if (_state.value.busy) {
             return
@@ -200,13 +221,18 @@ class TrackViewModel @Inject constructor(
         }
     }
 
-    fun resume() {
+    fun resume() = resumeTrack(null)
+
+    /**
+     * 续记：无参续的是崩溃留下的未结束会话，带 id 续的是用户挑的一条历史轨迹（A6 的 D3）。
+     */
+    fun resumeTrack(id: Long?) {
         if (_state.value.busy) {
             return
         }
         launchAction {
             _state.update { it.copy(pendingStartBlocked = false) }
-            when (val result = resumeUseCase.run()) {
+            when (val result = resumeUseCase.run(id)) {
                 TrackStartResult.Started -> {
                     _state.update { it.copy(leftover = null) }
                     val live = repository.session.value as? TrackSessionState.Recording
@@ -704,7 +730,9 @@ class TrackViewModel @Inject constructor(
         // “换来源但两点很近”只跳距离、不断线，用 startsSegment 会漏掉这类点。
         val kmh = speedKmh(point, if (point.skipDistance) null else previous)
         speedsKmh += kmh
-        val level = colorScale.level(speedSmoother.add(kmh), currentScale)
+        // 记录中不按速度着色（用户 2026-12-06 裁决 Q22A/Q23A）：只有一条蓝线在长。
+        // 停止后与查看历史时由 showLoadedSession 按最终分布整条着色。
+        val level = RECORDING_LEVEL
         try {
             mapRepository.appendTrackPoint(
                 trackId = recording.session.id.toString(),
@@ -799,7 +827,9 @@ class TrackViewModel @Inject constructor(
         _state.update {
             it.copy(
                 legend = colorScale.legendColors(),
-                legendRange = scale.minKmh..scale.maxKmh,
+                // 记录中不显示速度图例（U3）：线是单色的，图例没有可解释的对象。
+                // 停止后走 showLoadedSession，那里才会给出真实区间。
+                legendRange = null,
             )
         }
     }
@@ -877,5 +907,12 @@ class TrackViewModel @Inject constructor(
          * 占位（此时还没有任何样本），让首个点就有颜色可用。
          */
         val FALLBACK_SCALE = SpeedScale(minKmh = 0.0, maxKmh = 10.0)
+
+        /**
+         * 记录中固定用的色级：0 就是色带最慢端的那个蓝色。
+         *
+         * 记录中不看速度上色，只有停止后才按最终分布重算（Q22A/Q23A）。
+         */
+        const val RECORDING_LEVEL = 0
     }
 }

@@ -4,7 +4,7 @@ import com.fshake.mapboard.data.AppFiles
 import com.fshake.mapboard.domain.error.ProjectError
 import com.fshake.mapboard.domain.model.ImportSource
 import com.fshake.mapboard.domain.model.ImportStage
-import com.fshake.mapboard.domain.prefs.LayerPrefs
+
 import com.fshake.mapboard.domain.repo.ImportResult
 import com.fshake.mapboard.domain.repo.ProjectLoadResult
 import java.io.File
@@ -43,7 +43,6 @@ class LocalProjectRepositoryTest {
         return LocalProjectRepository(
             paths = paths,
             appFiles = AppFiles(File(temp, "files")),
-            prefsStore = LayerPrefsStore(paths.layerPrefsFile),
             contentSource = contentSource,
             importer = MbmpkgImporter(paths),
         )
@@ -57,15 +56,15 @@ class LocalProjectRepositoryTest {
     }
 
     @Test
-    fun loadsProjectWithMergedPreferences() = runBlocking {
+    fun loadsProjectFromLayersJsonWithoutPrefsOverride() = runBlocking {
         writeProject()
-        LayerPrefsStore(paths().layerPrefsFile).write(LayerPrefs(layers = mapOf("T1" to false)))
 
         val result = repository().loadProject()
 
         val state = (result as ProjectLoadResult.Loaded).state
         assertEquals(2, state.layers.size)
-        assertFalse(state.layers.first { it.id.value == "T1" }.visible)
+        // 文件里 T1 是可见、T2 不可见；A6 起 layers.json 就是唯一来源，没有偏好覆盖这一层
+        assertTrue(state.layers.first { it.id.value == "T1" }.visible)
         assertFalse(state.layers.first { it.id.value == "T2" }.visible)
         assertEquals(1, state.selectedIndex)
     }
@@ -120,23 +119,6 @@ class LocalProjectRepositoryTest {
         assertEquals(2, state.layers.size)
     }
 
-    @Test
-    fun prefsRoundTrip() = runBlocking {
-        writeProject()
-        val repo = repository()
-        val prefs = LayerPrefs(
-            layers = mapOf("T1" to false),
-            expandedGroups = setOf("甲"),
-            selectedIndex = 1,
-            selectedLayerId = "T2",
-        )
-
-        repo.savePrefs(prefs)
-
-        assertEquals(prefs.layers, repo.loadPrefs().layers)
-        assertEquals(prefs.expandedGroups, repo.loadPrefs().expandedGroups)
-        assertEquals("T2", repo.loadPrefs().selectedLayerId)
-    }
 
     // ---- 收件箱来源：与 SAF 那条入口共用同一条管线，只差“字节从哪读” ----
 

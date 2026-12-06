@@ -57,6 +57,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 放在抽屉里时隐藏自带的标题栏：抽屉已经有一条拖动条与圆角，再顶一个标题栏会很重。 */
+    embedded: Boolean = false,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -66,6 +68,9 @@ fun SettingsScreen(
     val basemapViewModel: BasemapViewModel = hiltViewModel()
     val basemapState by basemapViewModel.state.collectAsStateWithLifecycle()
     val basemapName = basemapState.sources.firstOrNull { it.id == basemapState.selectedId }?.name
+    // 抽屉复用同一个 ViewModel（不再每次进路由新建）：打开一次就重算一次缓存统计，
+    // 否则“N 个文件 / X MB”会停在第一次打开时的数字
+    LaunchedEffect(Unit) { viewModel.refreshCache() }
     LaunchedEffect(showBasemap) {
         if (showBasemap) {
             basemapViewModel.refresh()
@@ -81,9 +86,11 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        // 嵌在抽屉里时不要 fillMaxSize：外层给了内容自适应的高度上限，
+        // 这里再撑满会让抽屉固定占 90% 高、内容少时底部一大片空白
+        modifier = if (embedded) modifier else modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
+            if (!embedded) TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -98,12 +105,20 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
+            // 抽屉里不要 fillMaxSize：那会顶满外层给的 90% 高度，内容少时底部一片空白。
+            // 普通页面（非 embedded）仍按整页铺开。
+            modifier = (if (embedded) Modifier else Modifier.fillMaxSize())
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = MbSpacing.page),
         ) {
+            // 每个设置项都落在某个组下面（用户 2026-12-06 要求）：页面按“地图 / 轨迹 / 关于”三段读
+            Text(
+                text = stringResource(R.string.settings_map_section),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = MbSpacing.md),
+            )
             SwitchRow(
                 title = stringResource(R.string.settings_rotate),
                 checked = state.settings.canRotate,
@@ -377,3 +392,8 @@ private fun MaxScaleDialog(
         },
     )
 }
+
+
+
+
+

@@ -55,6 +55,8 @@ dotnet test MapBoard.Tests\MapBoard.Tests.csproj      # xUnit，单线程
 
 **安卓原生（`android/`）**：`scripts\verify-android-native.ps1`（单测 + assembleDebug + lint）；日常一律 debug 包，release 只在测性能时打。版本号配置期读根 `Directory.Build.props`；签名只从 `android/local.properties`（不入库，模板 `.example`）读，缺项时 debug 正常、release 配置期直接失败。轨迹记录期间只写 SQLite（`files/tracks/tracks.db`，WAL），停止时才生成 GPX（<2 点不生成），拷库要连 `-wal`/`-shm`。Esri 依赖只进 debug。根 `.gitignore` 的 `[Dd]ebug/` 会误伤 `android/app/src/debug|release`，已由下级否定规则覆盖并有测试守卫。
 
+**`layers.json` 在 A6 起可写**（用户 2026-12-06 裁决）：可见性、顺序、分组、样式、视点、选中项都由手机写回，它是图层配置的唯一来源，`LayerPrefs` 已拆除；应用设置与界面状态（分组展开、分组/平铺）仍在 `files/prefs/settings.json`。写回走 JSON 树编辑（`LayersJsonPatcher`）+ 原子写 + 带时间戳的备份（留 3 份），行尾沿用原文件。桌面重新导包会覆盖手机上的这些设置，这是刻意的。
+
 **模拟器**：`C:\Android\sdk\emulator`，AVD `MapBoard_API36`（headless + WHPX，免提权）；模拟器上必须编 x86_64（`-r android-x64`），arm64 包会卡启动画面。状态栏像素断言用 `scripts\verify-android-uibar.ps1`。
 
 **运行时目录**：`%LocalAppData%\MapBoard\{config.json,Data,Backup,Logs,Cache,Record,Download}`；程序目录放 `CONFIG_HERE`（或上级 `CONFIG_UP`）切便携。日志 `Logs\MapBoard.log`。

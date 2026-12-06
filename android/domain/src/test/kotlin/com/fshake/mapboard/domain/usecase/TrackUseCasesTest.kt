@@ -58,6 +58,7 @@ class TrackUseCasesTest {
         var startCalls = 0
         var stopCalls = 0
         var resumeCalls = 0
+        var resumeByIdCalls = 0
         var finishCalls = 0
         var lastExportTarget: ExportTarget? = null
         var lastDeletedId: Long? = null
@@ -80,6 +81,11 @@ class TrackUseCasesTest {
 
         override suspend fun resume(): TrackStartResult {
             resumeCalls += 1
+            return startResult
+        }
+
+        override suspend fun resume(id: Long): TrackStartResult {
+            resumeByIdCalls += 1
             return startResult
         }
 

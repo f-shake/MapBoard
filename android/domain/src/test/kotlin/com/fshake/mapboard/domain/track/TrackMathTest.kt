@@ -25,6 +25,27 @@ class TrackMathTest {
         )
 
     @Test
+    fun accumulatorAndReplayAgreeAcrossSegmentBreak() {
+        // D9：面板的数字（逐点累加）与气泡/GPX 的数字（从点重放）必须是同一口径，
+        // 换定位来源那一跳谁都不该算进里程
+        val points = listOf(
+            point(1, 29.8000, 121.5500, 0),
+            point(2, 29.8010, 121.5500, 2),
+            point(3, 29.8020, 121.5500, 4).copy(skipDistance = true),
+            point(4, 29.8030, 121.5500, 6),
+            point(5, 29.8040, 121.5500, 8),
+        )
+
+        val accumulator = TrackStatsAccumulator(Instant.parse("2026-12-05T06:00:00Z"))
+        var stats = accumulator.snapshot(Instant.parse("2026-12-05T06:00:08Z"))
+        points.forEach { stats = accumulator.add(it) }
+        val replay = TrackMath.cumulativeDistances(points).last()
+
+        assertEquals(replay, stats.distanceMeters, 1e-6, "两处里程必须一致")
+        assertEquals(5, stats.pointCount, "每个点都算，只是跳变那一段不累加距离")
+    }
+
+    @Test
     fun oneDegreeOfLatitudeIsAbout111Kilometres() {
         val distance = TrackMath.distanceMeters(GeoPoint(0.0, 0.0), GeoPoint(1.0, 0.0))
 
@@ -182,3 +203,5 @@ class TrackMathTest {
         assertEquals(stats.distanceMeters, total, 0.001, "气泡的累计距离必须与面板总里程同一口径")
     }
 }
+
+

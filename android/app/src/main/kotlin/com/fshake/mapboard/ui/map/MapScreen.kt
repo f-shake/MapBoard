@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import androidx.core.net.toUri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -82,6 +84,7 @@ import com.fshake.mapboard.ui.map.components.BubblePositionStore
 import com.fshake.mapboard.ui.map.components.MapBottomBar
 import com.fshake.mapboard.ui.map.components.MapSideTools
 import com.fshake.mapboard.ui.map.components.MapSurface
+import com.fshake.mapboard.ui.settings.SettingsScreen
 import com.fshake.mapboard.ui.map.components.ScaleBar
 import com.fshake.mapboard.ui.map.components.ScaleBarScrim
 import com.fshake.mapboard.ui.map.components.SelectionCard
@@ -117,7 +120,7 @@ private fun contextActivityToken(): Int = System.identityHashCode(LocalContext.c
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(
-    onOpenSettings: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
     onOpenAttributeTable: (layerId: String, layerName: String) -> Unit,
     modifier: Modifier = Modifier,
     savedStateHandle: SavedStateHandle,
@@ -207,6 +210,7 @@ fun MapScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showLayers by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var showFiles by remember { mutableStateOf(false) }
     var showTrack by remember { mutableStateOf(false) }
     var showZoomTargets by remember { mutableStateOf(false) }
@@ -437,12 +441,62 @@ fun MapScreen(
             message = undoText.orEmpty(),
             actionLabel = if (hint.action == UndoAction.UNDO) undoActionLabel else redoActionLabel,
             withDismissAction = false,
-            // 带动作的 Snackbar 默认是 Indefinite（Material3 的约定），不显式给时长就会一直挂着
-            duration = SnackbarDuration.Long,
+            // 带动作的 Snackbar 默认是 Indefinite（Material3 的约定），不显式给时长就会一直挂着；
+            // 用 Short（约 4 秒）而不是 Long：用户反馈“已保存”条挂太久，挡着地图（2026-12-06）
+            duration = SnackbarDuration.Short,
         )
         if (result == SnackbarResult.ActionPerformed) {
             if (hint.action == UndoAction.UNDO) viewModel.undo() else viewModel.redo()
         }
+    }
+
+    // D11：进地图页就问一次“上次记录没结束，要不要接着记”
+    LaunchedEffect(Unit) {
+        if (!demo) {
+            trackViewModel.promptLeftoverAtStartup()
+        }
+    }
+    val leftoverPrompt = trackState.leftover
+    if (!demo && trackState.leftoverPrompt && leftoverPrompt != null) {
+        AlertDialog(
+            onDismissRequest = trackViewModel::dismissLeftoverPrompt,
+            title = { Text(stringResource(R.string.track_leftover_title)) },
+            text = {
+                val km = (leftoverPrompt.distanceMeters / 1000.0)
+                Text(
+                    stringResource(
+                        R.string.track_leftover_body,
+                        String.format(java.util.Locale.US, "%.2f km", km),
+                        leftoverPrompt.pointCount,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        trackViewModel.dismissLeftoverPrompt()
+                        trackViewModel.resumeTrack(leftoverPrompt.id)
+                    },
+                ) {
+                    Text(stringResource(R.string.track_leftover_resume))
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            trackViewModel.dismissLeftoverPrompt()
+                            trackViewModel.finishLeftover()
+                        },
+                    ) {
+                        Text(stringResource(R.string.track_leftover_finish))
+                    }
+                    TextButton(onClick = trackViewModel::dismissLeftoverPrompt) {
+                        Text(stringResource(R.string.track_leftover_later))
+                    }
+                }
+            },
+        )
     }
 
     // 编辑中按返回 = 取消编辑；NavHost 与“双击退出”都不能抢这一层
@@ -551,8 +605,9 @@ fun MapScreen(
                         .safeDrawingPadding()
                         .padding(
                             end = MbSpacing.md,
+                            // 底栏 + 32dp（比原来多 16dp）：用户 2026-12-06 反馈三个按钮太贴底
                             bottom = if (useBottomBar) {
-                                BOTTOM_BAR_HEIGHT + MbSpacing.md
+                                BOTTOM_BAR_HEIGHT + MbSpacing.xl + MbSpacing.md
                             } else {
                                 FLOATING_BAR_HEIGHT + MbSpacing.xl
                             },
@@ -588,10 +643,11 @@ fun MapScreen(
                         onDelete = viewModel::deleteSelectedFeature,
                         onClose = viewModel::clearSelection,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
+                            // 摘要卡放顶部（用户 2026-12-06 要求）：底部要留给功能栏与测量结果，
+                            // 放上面也不挡手指正点的那个要素
+                            .align(Alignment.TopCenter)
                             .safeDrawingPadding()
-                            // 让开底部功能栏：否则摘要卡会被它压住一半
-                            .padding(bottom = if (useBottomBar) BOTTOM_BAR_HEIGHT else 0.dp),
+                            .padding(top = MbSpacing.sm),
                     )
                 }
                 // 记录气泡：读 liveStats 而不是 stats——记录中点开历史轨迹时 stats 会变成那条
@@ -680,7 +736,9 @@ fun MapScreen(
                         if (state.editing.active) {
                             scope.launch { snackbar.showSnackbar(editHintEditText) }
                         } else {
-                            onOpenSettings()
+                            // 设置做成地图页上的全屏覆盖层，不再跳路由：跳路由会把地图页
+                            // 移出组合，返回时重读工程、重建 27 个图层（用户 2026-12-06 反馈）
+                            showSettings = true
                         }
                     },
                     modifier = if (useBottomBar) {
@@ -763,6 +821,13 @@ fun MapScreen(
                     onNotImplemented = {
                         scope.launch { sheetSnackbar.showSnackbar(notImplementedText) }
                     },
+                    // 长按拖动重排：松手时提交一次，顺序写回 layers.json
+                    onMove = viewModel::moveLayer,
+                    onMoveGroup = { layer, group -> viewModel.setLayerGroup(layer.id, group) },
+                    onSetColor = { layer, argb -> viewModel.setLayerColor(layer.id, argb) },
+                    onSetLabels = { layer, enabled, field, size ->
+                        viewModel.setLayerLabels(layer.id, enabled, field, size)
+                    },
                     modifier = Modifier.safeDrawingPadding(),
                 )
                 SnackbarHost(
@@ -836,6 +901,20 @@ fun MapScreen(
                     onDelete = filesViewModel::delete,
                     onDismissError = filesViewModel::dismissError,
                     onCancelDelete = filesViewModel::cancelDelete,
+                    onExportPackage = {
+                        scope.launch {
+                            val exported = viewModel.exportPackage()
+                            val action = if (exported.path != null) shareTitle else null
+                            val result = sheetSnackbar.showSnackbar(
+                                message = exported.message,
+                                actionLabel = action,
+                                duration = SnackbarDuration.Long,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                exported.path?.let { path -> shareExportedFile(context, path, shareTitle) }
+                            }
+                        }
+                    },
                     onConfirmDelete = filesViewModel::confirmDelete,
                     modifier = Modifier.safeDrawingPadding(),
                 )
@@ -849,6 +928,29 @@ fun MapScreen(
         }
     }
 
+    if (showSettings) {
+        // 抽屉而不是跳路由：地图页留在组合里，关掉设置不会重读工程、重建 27 个图层。
+        // 用 ModalBottomSheet 与其他五个入口保持同一种转场（用户 2026-12-06 追加：
+        // 之前改成全屏覆盖后“点设置没有动画”，抽屉自带弹出动画）。
+        val settingsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSettings = false },
+            sheetState = settingsSheetState,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        ) {
+            SettingsScreen(
+                embedded = true,
+                onBack = { showSettings = false },
+                onOpenDiagnostics = {
+                    showSettings = false
+                    onOpenDiagnostics()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = sheetMaxHeight),
+            )
+        }
+    }
     if (showTrack) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val sheetSnackbar = remember { SnackbarHostState() }
@@ -892,6 +994,8 @@ fun MapScreen(
                         }
                     },
                     onRetryGpx = if (demo) ({ _: Long -> }) else trackViewModel::retryGpx,
+                    // 已停止的轨迹接着记（D3）：走与崩溃恢复同一套用例，只是点名了会话 id
+                    onResumeTrack = if (demo) ({ _: Long -> }) else trackViewModel::resumeTrack,
                     onShare = if (demo) ({ _: Long -> }) else trackViewModel::share,
                     // GPX 的 MIME 在文件管理器之间不统一（有的报 octet-stream），所以多列几个
                     onImportGpx = if (demo) {
@@ -1234,3 +1338,24 @@ private val BUBBLE_RESTORE_RESERVE_DP = 96f + 88f
 
 /** 平板/横屏时右下胶囊的高度（与 MapBottomBar 的项高一致）。 */
 private val FLOATING_BAR_HEIGHT = 64.dp
+/**
+ * 分享刚导出的文件（`.mbmpkg`）。
+ *
+ * 导出落在应用私有目录，文件管理器看不见；用 FileProvider 暴露成 content:// 才能发出去。
+ * 失败只记日志：分享失败不该反过来影响“已导出成功”这个事实。
+ */
+private fun shareExportedFile(context: android.content.Context, path: String, title: String) {
+    runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            context.packageName + ".fileprovider",
+            java.io.File(path),
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, title))
+    }.onFailure { Timber.w(it, "分享导出文件失败：%s", path) }
+}

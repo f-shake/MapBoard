@@ -133,7 +133,7 @@ class TrackGpxRoundTripTest {
 
         val xml = parsed.first().extensionsXml.orEmpty()
         assertTrue(xml.contains("<accuracy>5.0</accuracy>"), "水平精度应写在 extensions 里：$xml")
-        assertTrue(xml.contains("<vspeed>1.4</vspeed>"), "速度应写在 extensions 里：$xml")
+        assertTrue(xml.contains("<speed>1.4</speed>"), "速度应写在 extensions 里：$xml")
         assertTrue(xml.contains("<pressure>1013.25</pressure>"), "气压应两位小数：$xml")
         assertTrue(xml.contains("<pressureDelta>-1.5</pressureDelta>"), "相对高差应是带符号一位小数：$xml")
     }

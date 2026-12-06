@@ -370,7 +370,7 @@ internal class TrackLayer(
         const val COLOR_LEVELS = 32.0
 
         /** 折线线宽（dp），与现版 GPX 轨迹一致。 */
-        const val TRACK_LINE_WIDTH = 4f
+        const val TRACK_LINE_WIDTH = 6f
 
         /**
          * 几何重建节流：每 3 个点或每 6 秒重建一次折线。

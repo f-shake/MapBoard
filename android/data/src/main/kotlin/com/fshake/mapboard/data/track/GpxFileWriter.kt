@@ -60,6 +60,9 @@ class GpxFileWriter @Inject constructor(
      */
     suspend fun write(session: TrackSession, points: List<TrackPoint>, stats: TrackStats): File =
         writeMutex.withLock {
+            // 兜底：少于两个点连不成轨迹，写出来只会是一份 0~1 个 <trkpt> 的空文件。
+            // 调用方本应先挡（`MIN_POINTS_FOR_GPX`），这里再挡一次，保证任何路径都写不出空 GPX。
+            require(points.size >= MIN_POINTS) { "少于 $MIN_POINTS 个点不生成 GPX" }
             withContext(dispatchers.io) {
                 if (!paths.ensureTracksDir()) {
                     throw IOException("无法创建轨迹目录：${paths.tracksDir.absolutePath}")
@@ -123,10 +126,15 @@ class GpxFileWriter @Inject constructor(
         val writer = BufferedWriter(OutputStreamWriter(sink, StandardCharsets.UTF_8))
         writer.write(GpxFormat.header(session.name, session.startedAtUtc, stats))
         points.forEachIndexed { index, point ->
-            if (index > 0 && point.startsSegment) writer.write(GpxFormat.segmentBreak())
+            // 断段有两种：换来源（假点）与时间断档（地铁/隧道），判据在 GpxFormat 里
+            if (index > 0 && GpxFormat.shouldBreakSegment(points[index - 1], point)) {
+                writer.write(GpxFormat.segmentBreak())
+            }
             writer.write(GpxFormat.pointLine(point))
         }
         writer.write(GpxFormat.footer())
         writer.flush()
     }
 }
+/** 一条轨迹至少两个点才能连成线；与仓储里的 `MIN_POINTS_FOR_GPX` 同口径。 */
+private const val MIN_POINTS = 2

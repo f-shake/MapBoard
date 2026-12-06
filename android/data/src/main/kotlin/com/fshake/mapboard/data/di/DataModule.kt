@@ -3,6 +3,7 @@ package com.fshake.mapboard.data.di
 import android.content.Context
 import androidx.core.net.toUri
 import com.fshake.mapboard.data.AppFiles
+import com.fshake.mapboard.data.export.ExportRepositoryImpl
 import com.fshake.mapboard.data.basemap.FileTileCache
 import com.fshake.mapboard.data.basemap.TileFetcher
 import com.fshake.mapboard.data.basemap.TileRepositoryImpl
@@ -22,7 +23,6 @@ import com.fshake.mapboard.data.map.EditRepositoryImpl
 import com.fshake.mapboard.data.map.MapRepositoryImpl
 import com.fshake.mapboard.data.map.MapRuntime
 import com.fshake.mapboard.data.project.ContentSource
-import com.fshake.mapboard.data.project.LayerPrefsStore
 import com.fshake.mapboard.data.project.LocalProjectRepository
 import com.fshake.mapboard.data.project.MbmpkgImporter
 import com.fshake.mapboard.data.project.ProjectPaths
@@ -38,6 +38,7 @@ import com.fshake.mapboard.domain.repo.EditRepository
 import com.fshake.mapboard.domain.repo.FeatureRepository
 import com.fshake.mapboard.domain.repo.FtpServerRepository
 import com.fshake.mapboard.domain.repo.GnssMonitor
+import com.fshake.mapboard.domain.repo.ExportRepository
 import com.fshake.mapboard.domain.repo.InboxRepository
 import com.fshake.mapboard.domain.repo.LocationSource
 import com.fshake.mapboard.domain.repo.MapRepository
@@ -47,9 +48,9 @@ import com.fshake.mapboard.domain.repo.TileRepository
 import com.fshake.mapboard.domain.repo.TrackRepository
 import com.fshake.mapboard.domain.repo.TrackStore
 import dagger.Module
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.Provides
 import dagger.hilt.InstallIn
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -84,7 +85,15 @@ object DataModule {
 
     @Provides
     @Singleton
-    fun provideLayerPrefsStore(paths: ProjectPaths): LayerPrefsStore = LayerPrefsStore(paths.layerPrefsFile)
+    fun provideExportRepository(
+        @ApplicationContext context: Context,
+        runtime: MapRuntime,
+        paths: ProjectPaths,
+    ): ExportRepository = ExportRepositoryImpl(
+        runtime = runtime,
+        exportsDir = File(context.filesDir, "exports").apply { mkdirs() },
+        paths = paths,
+    )
 
     @Provides
     @Singleton
@@ -194,3 +203,4 @@ object DataModule {
     @Singleton
     fun provideInboxRepository(impl: InboxRepositoryImpl): InboxRepository = impl
 }
+

@@ -236,6 +236,42 @@ class TrackRepositoryImplTest {
         // 早先这里拿实现返回的两个字段互相印证，等于没断言任何外部可判定的期望
         assertFalse(stopped.gpxWritten, "0 点不该生成 GPX")
         assertNull(stopped.session.gpxFile, "0 点不该回填文件名")
+        // 用户 2026-12-06 反馈“0 个点也生成了 gpx”：旧版本可能已经把文件留在盘上，
+        // 收尾时要把同名残留删掉，否则列表里那条空轨迹仍然显示有文件、还能被分享出去
+        assertFalse(paths.gpxFile(stopped.session.name).exists(), "0 点不该在 tracks/ 留下 GPX")
+    }
+
+    @Test
+    fun resumeByIdReopensFinishedSession() = runBlocking {
+        // 用户点了历史轨迹那一行的“继续记录”：会话已 completed、文件也生成过，
+        // 续记前必须先把它改回 recording 并清 ended_at，否则停止时会二次定稿
+        val store = FakeTrackStore()
+        val sessionId = store.createSession("20261205-141500", BASE_TIME)
+        repeat(2) { index ->
+            store.appendPoint(
+                sessionId,
+                point(index + 1, 30.0 + index * 0.0001, BASE_TIME.plusMillis(index * 2_000L)),
+            )
+        }
+        store.finishSession(sessionId, BASE_TIME.plusMillis(10_000), TrackStats.Empty)
+        store.attachGpxFile(sessionId, "20261205-141500.gpx", BASE_TIME.plusMillis(10_000))
+        val repository = repository(store = store)
+
+        assertEquals(TrackStartResult.Started, repository.resume(sessionId))
+
+        val reopened = store.session(sessionId)
+        assertEquals(TrackStatus.RECORDING, reopened?.status, "续记必须把状态改回 recording")
+        assertEquals(null, reopened?.endedAtUtc, "续记必须清掉结束时间")
+        assertEquals(2, repository.stats.value?.pointCount, "统计从库里的点重放")
+    }
+
+    @Test
+    fun resumeByIdFailsWhenSessionMissing() = runBlocking {
+        val repository = repository()
+
+        val result = repository.resume(999L)
+
+        assertEquals(TrackStartResult.Failed(TrackError.LeftoverMissing), result)
     }
 
     @Test
@@ -732,12 +768,23 @@ class TrackRepositoryImplTest {
             sessions[sessionId] = sessions.getValue(sessionId).copy(stats = stats)
         }
 
+        override suspend fun reopenSession(sessionId: Long) {
+            sessions[sessionId] = sessions.getValue(sessionId).copy(
+                endedAtUtc = null,
+                status = TrackStatus.RECORDING,
+            )
+        }
+
         override suspend fun finishSession(sessionId: Long, endedAtUtc: Instant, stats: TrackStats) {
             sessions[sessionId] = sessions.getValue(sessionId).copy(
                 endedAtUtc = endedAtUtc,
                 status = TrackStatus.COMPLETED,
                 stats = stats,
             )
+        }
+
+        override suspend fun clearGpxFile(sessionId: Long) {
+            sessions[sessionId] = sessions.getValue(sessionId).copy(gpxFile = null)
         }
 
         override suspend fun attachGpxFile(sessionId: Long, fileName: String, writtenAtUtc: Instant) {
@@ -827,3 +874,7 @@ class TrackRepositoryImplTest {
         val BASE_TIME: Instant = Instant.parse("2026-12-05T06:30:12.123Z")
     }
 }
+
+
+
+

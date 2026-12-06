@@ -204,9 +204,24 @@ object TrackSql {
             "${SessionColumns.DISTANCE} = ?, ${SessionColumns.DURATION} = ?, ${SessionColumns.POINT_COUNT} = ?, " +
             "${SessionColumns.MAX_SPEED} = ?, ${SessionColumns.ASCENT} = ? WHERE ${SessionColumns.ID} = ?"
 
+    /**
+     * 把已定稿的会话改回“记录中”（用户 2026-12-06 要求的续记）。
+     *
+     * `ended_at` 必须清空：留着它，这条会话在库里同时是“已完成”和“在写”，
+     * 列表与未结束会话扫描会各按一半理解。
+     */
+    val REOPEN_SESSION: String =
+        "UPDATE $TABLE_SESSION SET ${SessionColumns.STATUS} = ?, ${SessionColumns.ENDED_AT} = NULL " +
+            "WHERE ${SessionColumns.ID} = ?"
+
     val ATTACH_GPX: String =
         "UPDATE $TABLE_SESSION SET ${SessionColumns.GPX_FILE} = ?, ${SessionColumns.GPX_WRITTEN_AT} = ? " +
             "WHERE ${SessionColumns.ID} = ?"
+
+    /** 点数不足、残留 GPX 被删掉时同步清列，避免库里写着“有文件”而磁盘上没有。 */
+    val CLEAR_GPX: String =
+        "UPDATE $TABLE_SESSION SET ${SessionColumns.GPX_FILE} = NULL, " +
+            "${SessionColumns.GPX_WRITTEN_AT} = NULL WHERE ${SessionColumns.ID} = ?"
 
     /** 软删：只置位，`track_point` 的行一律保留（用户要的是“删得掉但不真丢”）。 */
     val SOFT_DELETE: String =
@@ -241,3 +256,4 @@ object TrackSql {
     /** 状态值：与枚举同名，读的时候也按这个名字解析。 */
     fun statusValue(recording: Boolean): String = if (recording) "RECORDING" else "COMPLETED"
 }
+

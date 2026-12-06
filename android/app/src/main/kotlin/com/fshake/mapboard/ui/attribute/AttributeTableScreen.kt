@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -24,10 +26,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import android.content.Intent
+import androidx.core.content.FileProvider
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,8 +70,69 @@ fun AttributeTableScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var pageSizeMenu by remember { mutableStateOf(false) }
+    var showQuery by remember { mutableStateOf(false) }
+    if (showQuery) {
+        QuerySheet(
+            fields = state.page?.fields.orEmpty(),
+            initial = state.query,
+            error = state.queryError,
+            onApply = {
+                viewModel.applyQuery(it)
+                showQuery = false
+            },
+            onClear = {
+                viewModel.clearQuery()
+                showQuery = false
+            },
+            onDismiss = {
+                viewModel.dismissQueryError()
+                showQuery = false
+            },
+        )
+    }
+
+    val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    // 文案在组合里取好：lint 不允许在回调里用 LocalContext 查资源
+    val shareLabel = stringResource(R.string.attr_export_share)
+    val messageText = state.message
+    val sharePath = state.lastExportPath
+    LaunchedEffect(messageText) {
+        if (messageText != null) {
+            // 导出落在应用私有目录，文件管理器看不见；给一个分享入口，文件才拿得出去
+            val result = if (sharePath != null) {
+                snackbar.showSnackbar(
+                    message = messageText,
+                    actionLabel = shareLabel,
+                    duration = SnackbarDuration.Long,
+                )
+            } else {
+                snackbar.showSnackbar(messageText, duration = SnackbarDuration.Long)
+                SnackbarResult.Dismissed
+            }
+            if (result == SnackbarResult.ActionPerformed && sharePath != null) {
+                runCatching {
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        context.packageName + ".fileprovider",
+                        java.io.File(sharePath),
+                    )
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(
+                        Intent.createChooser(intent, shareLabel),
+                    )
+                }
+            }
+            viewModel.dismissMessage()
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
@@ -71,6 +142,39 @@ fun AttributeTableScreen(
                         MbIcon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
+                },
+                actions = {
+                    Box {
+                        var showExport by remember { mutableStateOf(false) }
+                        IconButton(onClick = { showExport = true }) {
+                            MbIcon(
+                                imageVector = Icons.Outlined.FileDownload,
+                                contentDescription = stringResource(R.string.attr_export),
+                            )
+                        }
+                        DropdownMenu(expanded = showExport, onDismissRequest = { showExport = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.attr_export_csv)) },
+                                onClick = {
+                                    showExport = false
+                                    viewModel.exportCsv()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.attr_export_geojson)) },
+                                onClick = {
+                                    showExport = false
+                                    viewModel.exportGeoJson()
+                                },
+                            )
+                        }
+                    }
+                    IconButton(onClick = { showQuery = true }) {
+                        MbIcon(
+                            imageVector = Icons.Outlined.FilterList,
+                            contentDescription = stringResource(R.string.attr_filter),
                         )
                     }
                 },
@@ -242,3 +346,11 @@ private fun Pager(
 
 private const val COLUMN_WIDTH_DP = 96
 private const val LOCATE_WIDTH_DP = 64
+
+
+
+
+
+
+
+

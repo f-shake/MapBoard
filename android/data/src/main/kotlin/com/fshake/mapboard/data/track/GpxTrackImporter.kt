@@ -6,6 +6,7 @@ import com.fshake.mapboard.contract.gpx.GpxParser
 import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.model.TrackPoint
 import com.fshake.mapboard.domain.model.TrackSession
+import com.fshake.mapboard.domain.track.GpxFormat
 import com.fshake.mapboard.domain.model.TrackStatus
 import com.fshake.mapboard.domain.repo.TrackImportResult
 import com.fshake.mapboard.domain.repo.TrackStore
@@ -61,10 +62,17 @@ class GpxTrackImporter @Inject constructor(
         // 全给同一个时刻会让速度恒为 null，平均/最大速度永远是空的
         var cursor = segments.first().points.first().time ?: now
         val points = ArrayList<TrackPoint>()
+        var previousTime: Instant? = null
         segments.forEachIndexed { segmentIndex, segment ->
             segment.points.forEachIndexed { pointIndex, gpxPoint ->
                 val time = gpxPoint.time ?: cursor.plusSeconds(DEFAULT_STEP_SECONDS)
                 cursor = time
+                // 段与段之间不能连线：外部文件的多个 trkseg 往往隔得很远（换了一天的记录）。
+                // 同一段里的时间断档同样要断（A6 的 D10）：录制侧按 5 分钟切段，导入侧若不切，
+                // 同一份数据“录的”和“导回来的”会长得不一样，中间拉出一条假线。
+                val gapFromPrevious = previousTime?.let {
+                    time.toEpochMilli() - it.toEpochMilli() > GpxFormat.SEGMENT_GAP_MILLIS
+                } ?: false
                 points += TrackPoint(
                     seq = points.size + 1,
                     latitude = gpxPoint.latitude,
@@ -73,9 +81,9 @@ class GpxTrackImporter @Inject constructor(
                     accuracyMeters = null,
                     speedMps = null,
                     timeUtc = time,
-                    // 段与段之间不能连线：外部文件的多个 trkseg 往往隔得很远（换了一天的记录）
-                    startsSegment = segmentIndex > 0 && pointIndex == 0,
+                    startsSegment = (segmentIndex > 0 && pointIndex == 0) || gapFromPrevious,
                 )
+                previousTime = time
             }
         }
         if (points.size < MIN_POINTS) {

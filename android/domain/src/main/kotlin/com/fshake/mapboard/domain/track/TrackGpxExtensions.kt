@@ -16,7 +16,9 @@ import java.util.Locale
 object TrackGpxExtensions {
 
     const val ACCURACY = "accuracy"
-    const val VERTICAL_SPEED = "vspeed"
+    const val VERTICAL_ACCURACY = "verticalAccuracy"
+    /** 水平速度（米/秒）。原来误写成 `vspeed`（那是垂直速度的意思），2026-12-06 改正。 */
+    const val SPEED = "speed"
     const val PRESSURE = "pressure"
     const val PRESSURE_DELTA = "pressureDelta"
 
@@ -34,8 +36,11 @@ object TrackGpxExtensions {
         point.accuracyMeters?.takeIf { it.isFinite() }?.let {
             add(ACCURACY to format(it.toDouble(), ACCURACY_DECIMALS))
         }
+        point.verticalAccuracyMeters?.takeIf { it.isFinite() }?.let {
+            add(VERTICAL_ACCURACY to format(it.toDouble(), ACCURACY_DECIMALS))
+        }
         point.speedMps?.takeIf { it.isFinite() }?.let {
-            add(VERTICAL_SPEED to format(it, ACCURACY_DECIMALS))
+            add(SPEED to format(it, ACCURACY_DECIMALS))
         }
         point.pressureHpa?.let { add(PRESSURE to format(it, PRESSURE_DECIMALS)) }
         point.pressureDeltaMeters?.let { add(PRESSURE_DELTA to format(it, DELTA_DECIMALS)) }

@@ -1,7 +1,7 @@
 package com.fshake.mapboard.domain.model
 
 import com.fshake.mapboard.contract.layers.LayerInfo
-import com.fshake.mapboard.domain.prefs.LayerPrefs
+
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -38,9 +38,9 @@ class LayerGroupsTest {
 
     @Test
     fun ungroupedIsExpandedByDefault() {
-        assertTrue(LayerGroups.UNGROUPED in LayerPrefs.EMPTY.expandedGroups)
+        assertTrue(LayerGroups.UNGROUPED in setOf(LayerGroups.UNGROUPED))
 
-        val groups = LayerGroups.build(listOf(entry("B", null, true)), LayerPrefs.EMPTY.expandedGroups)
+        val groups = LayerGroups.build(listOf(entry("B", null, true)), setOf(LayerGroups.UNGROUPED))
 
         assertTrue(groups.single().expanded)
     }

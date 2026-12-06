@@ -63,11 +63,15 @@ fun FilesPanel(
     onDismissError: () -> Unit,
     onCancelDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
+    onExportPackage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 高度由宿主约束：这里只占满宽度，绝不 fillMaxSize / 不写死高度
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = MbSpacing.page)) {
         Header(state)
+        TextButton(onClick = onExportPackage, modifier = Modifier.padding(top = MbSpacing.xs)) {
+            Text(stringResource(R.string.files_export_package))
+        }
         if (state.notificationDenied) {
             // 常驻一行而不是靠 Snackbar：用户再打开面板时仍要知道“没有通知栏停止按钮”
             Text(
@@ -429,3 +433,4 @@ private val FTP_DIRECTORY_LABELS = listOf(
     FtpDirectory.APP_DATA to R.string.files_ftp_dir_app_data,
     FtpDirectory.APP_CACHE to R.string.files_ftp_dir_app_cache,
 )
+

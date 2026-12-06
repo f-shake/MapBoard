@@ -18,8 +18,11 @@ import com.fshake.mapboard.domain.model.LayerGroups
 import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.MapSnapshot
 import com.fshake.mapboard.domain.model.ProjectState
-import com.fshake.mapboard.domain.prefs.LayerPrefs
+import com.fshake.mapboard.contract.layers.LayersJsonPatcher.Patch as LayersPatch
+import com.fshake.mapboard.domain.model.MapSettings
 import com.fshake.mapboard.domain.repo.BasemapRepository
+import com.fshake.mapboard.domain.repo.ExportRepository
+import com.fshake.mapboard.domain.repo.ExportResult
 import com.fshake.mapboard.domain.repo.FeatureRepository
 import com.fshake.mapboard.domain.repo.FollowMode
 import com.fshake.mapboard.domain.repo.ImportResult
@@ -43,7 +46,6 @@ import com.fshake.mapboard.domain.usecase.StartEditGeometryUseCase
 import com.fshake.mapboard.domain.usecase.UndoEditUseCase
 import com.fshake.mapboard.domain.usecase.ImportPackageUseCase
 import com.fshake.mapboard.domain.usecase.LoadProjectUseCase
-import com.fshake.mapboard.domain.usecase.SaveViewpointUseCase
 import com.fshake.mapboard.domain.usecase.SetGroupVisibilityUseCase
 import com.fshake.mapboard.domain.usecase.SetLayerVisibilityUseCase
 import com.fshake.mapboard.domain.usecase.ZoomToLayersUseCase
@@ -65,6 +67,9 @@ import timber.log.Timber
  * 唯一的 Esri 依赖是 [mapRepository] 的具体实现——只为拿到 `arcGISMap` 与绑定 `MapViewProxy`，
  * 其余业务调用都走领域接口。
  */
+/** 整包导出的结果：文案 + 落盘路径（路径给“分享”用，私有目录从文件管理器打不开）。 */
+data class PackageExport(val message: String, val path: String?)
+
 @HiltViewModel
 class MapViewModel @Inject constructor(
     private val projectRepository: ProjectRepository,
@@ -74,11 +79,11 @@ class MapViewModel @Inject constructor(
     private val basemapRepository: BasemapRepository,
     private val featureRepository: FeatureRepository,
     private val editRepository: EditRepository,
+    private val exportRepository: ExportRepository,
 ) : ViewModel() {
 
     private val loadProject = LoadProjectUseCase(projectRepository, mapRepository)
     private val importUseCase = ImportPackageUseCase(projectRepository, mapRepository)
-    private val saveViewpoint = SaveViewpointUseCase(projectRepository, mapRepository)
     private val setLayerVisible = SetLayerVisibilityUseCase(mapRepository)
     private val setGroupVisible = SetGroupVisibilityUseCase(mapRepository)
     private val zoomToLayers = ZoomToLayersUseCase(mapRepository)
@@ -98,9 +103,8 @@ class MapViewModel @Inject constructor(
     private val _state = MutableStateFlow(MapUiState())
     val state: StateFlow<MapUiState> = _state.asStateFlow()
 
-    /** 当前工程的完整状态（含偏好里的视点与分组展开），界面只需要 UiState。 */
+    /** 当前工程的完整状态（可见性、顺序、分组都来自 layers.json），界面只需要 UiState。 */
     private var project: ProjectState = ProjectState.NONE
-    private var prefs: LayerPrefs = LayerPrefs.EMPTY
 
     /**
      * 跟随蓝点的真实状态（SDK 的 `autoPanMode` 镜像）。
@@ -196,7 +200,6 @@ class MapViewModel @Inject constructor(
             _state.update { it.copy(loading = true) }
             settingsRepository.load()
             val settings = settingsRepository.settings.value
-            prefs = projectRepository.loadPrefs()
             _state.update { it.copy(settings = settings) }
             mapRepository.setMaxScale(settings.maxScale)
             editRepository.setSnappingEnabled(settings.snappingEnabled)
@@ -313,33 +316,150 @@ class MapViewModel @Inject constructor(
         val updated = setLayerVisible.run(project, id, visible)
         project = updated
         refreshLayers(updated)
-        persistPrefs()
+        project.layers.firstOrNull { it.id == id }?.let { entry ->
+            persistPatches(listOf(LayersPatch.SetVisible(entry.id.value, visible)))
+        }
     }
 
     fun toggleGroup(name: String) {
         val updated = setGroupVisible.run(project, name)
         project = updated
         refreshLayers(updated)
-        persistPrefs()
+        // 分组可见性在 layers.json 里是逐图层的 LayerVisible：整组一起写
+        val patches = updated.layers
+            .filter { inGroup(it, name) }
+            .map { LayersPatch.SetVisible(it.id.value, it.visible) }
+        persistPatches(patches)
+    }
+
+    /**
+     * 图层是否属于分组 [name]。
+     *
+     * 未分组图层的 `group` 是 null，而分组视图里那一组叫 `（无）`；直接比字符串会让
+     * “（无）”整组的显隐永远写不回文件（点了有效、重启就回滚）。
+     */
+    private fun inGroup(entry: LayerEntry, name: String): Boolean =
+        if (name == LayerGroups.UNGROUPED) {
+            entry.info.group.isNullOrBlank()
+        } else {
+            entry.info.group == name
+        }
+
+    /** 图层配置改动的统一出口：失败只记日志，界面状态已经改了、下次进工程以文件为准。 */
+    private fun persistPatches(patches: List<LayersPatch>) {
+        if (patches.isEmpty()) {
+            return
+        }
+        viewModelScope.launch {
+            runCatching { projectRepository.applyLayerPatches(patches) }
+                .onFailure { Timber.w(it, "图层配置写回失败") }
+        }
+    }
+
+    /**
+     * 把第 [from] 个图层移到第 [to] 个位置（长按拖动松手时调一次）。
+     *
+     * 顺序是图层配置的一部分：既刷新内存里的工程状态与面板，也写回 `layers.json` 的数组顺序，
+     * 桌面端打开同一份包看到的次序与手机一致。
+     */
+    fun moveLayer(from: Int, to: Int) {
+        if (from == to || from !in project.layers.indices || to !in project.layers.indices) {
+            return
+        }
+        val reordered = project.layers.toMutableList().apply { add(to, removeAt(from)) }
+        project = project.copy(layers = reordered)
+        refreshLayers(project)
+        viewModelScope.launch {
+            mapRepository.applyLayerOrder(reordered.map { it.id })
+        }
+        persistPatches(listOf(LayersPatch.SetOrder(reordered.map { it.id.value })))
+    }
+
+
+    /**
+     * 改图层颜色：先应用到地图（即时可见），再把新颜色写回 `layers.json`。
+     *
+     * [key] 为空 = 改默认符号；分类着色的单个值传具体 key。
+     */
+    fun setLayerColor(id: LayerId, argb: Int, key: String? = null) {
+        mapRepository.setSymbolColor(id, argb, key)
+        // 面板的状态来自 project，必须同步回来：否则抽屉关掉再打开还是旧颜色/旧标注
+        syncLayerInfo(id)
+        project.layers.firstOrNull { it.id == id }?.let { entry ->
+            persistPatches(listOf(LayersPatch.SetSymbolColor(entry.id.value, key, argb)))
+        }
+    }
+
+    /** 改标注：开关、字段、字号一起应用并写回。 */
+    fun setLayerLabels(id: LayerId, enabled: Boolean, field: String?, fontSize: Double?) {
+        mapRepository.setLabels(id, enabled, field, fontSize)
+        syncLayerInfo(id)
+        project.layers.firstOrNull { it.id == id }?.let { entry ->
+            persistPatches(listOf(LayersPatch.SetLabels(entry.id.value, enabled, field, fontSize)))
+        }
+    }
+
+    /**
+     * 把当前工程打成`.mbmpkg`，返回给界面用的提示语。
+     *
+     * 打包是 IO，调用方在协程里跑；这里不弹提示，因为视图才知道该用哪一层的 snackbar。
+     */
+    suspend fun exportPackage(): PackageExport = when (val result = exportRepository.exportProjectPackage()) {
+        is ExportResult.Exported ->
+            PackageExport("已导出地图包 " + java.io.File(result.path).name, result.path)
+
+        is ExportResult.Failed -> PackageExport("导出失败：" + result.message, null)
+    }
+
+    /** 样式改完后把运行时里的配置副本搬回工程状态，面板与写盘用同一份。 */
+    private fun syncLayerInfo(id: LayerId) {
+        val info = mapRepository.layerInfo(id) ?: return
+        val updated = project.layers.map { entry ->
+            if (entry.id == id) entry.copy(info = info) else entry
+        }
+        project = project.copy(layers = updated)
+        refreshLayers(project)
+    }
+
+    /** 把图层换到另一个分组；[group] 为空表示移出分组。 */
+    fun setLayerGroup(id: LayerId, group: String?) {
+        val updated = project.layers.map { entry ->
+            if (entry.id == id) entry.copy(info = entry.info.copy(group = group)) else entry
+        }
+        project = project.copy(layers = updated)
+        refreshLayers(project)
+        persistPatches(listOf(LayersPatch.SetGroup(id.value, group)))
     }
 
     fun toggleGroupExpanded(name: String) {
-        // 从“全部展开”的默认态收起一组时，必须先把兜底集合落成真实偏好：
+        // 从“全部展开”的默认态收起一组时，必须先把兜底集合落成真实值：
         // 否则只存下这一组，其余组会因为集合里没有它们而被当成收起
         val effective = expandedFor(project.layers)
-        prefs = prefs.copy(
-            expandedGroups = if (name in effective) effective - name else effective + name,
-        )
-        _state.update { it.copy(groups = LayerGroups.build(project.layers, prefs.expandedGroups)) }
-        persistPrefs()
+        val next = if (name in effective) effective - name else effective + name
+        saveUiPreference { it.copy(expandedGroups = next) }
+        _state.update { it.copy(groups = LayerGroups.build(project.layers, next)) }
     }
 
-    /** 展开集合：偏好里有就用偏好，从没存过（空）按“全部展开”算。 */
+    /** 展开集合：设置里有就用设置，从没存过（空）按“全部展开”算。 */
     private fun expandedFor(layers: List<LayerEntry>): Set<String> =
-        prefs.expandedGroups.ifEmpty { LayerGroups.allExpanded(layers) }
+        _state.value.settings.expandedGroups.ifEmpty { LayerGroups.allExpanded(layers) }
 
     fun setGrouped(grouped: Boolean) {
         _state.update { it.copy(grouped = grouped) }
+        saveUiPreference { it.copy(layersGrouped = grouped) }
+    }
+
+    /**
+     * 界面习惯的落盘（展开状态、分组/平铺）。
+     *
+     * 与图层配置分开：这些是纯界面状态，`layers.json` 里没有对应字段，塞进去等于给桌面端
+     * 添一个它不认识的键（A6 计划 Q18）。
+     */
+    private fun saveUiPreference(transform: (MapSettings) -> MapSettings) {
+        viewModelScope.launch {
+            runCatching { settingsRepository.update(transform) }
+                .onFailure { Timber.w(it, "界面偏好保存失败") }
+        }
     }
 
     fun zoomToAll() {
@@ -381,7 +501,7 @@ class MapViewModel @Inject constructor(
                 val updated = setLayerVisible.run(project, hit.layerId, true)
                 project = updated
                 refreshLayers(updated)
-                persistPrefs()
+                persistPatches(listOf(LayersPatch.SetVisible(hit.layerId.value, true)))
             }
             _state.update {
                 it.copy(
@@ -429,7 +549,6 @@ class MapViewModel @Inject constructor(
             }
             when (val result = importUseCase.run(source) { onImportProgress(it) }) {
                 is ImportResult.Success -> {
-                    prefs = projectRepository.loadPrefs()
                     // 换包后旧历史里的 OID 已经指向另一份数据，撤销会删错要素
                     editRepository.clearHistory()
                     applyProject(result.state)
@@ -502,16 +621,18 @@ class MapViewModel @Inject constructor(
         _state.update { it.copy(unavailableNotice = null) }
     }
 
-    /** 进后台时保存视点与偏好。 */
+    /** 进后台时保存视点与当前选中（都写回 layers.json，它是图层配置的唯一来源）。 */
     fun saveState() {
         viewModelScope.launch {
             runCatching {
-                prefs = saveViewpoint.run(
-                    base = prefs,
-                    entries = project.layers,
-                    expandedGroups = prefs.expandedGroups,
-                    selectedIndex = _state.value.selectedIndex,
-                )
+                mapRepository.currentViewpoint()?.let { extent ->
+                    projectRepository.applyLayerPatches(
+                        listOf(
+                            LayersPatch.SetViewpoint(extent),
+                            LayersPatch.SetSelectedIndex(_state.value.selectedIndex),
+                        ),
+                    )
+                }
             }.onFailure { Timber.w(it, "保存视点失败") }
         }
     }
@@ -738,19 +859,8 @@ class MapViewModel @Inject constructor(
         _state.update {
             it.copy(
                 layers = updated.layers,
-                groups = LayerGroups.build(updated.layers, prefs.expandedGroups),
+                groups = LayerGroups.build(updated.layers, expandedFor(updated.layers)),
             )
-        }
-    }
-
-    private fun persistPrefs() {
-        viewModelScope.launch {
-            val snapshot = prefs.copy(
-                layers = project.layers.associate { it.id.value to it.visible },
-                selectedIndex = _state.value.selectedIndex,
-            )
-            runCatching { saveViewpoint.save(snapshot) }
-                .onFailure { Timber.w(it, "保存偏好失败") }
         }
     }
 
@@ -777,3 +887,12 @@ private const val VIEWPORT_PUSH_INTERVAL_MS = 200L
 
 /** 导入进度写回界面的最小间隔（毫秒）；换阶段时不受它限制。 */
 private const val IMPORT_PROGRESS_INTERVAL_MS = 100L
+
+
+
+
+
+
+
+
+

@@ -48,6 +48,10 @@ import com.fshake.mapboard.domain.model.ProjectState
 import com.fshake.mapboard.domain.repo.FollowMode
 import com.fshake.mapboard.domain.repo.IdentifyHit
 import com.fshake.mapboard.domain.repo.TrackHit
+import com.fshake.mapboard.contract.color.MbColor
+import com.fshake.mapboard.contract.layers.LabelInfo
+import com.fshake.mapboard.contract.layers.LayerInfo
+import com.fshake.mapboard.contract.layers.SymbolInfo
 import com.fshake.mapboard.domain.style.LabelPlanner
 import com.fshake.mapboard.domain.style.RendererPlanner
 import com.fshake.mapboard.domain.style.SymbolPlanner
@@ -66,6 +70,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
@@ -112,6 +117,9 @@ class MapRuntime @Inject constructor(
 
     /** 最近一次加载的工程状态：地图重建时用它把图层原样搭回来。 */
     private var lastState: ProjectState? = null
+
+    /** 当前图层顺序（`Layers[0]` 在最上层）。重排与重开都按它，不能依赖 `metas` 的插入序。 */
+    private var layerOrder: List<String> = emptyList()
 
     /** 上一次挂载地图视图的 Activity 标识；变了说明是 Activity 重建，要换一张地图。 */
     private var lastSurfaceToken: Int? = null
@@ -207,16 +215,87 @@ class MapRuntime @Inject constructor(
      */
     private fun rebuildMap() {
         val state = lastState ?: return
-        // 旧地图上的图层与底图都属于旧地图，先摘掉再从新地图重建
-        clearLayers()
-        basemapLayer = null
-        mutableMap.value = newMap()
         scope.launch {
-            loadLayers(state)
+            // R1：先试“搬图层”的快路——地数据库、FeatureLayer、已加载状态都原样带走，
+            // 转屏后不重新打开 124 MB 的库、也不重新加载 27 张表；失败了再走整图重建。
+            val moved = moveLayersToNewMap(state)
+            if (!moved) {
+                Timber.w("图层搬迁失败，退回整图重建")
+                hardRebuild(state)
+            }
             rebindSessionAfterRebuild()
             lastViewpoint?.let { zoomToViewpoint(it) }
-            Timber.i("地图已重建：图层 %d 个", state.layers.size)
+            Timber.i("地图已重建：图层 %d 个（搬迁=%s）", state.layers.size, moved)
         }
+    }
+
+    /**
+     * 快路：把现有图层对象从旧地图摘下来挂到新地图上。
+     *
+     * Esri 的图层同一时刻只能属于一张地图，所以必须“先全摘、再全挂”；
+     * 底图在最底层（索引 0），其余按 `layers.json` 的顺序。
+     */
+    private suspend fun moveLayersToNewMap(state: ProjectState): Boolean = withContext(Dispatchers.Main) {
+        runCatching {
+            val old = mutableMap.value
+            val ordered = state.layers.mapNotNull { layers[it.id.value] }
+            val base = basemapLayer
+            (listOfNotNull(base) + ordered).forEach { layer ->
+                old.operationalLayers.remove(layer)
+            }
+            val fresh = newMap()
+            // 与 loadLayers 同一口径：倒序追加后把底图放回索引 0（索引 0 是最下层）
+            ordered.asReversed().forEach { fresh.operationalLayers.add(it) }
+            base?.let { fresh.operationalLayers.add(0, it) }
+            mutableMap.value = fresh
+        }.isSuccess
+    }
+
+    /**
+     * 临时关掉地数据库（关掉 Esri 句柄），执行 [block]，再按上次加载的工程把图层接回来。
+     *
+     * 导出 `.mbmpkg` 必须走这条路：库开着的时候 `-wal`/`-shm` 里可能有没 checkpoint 的改动，
+     * 直接拷主库文件会导出一份“看起来正常、桌面端却缺数据”的包。
+     * 返回 false 表示当前没有已加载的工程（调用方应提示“先导入地图包”）。
+     */
+    suspend fun withGeodatabaseClosed(block: suspend () -> Unit): Boolean {
+        val state = lastState ?: return false
+        // 重开时要还原“现在的”显隐/样式/顺序：`lastState` 只记录进工程那一刻，
+        // 本次会话改过的东西都在 `metas` 里（并已写进 layers.json），所以在这里合成一份
+        val current = state.copy(layers = currentEntries(state.layers))
+        val base = basemapLayer
+        clearLayers()
+        // clearLayers 只摘要素层，底图还在 operationalLayers 里；不先摘掉，重开时它会落到最上层
+        base?.let { runCatching { arcGISMap.operationalLayers.remove(it) } }
+        try {
+            block()
+        } finally {
+            loadLayers(current)
+            // 底图对象留着：`basemapLayer` 置空会让之后的换底图叠第二层、重排也找不回它
+            base?.let {
+                basemapLayer = it
+                arcGISMap.operationalLayers.add(0, it)
+            }
+            rebindSessionAfterRebuild()
+            lastViewpoint?.let { zoomToViewpoint(it) }
+        }
+        return true
+    }
+
+    /** 按当前顺序取出生效中的图层配置（`metas` 里的副本才是含本次改动的）。 */
+    private fun currentEntries(fallback: List<LayerEntry>): List<LayerEntry> {
+        val ordered = layerOrder.mapNotNull { metas[it] }
+        return if (ordered.size == fallback.size) ordered else fallback
+    }
+
+    /** 退路：关库、清空、整图重建（旧逻辑，保留给“图层搬不动”的情况）。 */
+    private suspend fun hardRebuild(state: ProjectState) {
+        clearLayers()
+        basemapLayer = null
+        withContext(Dispatchers.Main) {
+            mutableMap.value = newMap()
+        }
+        loadLayers(state)
     }
 
     /**
@@ -361,6 +440,7 @@ class MapRuntime @Inject constructor(
     suspend fun loadLayers(state: ProjectState): List<LayerEntry> {
         // 地图重建（视图重复挂载）时要用这份状态把图层搭回来
         lastState = state
+        layerOrder = state.layers.map { it.id.value }
         clearLayers()
         val database = File(paths.geodatabase.absolutePath)
         if (!database.isFile) {
@@ -416,6 +496,28 @@ class MapRuntime @Inject constructor(
                 loadLayer(entry)
             }
         }
+    }
+
+    /**
+     * 按给定顺序重排地图图层。
+     *
+     * Esri 按“添加到地图”的先后绘制，改顺序只能整组重建：先全部移出，再按新顺序挂回去。
+     * 只动顺序、不重载数据——图层对象还是原来那些。
+     */
+    suspend fun applyLayerOrder(ids: List<LayerId>) = withContext(Dispatchers.Main) {
+        val map = arcGISMap ?: return@withContext
+        val ordered = ids.mapNotNull { layers[it.value] }
+        if (ordered.isEmpty()) {
+            return@withContext
+        }
+        val layersNow = map.operationalLayers
+        layersNow.removeAll(layersNow.toList())
+        // 记住新顺序：导出期间关库重开、转屏搬图层都要按它还原，不能退回 metas 的插入序
+        layerOrder = ordered.map { it.id }
+        // 口径与 loadLayers 一致：`Layers[0]` 是最上层，所以倒序追加、最后把底图塞回索引 0。
+        // 早先这里顺序追加，导致拖动一次图层顺序就整体翻转、底图还从地图上掉了下来。
+        ordered.asReversed().forEach { layer -> layersNow.add(layer) }
+        basemapLayer?.let { base -> layersNow.add(0, base) }
     }
 
     suspend fun zoomToLayer(id: LayerId): Boolean {
@@ -932,9 +1034,15 @@ class MapRuntime @Inject constructor(
         }
         locationDisplay = display
         display.dataSource = dataSource
+        applyLocationSymbols(display)
         display.showLocation = true
         display.showAccuracy = true
-        display.useCourseSymbolOnMovement = true
+        // 圆点不再在“朝向箭头/圆点”之间切换：用户 2026-12-06 反馈这会闪，箭头只在导航模式有意义
+        display.useCourseSymbolOnMovement = false
+        // 与 MAUI 原版一致（MapBoard.MAUI/Mapping/MainMapView.cs 的 169~170 行）：跟随则逐帧跟，
+        // 不是等圆点走到视野半径边缘才整屏跳一次
+        display.wanderExtentFactor = 0f
+        display.navigationPointHeightFactor = NAVIGATION_POINT_HEIGHT_FACTOR
         // autoPanMode 是只读的 StateFlow：订阅它才能知道 SDK 是否自己退出了跟随
         followJob?.cancel()
         followJob = scope.launch {
@@ -973,6 +1081,45 @@ class MapRuntime @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * 把蓝点、朝向箭头、精度圈一起放大到默认值的 [LOCATION_SYMBOL_SCALE] 倍。
+     *
+     * 读 SDK 当前的默认符号再等比放大，而不是写死尺寸：默认值随 SDK 版本与屏幕密度变化，
+     * 写死会出现“这个版本大了、下个版本又小了”。用户 2026-12-06 要求比现版本大 0.5 倍。
+     *
+     * 三个符号一起放大是必须的：只放圆点、不放箭头，切换时尺寸会突变；精度圈不放，
+     * 圈和点的大小关系会反过来说话。
+     */
+    private fun applyLocationSymbols(display: LocationDisplay) {
+        (display.defaultSymbol as? SimpleMarkerSymbol)?.let { marker ->
+            display.defaultSymbol = SimpleMarkerSymbol(
+                marker.style,
+                marker.color,
+                marker.size * LOCATION_SYMBOL_SCALE,
+            ).apply {
+                marker.outline?.let { outline = it }
+            }
+        }
+        (display.courseSymbol as? SimpleMarkerSymbol)?.let { marker ->
+            display.courseSymbol = SimpleMarkerSymbol(
+                marker.style,
+                marker.color,
+                marker.size * LOCATION_SYMBOL_SCALE,
+            ).apply {
+                marker.outline?.let { outline = it }
+            }
+        }
+        (display.accuracySymbol as? SimpleFillSymbol)?.let { fill ->
+            display.accuracySymbol = SimpleFillSymbol(
+                fill.style,
+                fill.color,
+                (fill.outline as? SimpleLineSymbol)?.let { line ->
+                    SimpleLineSymbol(line.style, line.color, line.width * LOCATION_SYMBOL_SCALE)
+                },
+            )
         }
     }
 
@@ -1202,6 +1349,73 @@ class MapRuntime @Inject constructor(
         return null
     }
 
+    /**
+     * 改一个图层的符号颜色（[key] 为空改默认符号，否则改该分类值的符号）。
+     *
+     * 直接改 `layer.renderer` 是不行的：Esri 的渲染器是只读对象，改完要整份重建，
+     * 所以这里改的是我们的配置副本（`LayerEntry.info`）再走一次 [applyStyle]。
+     */
+    fun setSymbolColor(id: LayerId, argb: Int, key: String?) {
+        restyle(id) { info ->
+            val color = MbColor(argb)
+            val renderer = info.renderer
+            if (key == null) {
+                val symbol = (renderer.defaultSymbol ?: SymbolInfo()).copy(
+                    fillColor = color,
+                    lineColor = color,
+                )
+                info.copy(renderer = renderer.copy(defaultSymbol = symbol))
+            } else {
+                val symbols = renderer.symbols.toMutableMap()
+                symbols[key] = (symbols[key] ?: SymbolInfo()).copy(fillColor = color, lineColor = color)
+                info.copy(renderer = renderer.copy(symbols = symbols))
+            }
+        }
+    }
+
+    /**
+     * 改标注：开关、字段、字号。关标注就是清空 `labels`，与桌面写盘口径一致。
+     *
+     * 打开标注但既没选字段、也没有旧表达式时**保持原配置**：硬写一条空表达式会变成
+     * `Labels: []`，而界面开关停在“开”，两边对不上（复核指出）。
+     */
+    fun setLabels(id: LayerId, enabled: Boolean, field: String?, fontSize: Double?) {
+        restyle(id) { info ->
+            if (!enabled) {
+                info.copy(labels = emptyList())
+            } else {
+                val base = info.labels.firstOrNull()
+                val expression = field?.let { "\$feature.$it" } ?: base?.expression
+                if (expression.isNullOrBlank()) {
+                    info
+                } else {
+                    info.copy(
+                        labels = listOf(
+                            (base ?: LabelInfo()).copy(
+                                expression = expression,
+                                fontSize = fontSize ?: base?.fontSize ?: LabelInfo().fontSize,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 当前生效的图层配置副本（改完样式后界面要拿它刷新面板）。 */
+    fun infoFor(id: LayerId): LayerInfo? = metas[id.value]?.info
+
+    /** 统一的“改配置再重建样式”入口；图层不存在时静默跳过。 */
+    private fun restyle(id: LayerId, transform: (LayerInfo) -> LayerInfo) {
+        val entry = metas[id.value] ?: return
+        val layer = layers[id.value] ?: return
+        val updated = entry.copy(info = transform(entry.info))
+        metas[id.value] = updated
+        scope.launch {
+            withContext(Dispatchers.Main) { applyStyle(updated, layer) }
+        }
+    }
+
     private fun applyStyle(entry: LayerEntry, layer: FeatureLayer) {
         val kind = EsriGeometryKind.of(layer.featureTable?.geometryType)
         try {
@@ -1292,7 +1506,7 @@ class MapRuntime @Inject constructor(
         const val TOLERANCE_MIN_METERS = 1.0
         const val LOAD_TIMEOUT_MILLIS = 5_000L
         const val DEFAULT_PADDING = 32.0
-        const val SUMMARY_FIELD_COUNT = 3
+        const val SUMMARY_FIELD_COUNT = 20
         const val WEB_MERCATOR_WKID = 102100
 
         /** WGS84 的 wkid：轨迹点与 GPX 都用它。 */
@@ -1303,6 +1517,16 @@ class MapRuntime @Inject constructor(
 
         /** 蓝点定位日志的抽样间隔：每秒一颗，每 30 颗记一行就足够看出“有没有在动”。 */
         const val BLUE_DOT_LOG_EVERY = 30L
+
+        /**
+         * 蓝点符号的放大倍数。
+         *
+         * 用户 2026-12-06 要求“比现版本大 0.5 倍”，三个符号（圆点、朝向、精度圈）一起等比放大。
+         */
+        const val LOCATION_SYMBOL_SCALE = 1.5f
+
+        /** 导航模式里蓝点的高度比例：0.4 = 偏下 40%，与 MAUI 原版一致。 */
+        const val NAVIGATION_POINT_HEIGHT_FACTOR = 0.4f
 
         /** 轨迹叠加层的固定名字：诊断与截图对比时按它认层。 */
         const val TRACK_OVERLAY_ID = "track"
@@ -1321,3 +1545,16 @@ class MapRuntime @Inject constructor(
 
 /** `Iterator` 没有现成的“取第一个”，又不值得为它引序列。 */
 private fun <T> Iterator<T>.nextOrNull(): T? = if (hasNext()) next() else null
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -440,6 +440,12 @@ class GeometryEditSession(
             // 若把它写进草稿，旋转后就没东西可恢复了（2026-12-06 实测）
             lastSnapshotJson = json
             draftJson = json
+        } else if (editor != null && draftJson != null) {
+            // 编辑器还在、几何却是 null：这是用户把顶点全删光了（A5 遗留风险 R2）。
+            // 此时不能保留旧草稿，否则旋转后会把已经撤销掉的那一笔又画回来。
+            // 编辑器不在（attach(null)）的那条路走上面的分支，草稿原样保留。
+            lastSnapshotJson = null
+            draftJson = null
         }
         if (!geometryChanged) {
             return

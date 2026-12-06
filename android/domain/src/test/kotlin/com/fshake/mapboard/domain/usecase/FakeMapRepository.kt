@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** 记录调用、返回固定结果的测试替身。 */
 class FakeMapRepository : MapRepository {
     val visibleCalls = mutableListOf<Pair<String, Boolean>>()
+    val orderCalls = mutableListOf<List<LayerId>>()
+    val colorCalls = mutableListOf<Triple<String, Int, String?>>()
+    val labelCalls = mutableListOf<String>()
     val zoomLayerCalls = mutableListOf<String>()
     val zoomByCalls = mutableListOf<Double>()
     val maxScaleCalls = mutableListOf<Double>()
@@ -42,6 +45,20 @@ class FakeMapRepository : MapRepository {
     override fun setLayerVisible(id: LayerId, visible: Boolean) {
         visibleCalls += id.value to visible
     }
+
+    override suspend fun applyLayerOrder(ids: List<LayerId>) {
+        orderCalls += listOf(ids)
+    }
+
+    override fun setSymbolColor(id: LayerId, argb: Int, key: String?) {
+        colorCalls += Triple(id.value, argb, key)
+    }
+
+    override fun setLabels(id: LayerId, enabled: Boolean, field: String?, fontSize: Double?) {
+        labelCalls += id.value
+    }
+
+    override fun layerInfo(id: LayerId): com.fshake.mapboard.contract.layers.LayerInfo? = null
 
     override suspend fun zoomToLayer(id: LayerId): Boolean {
         zoomLayerCalls += id.value
@@ -133,3 +150,6 @@ internal fun testEntry(id: String, visible: Boolean, group: String? = null) = La
     info = LayerInfo(sourceName = id, name = id, group = group),
     visible = visible,
 )
+
+
+

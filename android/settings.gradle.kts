@@ -18,3 +18,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "mapboard-android"
 include(":contract", ":domain", ":data", ":app")
+include(":baselineprofile")
+

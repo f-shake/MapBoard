@@ -87,6 +87,48 @@ class TrackViewModelTest {
     }
 
     @Test
+    fun startupPromptFlagsLeftoverSession() {
+        // D11：进地图页就查一次，用户不必先进轨迹抽屉才知道有半截轨迹
+        val f = Fixture()
+        f.repository.unfinished = trackSession(id = 9, status = TrackStatus.RECORDING, pointCount = 12)
+        f.repository.sessions = listOf(f.repository.unfinished!!)
+        val vm = f.viewModel()
+
+        vm.promptLeftoverAtStartup()
+
+        assertTrue(vm.state.value.leftoverPrompt)
+        assertEquals(9L, vm.state.value.leftover?.id)
+    }
+
+
+    @Test
+    fun dismissingStartupPromptKeepsLeftover() {
+        val f = Fixture()
+        f.repository.unfinished = trackSession(id = 9, status = TrackStatus.RECORDING)
+        f.repository.sessions = listOf(f.repository.unfinished!!)
+        val vm = f.viewModel()
+        vm.promptLeftoverAtStartup()
+
+        vm.dismissLeftoverPrompt()
+
+        assertFalse(vm.state.value.leftoverPrompt)
+        assertEquals(9L, vm.state.value.leftover?.id)
+    }
+
+    @Test
+    fun resumeTrackByIdDelegatesToRepository() {
+        // D3 续记：界面按行点“继续记录”时必须带上那一行的 id，
+        // 而不是去续“最后一个未结束会话”（仓库里那条分支走的是 resume()）
+        val f = Fixture()
+        f.repository.resumeResult = TrackStartResult.Started
+        val vm = f.viewModel()
+
+        vm.resumeTrack(42L)
+
+        assertEquals(1, f.repository.resumeByIdCalls, "应按 id 续记一次")
+    }
+
+    @Test
     fun startSuccessMovesToRecordingAndLaunchesService() {
         val f = Fixture()
         f.repository.recordingSession = trackSession(id = 3, status = TrackStatus.RECORDING)
@@ -264,7 +306,7 @@ class TrackViewModelTest {
     }
 
     @Test
-    fun recordingAppendsAcceptedPointsWithSpeedLevel() {
+    fun recordingAppendsAcceptedPointsWithSingleColorLevel() {
         val f = Fixture()
         f.repository.recordingSession = trackSession(id = 8, status = TrackStatus.RECORDING)
         val vm = f.viewModel()
@@ -277,11 +319,12 @@ class TrackViewModelTest {
         val appended = f.map.appendedPoints.single()
         assertEquals(accepted.latitude, appended.first.latitude, 1e-9)
         assertEquals(accepted.longitude, appended.first.longitude, 1e-9)
-        assertTrue(appended.second in 0 until 32, "色级必须落在 32 级之内")
+        // 记录中不按速度上色（Q22A/Q23A）：所有点都用同一个最慢端色级
+        assertEquals(0, appended.second, "记录中的点一律用同一个色级")
         assertFalse(f.map.appendedSegments.single(), "同一分段内不该断线")
 
         f.repository.stats.value = TrackStats.Empty.copy(pointCount = 1, currentSpeedMps = 2.0)
-        assertNotNull(vm.state.value.legendRange, "有速度样本后图例要给出两端 km/h")
+        assertNull(vm.state.value.legendRange, "记录中不显示速度图例")
     }
 
     @Test
@@ -604,6 +647,7 @@ private class FakeTrackRepository : TrackRepository {
     var startCalls = 0
     var stopCalls = 0
     var resumeCalls = 0
+    var resumeByIdCalls = 0
     var finishCalls = 0
     val deleteCalls = mutableListOf<Long>()
     val loadCalls = mutableListOf<Long>()
@@ -625,6 +669,11 @@ private class FakeTrackRepository : TrackRepository {
             session.value = TrackSessionState.Idle
         }
         return stopResult
+    }
+
+    override suspend fun resume(id: Long): TrackStartResult {
+        resumeByIdCalls += 1
+        return resume()
     }
 
     override suspend fun resume(): TrackStartResult {
@@ -751,6 +800,14 @@ private class FakeMapRepository : MapRepository {
 
     override fun setLayerVisible(id: LayerId, visible: Boolean) = unsupported()
 
+    override suspend fun applyLayerOrder(ids: List<LayerId>) = unsupported()
+
+    override fun setSymbolColor(id: LayerId, argb: Int, key: String?) = unsupported()
+
+    override fun setLabels(id: LayerId, enabled: Boolean, field: String?, fontSize: Double?) = unsupported()
+
+    override fun layerInfo(id: LayerId): com.fshake.mapboard.contract.layers.LayerInfo? = null
+
     override suspend fun zoomToLayer(id: LayerId): Boolean = unsupported()
 
     override suspend fun zoomToVisibleLayers(): Boolean = unsupported()
@@ -823,3 +880,9 @@ private fun sample(
     timeUtc = Instant.parse("2026-12-05T06:30:14Z"),
     provider = "gps",
 )
+
+
+
+
+
+

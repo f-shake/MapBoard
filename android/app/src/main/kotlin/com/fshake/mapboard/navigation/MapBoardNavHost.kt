@@ -48,7 +48,8 @@ fun MapBoardNavHost(
     ) {
         composable<MapRoute> { entry ->
             MapScreen(
-                onOpenSettings = { navController.navigate(SettingsRoute) },
+                // 设置不再是路由：它在 MapScreen 里以全屏覆盖层出现，地图不离开组合
+                onOpenDiagnostics = { navController.navigate(DiagnosticsRoute) },
                 onOpenAttributeTable = { layerId, layerName ->
                     navController.navigate(AttributeTableRoute(layerId, layerName))
                 },
@@ -57,12 +58,6 @@ fun MapBoardNavHost(
         }
         composable<DiagnosticsRoute> {
             DiagnosticsScreen(onBack = { navController.popBackStack() })
-        }
-        composable<SettingsRoute> {
-            SettingsScreen(
-                onBack = { navController.popBackStack() },
-                onOpenDiagnostics = { navController.navigate(DiagnosticsRoute) },
-            )
         }
         composable<AttributeTableRoute> {
             AttributeTableScreen(

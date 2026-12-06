@@ -151,8 +151,13 @@ class GpxFileWriterTest {
         assertTrue(blocker.mkdirs(), "准备目标占位目录")
         File(blocker, "keep.txt").writeText("x")
 
+        // 至少两个点才进得了写入路径（少于两个点是另一道闸，见上面那条用例）
+        val twoPoints = listOf(
+            point(1, 29.8, 121.5, START),
+            point(2, 29.8005, 121.5005, START.plusSeconds(5)),
+        )
         assertThrows(IOException::class.java) {
-            runBlocking { writer.write(session(name = name), emptyList(), TrackStats.Empty) }
+            runBlocking { writer.write(session(name = name), twoPoints, statsOf(twoPoints)) }
         }
         assertTrue(temporaryFiles().isEmpty(), "失败后不能留下临时文件，实际 ${temporaryFiles().map { it.name }}")
         assertNotNull(blocker.listFiles()?.firstOrNull(), "占位目录里的内容不应被误删")
@@ -180,6 +185,19 @@ class GpxFileWriterTest {
         point(3, 30.1236567, 120.7654321, START.plusSeconds(5)),
     )
 
+    @Test
+    fun `fewer than two points never writes a file`() = runBlocking {
+        // 用户 2026-12-06 反馈：0 个点或 1 个点也生成了 GPX。
+        // 这里守的是最后一道闸：写文件这一层就不接受少于两个点。
+        val session = session()
+        val onePoint = listOf(point(1, 29.8, 121.5, START))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { writer.write(session, onePoint, statsOf(onePoint)) }
+        }
+        assertFalse(paths.gpxFile(session.name).exists(), "不该留下空 GPX")
+    }
+
     private fun point(seq: Int, latitude: Double, longitude: Double, timeUtc: Instant): TrackPoint =
         TrackPoint(
             seq = seq,
@@ -202,3 +220,5 @@ class GpxFileWriterTest {
         val START: Instant = Instant.parse("2026-12-05T06:30:12.123Z")
     }
 }
+
+

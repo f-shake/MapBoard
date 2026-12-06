@@ -46,6 +46,9 @@ class SettingsStore(private val file: File) {
                 "mps" -> SpeedUnit.METERS_PER_SECOND
                 else -> MapSettings.DEFAULT.speedUnit
             },
+            snappingEnabled = bool(root, "snappingEnabled") ?: MapSettings.DEFAULT.snappingEnabled,
+            expandedGroups = stringSet(root["expandedGroups"]) ?: MapSettings.DEFAULT.expandedGroups,
+            layersGrouped = bool(root, "layersGrouped") ?: MapSettings.DEFAULT.layersGrouped,
         )
     }
 
@@ -57,6 +60,11 @@ class SettingsStore(private val file: File) {
         merged["tileCacheLimitMb"] = JsonPrimitive(settings.tileCacheLimitMb)
         merged["maxScale"] = JsonPrimitive(settings.maxScale)
         merged["onlyHighAccuracySource"] = JsonPrimitive(settings.onlyHighAccuracySource)
+        merged["snappingEnabled"] = JsonPrimitive(settings.snappingEnabled)
+        merged["layersGrouped"] = JsonPrimitive(settings.layersGrouped)
+        merged["expandedGroups"] = buildJsonArray {
+            settings.expandedGroups.forEach { add(JsonPrimitive(it)) }
+        }
         merged["speedUnit"] = JsonPrimitive(
             if (settings.speedUnit == SpeedUnit.METERS_PER_SECOND) "mps" else "kmh",
         )
@@ -128,6 +136,12 @@ class SettingsStore(private val file: File) {
 
     private fun double(root: JsonObject, key: String): Double? =
         (root[key] as? JsonPrimitive)?.content?.toDoubleOrNull()
+
+    /** 字符串数组；缺键或元素不是字符串时返回 null（按“没存过”处理）。 */
+    private fun stringSet(element: kotlinx.serialization.json.JsonElement?): Set<String>? {
+        val array = element as? JsonArray ?: return null
+        return array.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.toSet()
+    }
 
     private companion object {
         const val VERSION = 1

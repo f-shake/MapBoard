@@ -29,6 +29,15 @@ data class MapSettings(
      * 吸附源只取可见且允许捕捉的图层，见 A5 计划 §2.4。
      */
     val snappingEnabled: Boolean = true,
+    /**
+     * 图层面板里哪些分组是展开的。
+     *
+     * 纯界面习惯，不是图层配置：`layers.json` 里没有这个字段，塞进去等于给桌面端添一个
+     * 它不认识的键（A6 计划 Q18）。
+     */
+    val expandedGroups: Set<String> = setOf(LayerGroups.UNGROUPED),
+    /** 图层面板用“按分组”还是“按顺序”平铺；同样是界面习惯。 */
+    val layersGrouped: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_MB: Int = 512

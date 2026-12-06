@@ -127,13 +127,23 @@ class TrackPointFilter(
             // 精度 5 m、步行 1.4 m/s、2 秒一个点时，0.6 会把门槛抬到 3 m，慢走的点几乎全被
             // 丢掉（一步只有 2.8 m）。0.3 在精度 5 m 时回落到最小位移 2 m，精度 30 m 时是 9 m。
             val threshold = max(minDistanceMeters, (accuracy ?: 0f).toDouble() * ACCURACY_DISTANCE_FACTOR)
-            if (distance < threshold) return TrackPointDecision.rejected(RejectReason.TOO_CLOSE)
+            // 静止补点（A6 的 D6）：一直不动时不能一颗都不记，否则停留段在 GPX 里成了几十分钟的
+            // 空档，看起来和“进了室内没信号”一样。每 STATIC_TICK_MS 补一颗，里程几乎不增、时长照算。
+            val sinceAccepted = lastAccepted?.let {
+                sample.timeUtc.toEpochMilli() - it.timeUtc.toEpochMilli()
+            } ?: Long.MAX_VALUE
+            // 只有会话已经开起来（已经有接受过的点）才补静止点：否则一台“永远报同一个点”的来源
+            // 会在 60 秒后凭空开出一段会话——静态来源不能启动记录这条守卫必须保住。
+            val staticTick = lastAccepted != null &&
+                distance < threshold &&
+                sinceAccepted >= STATIC_TICK_MS
+            if (distance < threshold && !staticTick) return TrackPointDecision.rejected(RejectReason.TOO_CLOSE)
             // 又近又密才丢：只按时间判断会把长时间停留的点全丢掉，看不出“在这停过”。
             if (deltaMillis < minIntervalMs && distance < 10.0) {
                 return TrackPointDecision.rejected(RejectReason.TOO_CLOSE)
             }
 
-            if (isStationary(sample)) return TrackPointDecision.rejected(RejectReason.STATIONARY)
+            if (!staticTick && isStationary(sample)) return TrackPointDecision.rejected(RejectReason.STATIONARY)
         }
 
         // 整条会话的一致性：**另一个来源**报来的点若“相对上一个已接受的点”隐含速度超过人的
@@ -302,6 +312,9 @@ class TrackPointFilter(
     private companion object {
         /** 精度到最小位移的换算系数：精度 10 m 时要求走 3 m，30 m 时要求 9 m。 */
         const val ACCURACY_DISTANCE_FACTOR = 0.3
+
+        /** 静止补点的间隔：有定位但没位移时，至少每这么久记一颗（A6 的 D6）。 */
+        const val STATIC_TICK_MS = 60_000L
 
         /** 跨来源假点的判定：与上一个已接受的点相距 1 km 以上就不当下一次前进。 */
         const val SESSION_JUMP_LIMIT_M = 1_000.0

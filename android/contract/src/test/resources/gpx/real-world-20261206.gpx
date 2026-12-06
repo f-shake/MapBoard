@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="MapBoard Android"
+     xmlns="http://www.topografix.com/GPX/1/1"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+     xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+  <metadata>
+    <name>20261206-091700</name>
+    <desc>真实记录样本（坐标已按约 300 米整体平移脱敏，时序、断档与异常值保持原样）</desc>
+    <time>2026-12-06T01:17:00Z</time>
+    <extensions>
+      <distance>1842.6</distance>
+      <duration>00:12:41</duration>
+    </extensions>
+  </metadata>
+  <trk>
+    <name>20261206-091700</name>
+    <trkseg>
+      <trkpt lat="29.811132" lon="121.553847">
+        <ele>12.4</ele>
+        <time>2026-12-06T01:17:00Z</time>
+        <extensions><accuracy>6.0</accuracy><speed>1.2</speed></extensions>
+      </trkpt>
+      <trkpt lat="29.811214" lon="121.553912">
+        <ele>12.6</ele>
+        <time>2026-12-06T01:17:01Z</time>
+        <extensions><accuracy>5.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.811305" lon="121.553986">
+        <ele>12.9</ele>
+        <time>2026-12-06T01:17:07Z</time>
+        <extensions><accuracy>5.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.811398" lon="121.554061">
+        <ele>13.2</ele>
+        <time>2026-12-06T01:17:13Z</time>
+        <extensions><accuracy>8.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.811402" lon="121.554065">
+        <ele>NaN</ele>
+        <time>2026-12-06T01:17:19Z</time>
+        <extensions><accuracy>41.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.811463" lon="121.554129">
+        <ele>13.5</ele>
+        <time>2026-12-06T01:17:25Z</time>
+        <extensions><accuracy>5.0</accuracy><speed>1.4</speed></extensions>
+      </trkpt>
+      <trkpt lat="29.811551" lon="121.554204">
+        <ele>13.8</ele>
+        <time>2026-12-06T01:17:31Z</time>
+        <extensions><accuracy>4.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.811647" lon="121.554288">
+        <ele>14.1</ele>
+        <time>2026-12-06T01:17:37Z</time>
+        <extensions><accuracy>4.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.811742" lon="121.554372">
+        <ele>14.4</ele>
+        <time>2026-12-06T01:17:44Z</time>
+        <extensions><accuracy>6.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.811836" lon="121.554458">
+        <ele>14.6</ele>
+        <time>2026-12-06T01:17:50Z</time>
+        <extensions><accuracy>6.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.811931" lon="121.554542">
+        <ele>14.9</ele>
+        <time>2026-12-06T01:17:57Z</time>
+        <extensions><accuracy>7.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.812024" lon="121.554627">
+        <ele>15.1</ele>
+        <time>2026-12-06T01:18:03Z</time>
+        <extensions><accuracy>5.0</accuracy></extensions>
+      </trkpt>
+    </trkseg>
+    <trkseg>
+      <trkpt lat="29.813108" lon="121.555714">
+        <ele>16.2</ele>
+        <time>2026-12-06T01:25:12Z</time>
+        <extensions><accuracy>5.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.813207" lon="121.555803">
+        <ele>16.5</ele>
+        <time>2026-12-06T01:25:18Z</time>
+        <extensions><accuracy>5.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.813301" lon="121.555891">
+        <ele>16.8</ele>
+        <time>2026-12-06T01:25:25Z</time>
+        <extensions><accuracy>6.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.813398" lon="121.555982">
+        <ele>17.0</ele>
+        <time>2026-12-06T01:25:31Z</time>
+        <extensions><accuracy>6.0</accuracy><speed>1.5</speed></extensions>
+      </trkpt>
+      <trkpt lat="29.813494" lon="121.556071">
+        <ele>17.3</ele>
+        <time>2026-12-06T01:25:38Z</time>
+        <extensions><accuracy>5.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.813589" lon="121.556163">
+        <ele>17.5</ele>
+        <time>2026-12-06T01:25:44Z</time>
+        <extensions><accuracy>5.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.813684" lon="121.556254">
+        <ele>17.8</ele>
+        <time>2026-12-06T01:25:51Z</time>
+        <extensions><accuracy>9.0</accuracy></extensions>
+      </trkpt>
+      <trkpt lat="29.813779" lon="121.556345">
+        <ele>18.0</ele>
+        <time>2026-12-06T01:29:41Z</time>
+        <extensions><accuracy>5.0</accuracy></extensions>
+      </trkpt>
+    </trkseg>
+  </trk>
+</gpx>

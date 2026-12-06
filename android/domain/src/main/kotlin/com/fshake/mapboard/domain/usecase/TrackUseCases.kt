@@ -38,7 +38,9 @@ class StopTrackUseCase(private val repository: TrackRepository) {
 
 /** 续记未结束的会话。 */
 class ResumeTrackUseCase(private val repository: TrackRepository) {
-    suspend fun run(): TrackStartResult = repository.resume()
+    /** [id] 为空 = 接着崩溃留下的未结束会话；否则是用户主动挑的一条历史轨迹。 */
+    suspend fun run(id: Long? = null): TrackStartResult =
+        if (id == null) repository.resume() else repository.resume(id)
 }
 
 /** 结束未结束的会话（不继续记），收尾并生成文件。 */

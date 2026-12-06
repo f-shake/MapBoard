@@ -32,6 +32,7 @@ class FeatureRepositoryImpl @Inject constructor(
         layerId: LayerId,
         pageIndex: Int,
         pageSize: Int,
+        where: String?,
     ): AttributePageResult {
         val entry = runtime.entries()[layerId.value]
             ?: return AttributePageResult.Failed(ProjectError.TableMissing(layerId.value))
@@ -45,11 +46,14 @@ class FeatureRepositoryImpl @Inject constructor(
             }
         }
 
-        val total = table.queryFeatureCount(QueryParameters()).getOrElse { error ->
+        val total = table.queryFeatureCount(
+            QueryParameters().apply { if (where != null) whereClause = where },
+        ).getOrElse { error ->
             return AttributePageResult.Failed(ProjectError.AttributeQueryFailed(error.message ?: "计数失败"))
         }
         val page = AttributePaging.clampPage(pageIndex, total, pageSize)
         val params = QueryParameters().apply {
+            if (where != null) whereClause = where
             resultOffset = AttributePaging.offset(page, pageSize)
             maxFeatures = pageSize
             returnGeometry = false
@@ -81,3 +85,4 @@ class FeatureRepositoryImpl @Inject constructor(
     override suspend fun featureExtent(layerId: LayerId, objectId: Long): MapViewExtent? =
         runtime.featureExtent(layerId, objectId)
 }
+

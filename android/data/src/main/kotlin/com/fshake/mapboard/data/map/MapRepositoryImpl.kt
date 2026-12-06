@@ -12,6 +12,7 @@ import com.fshake.mapboard.contract.layers.MapViewExtent
 import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.model.GeoPoint
 import com.fshake.mapboard.domain.model.LayerEntry
+import com.fshake.mapboard.contract.layers.LayerInfo
 import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.LocationSample
 import com.fshake.mapboard.domain.model.MeasureState
@@ -23,6 +24,7 @@ import com.fshake.mapboard.domain.repo.LocationSource
 import com.fshake.mapboard.domain.repo.MapRepository
 import com.fshake.mapboard.domain.repo.TrackHit
 import com.fshake.mapboard.domain.repo.TrackRepository
+import com.fshake.mapboard.domain.track.BestFixFilter
 import com.fshake.mapboard.domain.track.TrackMath
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -160,6 +162,20 @@ class MapRepositoryImpl @Inject constructor(
         runtime.setVisible(id, visible)
     }
 
+    override suspend fun applyLayerOrder(ids: List<LayerId>) {
+        runtime.applyLayerOrder(ids)
+    }
+
+    override fun setSymbolColor(id: LayerId, argb: Int, key: String?) {
+        runtime.setSymbolColor(id, argb, key)
+    }
+
+    override fun setLabels(id: LayerId, enabled: Boolean, field: String?, fontSize: Double?) {
+        runtime.setLabels(id, enabled, field, fontSize)
+    }
+
+    override fun layerInfo(id: LayerId): LayerInfo? = runtime.infoFor(id)
+
     override suspend fun zoomToLayer(id: LayerId): Boolean = runtime.zoomToLayer(id)
 
     override suspend fun zoomToVisibleLayers(): Boolean = runtime.zoomToVisibleLayers()
@@ -285,6 +301,18 @@ internal class LocationDisplayBridge(
             DISPLAY_TELEPORT_LIMIT_M
     }
 
+    /**
+     * 蓝点只吃“优选后的修正”（[BestFixFilter]）。
+     *
+     * 上游是记录用的合并流，三路 provider 交替上报，直接喂给 Esri 的 `LocationDisplay` 就会
+     * 出现圆点横跳、精度圈忽大忽小、朝向箭头闪——用户 2026-12-06 在小米14 上看到的正是这个。
+     * 过滤器每收集一次新建一个：display 停止再启动要重新从“没见过的来源”开始判断。
+     */
+    private fun Flow<LocationSample>.selectStableFixes(): Flow<LocationSample> {
+        val pick = BestFixFilter()
+        return filter { sample -> pick.accept(sample) }
+    }
+
     val dataSource: CustomLocationDataSource = CustomLocationDataSource {
         object : CustomLocationDataSource.LocationProvider {
             /**
@@ -297,6 +325,7 @@ internal class LocationDisplayBridge(
              */
             override val locations: Flow<EsriLocation> = location.samples()
                 .dropTeleports()
+                .selectStableFixes()
                 .map { sample -> sample.toEsriLocation() }
                 .catch { error -> Timber.w(error, "定位流中断，蓝点停止更新") }
                 .flowOn(dispatchers.io)
@@ -332,3 +361,5 @@ private fun LocationSample.toEsriLocation(): EsriLocation = EsriLocation.create(
     timeUtc,
     emptyMap<String, Any>(),
 )
+
+

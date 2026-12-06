@@ -1,14 +1,15 @@
 package com.fshake.mapboard.domain.repo
 
+import com.fshake.mapboard.contract.layers.LayersJsonPatcher
 import com.fshake.mapboard.domain.error.ProjectError
 import com.fshake.mapboard.domain.model.GeoPoint
 import com.fshake.mapboard.domain.model.ImportProgress
 import com.fshake.mapboard.domain.model.ImportSource
 import com.fshake.mapboard.domain.model.LayerEntry
+import com.fshake.mapboard.contract.layers.LayerInfo
 import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.MapSettings
 import com.fshake.mapboard.domain.model.ProjectState
-import com.fshake.mapboard.domain.prefs.LayerPrefs
 import com.fshake.mapboard.domain.model.AttributePage
 import com.fshake.mapboard.domain.model.BasemapRef
 import com.fshake.mapboard.domain.model.BasemapSource
@@ -98,9 +99,14 @@ interface ProjectRepository {
         onProgress: (ImportProgress) -> Unit = {},
     ): ImportResult
 
-    suspend fun loadPrefs(): LayerPrefs
-
-    suspend fun savePrefs(prefs: LayerPrefs)
+    /**
+     * 把图层配置的改动写回 `layers.json`。
+     *
+     * 返回是否真的写了盘：文件不存在、或内容与原来一致时返回 false（不产生备份、不写盘）。
+     * 这条通路是“手机也是图层配置的写者”的入口（用户 2026-12-06 裁决），写回细节见
+     * `LayersJsonPatcher`。
+     */
+    suspend fun applyLayerPatches(patches: List<LayersJsonPatcher.Patch>): Boolean
 }
 
 /**
@@ -113,6 +119,27 @@ interface MapRepository {
     suspend fun loadLayers(state: ProjectState): List<LayerEntry>
 
     fun setLayerVisible(id: LayerId, visible: Boolean)
+
+    /**
+     * 按给定顺序重排地图上的图层。
+     *
+     * Esri 按“添加到地图”的顺序绘制，重排必须真的 remove + add；
+     * 顺序本身属于图层配置，写回文件由调用方负责（`layers.json` 的数组次序）。
+     */
+    suspend fun applyLayerOrder(ids: List<LayerId>)
+
+    /**
+     * 改符号颜色：[argb] 是 0xAARRGGBB，[key] 为空改默认符号，否则改该分类值的符号。
+     *
+     * 只改显示，不改数据；写回 `layers.json` 由调用方负责。
+     */
+    fun setSymbolColor(id: LayerId, argb: Int, key: String? = null)
+
+    /** 改标注：开关、字段、字号；[field] 为空时保留原字段。 */
+    fun setLabels(id: LayerId, enabled: Boolean, field: String?, fontSize: Double?)
+
+    /** 样式改完后取回生效的配置副本，界面据此刷新面板（否则抽屉里还是旧值）。 */
+    fun layerInfo(id: LayerId): LayerInfo?
 
     suspend fun zoomToLayer(id: LayerId): Boolean
 
@@ -213,7 +240,18 @@ interface MapRepository {
 
 /** 要素仓储：只读查询与分页。 */
 interface FeatureRepository {
-    suspend fun loadPage(layerId: LayerId, pageIndex: Int, pageSize: Int): AttributePageResult
+    /**
+     * 读一页属性行。
+     *
+     * [where] 是已经翻译好的 where 子句（见 `QueryWhereBuilder`），null 表示不筛。
+     * 筛选与分页在同一处做：条数要跟着筛选走，否则“共 37 条”与翻页会各说各话。
+     */
+    suspend fun loadPage(
+        layerId: LayerId,
+        pageIndex: Int,
+        pageSize: Int,
+        where: String? = null,
+    ): AttributePageResult
 
     suspend fun featureExtent(layerId: LayerId, objectId: Long): MapViewExtent?
 }
@@ -264,3 +302,5 @@ interface BasemapRepository {
 
     suspend fun clearCache(): TileCacheStats
 }
+
+

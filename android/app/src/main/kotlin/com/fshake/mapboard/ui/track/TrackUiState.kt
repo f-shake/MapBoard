@@ -75,6 +75,8 @@ data class TrackUiState(
     val legendRange: ClosedFloatingPointRange<Double>? = null,
     val follow: Boolean = false,
     val leftover: TrackRowUi? = null,
+    /** 启动时发现未完成会话、需要问用户要不要接着记（D11）。 */
+    val leftoverPrompt: Boolean = false,
     val busy: Boolean = false,
     val message: UiText? = null,
     val error: TrackError? = null,

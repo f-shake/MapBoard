@@ -103,6 +103,28 @@ object GpxFormat {
      */
     fun segmentBreak(): String = "\t\t</trkseg>\n\t\t<trkseg>\n"
 
+    /**
+     * 这一颗点前面要不要断开 `<trkseg>`（A6 的 D5）。
+     *
+     * 两种断法必须分开：
+     * - **时间断档**（超过 [SEGMENT_GAP_MILLIS] 没有点）：人在那儿，只是没信号（地铁、隧道、
+     *   地下车库），所以要断段、地图上再补一条灰虚线；
+     * - **换定位来源**（[TrackPoint.startsSegment]）：两个坐标里有一个是错的，也要断段，
+     *   但**不能**画虚线——那会画出一条根本不存在的路径。
+     *
+     * 按“有没有点”判断而不是按“速度为零”判断：站着不动时轨迹仍然连续，语义上不该切段。
+     */
+    fun shouldBreakSegment(previous: TrackPoint, current: TrackPoint): Boolean {
+        if (current.startsSegment) {
+            return true
+        }
+        val gap = current.timeUtc.toEpochMilli() - previous.timeUtc.toEpochMilli()
+        return gap > SEGMENT_GAP_MILLIS
+    }
+
+    /** 时间断档门限：与原版“超过5分钟算断连”一致。 */
+    const val SEGMENT_GAP_MILLIS = 5 * 60 * 1000L
+
     /** 小文件（历史轨迹重存、单测）一次性拼出来；正式导出走流式写。 */
     fun document(name: String, startedAtUtc: Instant, points: List<TrackPoint>, stats: TrackStats): String =
         buildString {

@@ -1,10 +1,8 @@
 package com.fshake.mapboard.domain.usecase
 
+import com.fshake.mapboard.contract.layers.LayersJsonPatcher
 import com.fshake.mapboard.domain.model.ImportProgress
 import com.fshake.mapboard.domain.model.ImportSource
-import com.fshake.mapboard.domain.model.LayerEntry
-import com.fshake.mapboard.domain.prefs.LayerPrefs
-import com.fshake.mapboard.domain.prefs.LayerPrefsMerger
 import com.fshake.mapboard.domain.repo.ImportResult
 import com.fshake.mapboard.domain.repo.MapRepository
 import com.fshake.mapboard.domain.repo.ProjectLoadResult
@@ -52,34 +50,21 @@ class ImportPackageUseCase(
 }
 
 /**
- * 保存视点与偏好。
+ * 保存视点与当前选中。
  *
- * 视点取地图当前范围（拿不到就沿用旧的），并保留工程里已消失的键。
+ * A6 起它们都写回 `layers.json`（图层配置的唯一来源），不再有单独的移动端偏好文件。
  */
 class SaveViewpointUseCase(
     private val projectRepository: ProjectRepository,
     private val mapRepository: MapRepository,
 ) {
-    suspend fun run(
-        base: LayerPrefs,
-        entries: List<LayerEntry>,
-        expandedGroups: Set<String>,
-        selectedIndex: Int,
-    ): LayerPrefs {
-        val viewpoint = mapRepository.currentViewpoint() ?: base.viewpoint
-        val prefs = LayerPrefsMerger.capture(
-            entries = entries,
-            base = base,
-            expandedGroups = expandedGroups,
-            viewpoint = viewpoint,
-            selectedIndex = selectedIndex,
+    suspend fun run(selectedIndex: Int): Boolean {
+        val viewpoint = mapRepository.currentViewpoint() ?: return false
+        return projectRepository.applyLayerPatches(
+            listOf(
+                LayersJsonPatcher.Patch.SetViewpoint(viewpoint),
+                LayersJsonPatcher.Patch.SetSelectedIndex(selectedIndex),
+            ),
         )
-        projectRepository.savePrefs(prefs)
-        return prefs
-    }
-
-    /** 只更新偏好、不读地图（用于开关可见性后的即时落盘）。 */
-    suspend fun save(prefs: LayerPrefs) {
-        projectRepository.savePrefs(prefs)
     }
 }

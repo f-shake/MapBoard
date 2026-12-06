@@ -95,7 +95,13 @@ interface TrackStore {
 
     suspend fun finishSession(sessionId: Long, endedAtUtc: Instant, stats: TrackStats)
 
+    /** 把已定稿的会话改回“记录中”（续记）：`ended_at` 清空。 */
+    suspend fun reopenSession(sessionId: Long)
+
     suspend fun attachGpxFile(sessionId: Long, fileName: String, writtenAtUtc: Instant)
+
+    /** 清掉会话上的文件列：点数不足把残留 GPX 删掉时必须同步，否则库里仍写着“有文件”。 */
+    suspend fun clearGpxFile(sessionId: Long)
 
     suspend fun sessions(): List<TrackSession>
 
@@ -171,6 +177,14 @@ interface TrackRepository {
 
     /** 接着未结束的会话继续记。 */
     suspend fun resume(): TrackStartResult
+
+    /**
+     * 接着**指定的一条已停止轨迹**继续记（用户 2026-12-06 要求）。
+     *
+     * 与无参 [resume] 的区别：那条只认崩溃留下的未结束会话，这条是用户主动挑一条历史轨迹接着走。
+     * 两者共用同一套重放与分段逻辑，状态都会被改回“记录中”。
+     */
+    suspend fun resume(id: Long): TrackStartResult
 
     /** 把未结束的会话直接收尾（不继续记），用于“结束并生成”。 */
     suspend fun finishLeftover(): TrackFinishResult

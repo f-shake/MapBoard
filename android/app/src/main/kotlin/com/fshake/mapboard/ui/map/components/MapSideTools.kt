@@ -111,4 +111,4 @@ private fun SideToolButton(
 
 private val SIDE_BUTTON_SIZE = 42.dp
 private val SIDE_GAP = 8.dp
-private val LOCATE_GAP = 24.dp
+private val LOCATE_GAP = 40.dp

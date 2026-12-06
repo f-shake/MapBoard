@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
@@ -176,7 +177,12 @@ gradle.taskGraph.whenReady {
     }
 }
 
+baselineProfile {
+    saveInSrc = true
+}
+
 dependencies {
+    baselineProfile(project(":baselineprofile"))
     implementation(project(":domain"))
     implementation(project(":data"))
     // 地图回调里要用 contract 的 MapViewExtent（domain 用 implementation 引它，不传递）
@@ -216,3 +222,5 @@ dependencies {
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
 }
+
+

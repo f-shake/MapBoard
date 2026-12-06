@@ -30,7 +30,6 @@ class ProjectPaths(
     val importTmpRoot: File get() = File(dataDir, "import-tmp")
     val backupRoot: File get() = File(dataDir, "project.old")
     val metaFile: File get() = File(dataDir, "project.meta.json")
-    val layerPrefsFile: File get() = File(prefsDir, "layer-prefs.json")
     val settingsFile: File get() = File(prefsDir, "settings.json")
 
     fun ensure() {

@@ -102,6 +102,7 @@ fun TrackPanel(
     onSelect: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     onExport: (Long) -> Unit,
+    onResumeTrack: (Long) -> Unit,
     onShare: (Long) -> Unit,
     onRetryGpx: (Long) -> Unit,
     onImportGpx: () -> Unit,
@@ -178,6 +179,7 @@ fun TrackPanel(
                 state = state,
                 onSelect = onSelect,
                 onExport = onExport,
+                onResumeTrack = onResumeTrack,
                 onShare = onShare,
                 onRetryGpx = onRetryGpx,
                 onImportGpx = onImportGpx,
@@ -604,6 +606,7 @@ private fun TrackList(
     state: TrackUiState,
     onSelect: (Long) -> Unit,
     onExport: (Long) -> Unit,
+    onResumeTrack: (Long) -> Unit,
     onShare: (Long) -> Unit,
     onRetryGpx: (Long) -> Unit,
     onImportGpx: () -> Unit,
@@ -645,6 +648,7 @@ private fun TrackList(
                     onMenuOpen = { menuRowId = row.id },
                     onMenuDismiss = { menuRowId = null },
                     onExport = { onExport(row.id) },
+                    onResumeTrack = { onResumeTrack(row.id) },
                     onShare = { onShare(row.id) },
                     onRetryGpx = { onRetryGpx(row.id) },
                     onDelete = {
@@ -668,6 +672,7 @@ private fun TrackRow(
     onExport: () -> Unit,
     onShare: () -> Unit,
     onRetryGpx: () -> Unit,
+    onResumeTrack: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val moreActionsDescription = stringResource(R.string.track_action_more)
@@ -747,6 +752,16 @@ private fun TrackRow(
                 )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = onMenuDismiss) {
+                // 已停止的轨迹可以接着记（A6 的 D3）：同一条轨迹往下走，断点处不连线
+                if (!row.unfinished) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.track_action_resume)) },
+                        onClick = {
+                            onMenuDismiss()
+                            onResumeTrack()
+                        },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.track_action_export)) },
                     onClick = {
@@ -855,3 +870,5 @@ private const val DETAIL_SEPARATOR = " · "
 private const val MIN_POINTS_FOR_GPX = 2
 
 private val LEGEND_BAR_HEIGHT = 12.dp
+
+

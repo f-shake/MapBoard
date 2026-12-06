@@ -213,30 +213,53 @@ class TrackRepositoryImpl @Inject constructor(
         stopLocked(recording)
     }
 
-    override suspend fun resume(): TrackStartResult = operationMutex.withLock {
+    override suspend fun resume(): TrackStartResult = operationMutex.withLock { resumeLocked(null) }
+
+    override suspend fun resume(id: Long): TrackStartResult = operationMutex.withLock { resumeLocked(id) }
+
+    /**
+     * 续记的统一实现。
+     *
+     * [id] 为 null = 接着崩溃留下的未结束会话；否则是用户挑的一条历史轨迹，先把它改回
+     * “记录中”（清掉结束时间），后面的重放与分段逻辑与崩溃恢复完全一致。
+     */
+    private suspend fun resumeLocked(id: Long?): TrackStartResult {
         if (session.value is TrackSessionState.Recording) {
-            return@withLock TrackStartResult.AlreadyRecording
+            return TrackStartResult.AlreadyRecording
         }
         // 与 start() 同口径：崩溃恢复是本功能的主场景，用户很可能在崩溃期间关掉了定位。
         // 不查这一下会进入 Recording、收集协程立刻因定位不可用而结束，界面却显示
         // “记录中 / 等待定位…”，一颗点也不会再来，也没有 E2/E3 的提示。
         when (location.availability()) {
             LocationAvailability.AllDisabled ->
-                return@withLock TrackStartResult.Failed(TrackError.LocationServicesOff)
+                return TrackStartResult.Failed(TrackError.LocationServicesOff)
             LocationAvailability.NoProvider ->
-                return@withLock TrackStartResult.Failed(TrackError.NoLocationProvider)
+                return TrackStartResult.Failed(TrackError.NoLocationProvider)
             is LocationAvailability.Available, LocationAvailability.Unknown -> Unit
         }
         val leftover = try {
-            store.unfinishedSession()
+            if (id == null) {
+                store.unfinishedSession()
+            } else {
+                store.session(id) ?: return TrackStartResult.Failed(TrackError.LeftoverMissing)
+            }
         } catch (e: Exception) {
-            return@withLock TrackStartResult.Failed(databaseError(e))
-        } ?: return@withLock TrackStartResult.Failed(TrackError.LeftoverMissing)
+            return TrackStartResult.Failed(databaseError(e))
+        } ?: return TrackStartResult.Failed(TrackError.LeftoverMissing)
+        // 已定稿的轨迹要先回库改成“记录中”：否则停止时会再走一次 finishSession，
+        // 期间列表里这条既是“已完成”又是“在写”
+        if (id != null) {
+            try {
+                store.reopenSession(id)
+            } catch (e: Exception) {
+                return TrackStartResult.Failed(databaseError(e))
+            }
+        }
 
         val points = try {
             store.points(leftover.id)
         } catch (e: Exception) {
-            return@withLock TrackStartResult.Failed(databaseError(e))
+            return TrackStartResult.Failed(databaseError(e))
         }
         // 从库里的点重放一遍：进程被杀前内存里的统计已经没了，只有库里的点可信
         val accumulator = TrackStatsAccumulator(leftover.startedAtUtc)
@@ -257,7 +280,7 @@ class TrackRepositoryImpl @Inject constructor(
             // 否则停一次再续记，曲线会在接缝处跳一下
             basePressureHpa = points.firstNotNullOfOrNull { it.pressureHpa },
         )
-        TrackStartResult.Started
+        return TrackStartResult.Started
     }
 
     override suspend fun finishLeftover(): TrackFinishResult = operationMutex.withLock {
@@ -490,7 +513,9 @@ class TrackRepositoryImpl @Inject constructor(
         // 用与 stop() 同一口径重放统计，写进文件头部；不直接采信库里的旧统计
         val stats = statsOf(record, points)
         if (points.size < MIN_POINTS_FOR_GPX) {
-            // 与 stop() 同口径：一颗点连不成轨迹，不生成空文件
+            // 与 stop() 同口径：不到两个点连不成轨迹，不生成空文件；残留的同名文件也清掉
+            runCatching { paths.gpxFile(record.name).delete() }
+            runCatching { store.clearGpxFile(record.id) }
             return@withLock TrackFinishResult.Finished(record, gpxWritten = false)
         }
         val file = try {
@@ -584,6 +609,10 @@ class TrackRepositoryImpl @Inject constructor(
         // 一个点连不成一条轨迹：写出来的是一份 0 条 <trkpt> 的空 GPX，列表却会把它当正常
         // 轨迹、导出还能导出。按 E4 处理：会话 completed、不生成文件，由界面提示。
         if (points.size < MIN_POINTS_FOR_GPX) {
+            // 0~1 个点不生成 GPX；如果这之前已经留过一个同名文件（旧版本写的、或上次写一半），
+            // 一并删掉——否则列表里那条“没记录到东西的轨迹”仍然显示有文件、还能被分享出去。
+            runCatching { paths.gpxFile(finished.name).delete() }
+            runCatching { store.clearGpxFile(finished.id) }
             return TrackStopResult.Stopped(finished, gpxWritten = false)
         }
         val file = try {
@@ -901,3 +930,5 @@ class TrackRepositoryImpl @Inject constructor(
         const val GPX_MIME_TYPE = "application/gpx+xml"
     }
 }
+
+
