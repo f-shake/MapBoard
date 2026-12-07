@@ -46,7 +46,7 @@ import timber.log.Timber
 /**
  * [MapRepository] 的实现：把领域调用转给 [MapRuntime]，并向 `:app` 暴露 MapView 需要的东西。
  *
- * 之所以要暴露 `arcGISMap`、[attachProxy]、[trackOverlays] 与 [attachLocationDisplay]，
+ * 之所以要暴露 `arcGISMap`、[attachProxy]、[takeOverlays] 与 [attachLocationDisplay]，
  * 是因为 Compose 的 `MapView` 必须拿到地图对象、代理、叠加层列表与定位显示；这几样离不开
  * Esri 类型，只能留在 `:app` 与 `:data` 的交界处。
  */
@@ -73,12 +73,13 @@ class MapRepositoryImpl @Inject constructor(
 
 
     /**
-     * 叠加层（轨迹 + 量算），交给 Compose 的 `MapView(graphicsOverlays = …)`。
+     * 取本次视图用的一套叠加层（轨迹 + 标志 + 量算），交给 Compose 的
+     * `MapView(graphicsOverlays = …)`。
      *
-     * 是恒定列表：`MapView` 只在首次组合时消费它，动态挂层在 200.8.3 上不生效
-     * （见 `MapRuntime.trackOverlay` 的说明）。多条轨迹靠共享层里的图形区分。
+     * 必须在新 `MapView` 组合之前取，而且**每次取都是一套新的**：`GraphicsOverlay` 只能挂在
+     * 一个 `MapView` 上，上一套可能还归旧视图所有（见 `MapRuntime.takeOverlays`）。
      */
-    val trackOverlays: List<GraphicsOverlay> get() = runtime.trackOverlays
+    fun takeOverlays(): List<GraphicsOverlay> = runtime.takeOverlays()
 
     /**
      * 定位源桥（采样流 → Esri 的 `LocationDisplay`）。

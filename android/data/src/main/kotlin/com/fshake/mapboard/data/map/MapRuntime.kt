@@ -84,7 +84,7 @@ import timber.log.Timber
  * Esri 那一侧的运行时：打开 geodatabase、建图层、套样式、缩放、点选、轨迹叠加与蓝点。
  *
  * 对外不暴露任何 Esri 类型（除了给 `:app` 的 MapView 用的 [arcGISMap]、[attachProxy]、
- * [trackOverlays] 与 [attachLocationDisplay]），领域层只看到 [LayerEntry]、[IdentifyHit]
+ * [takeOverlays] 与 [attachLocationDisplay]），领域层只看到 [LayerEntry]、[IdentifyHit]
  * 与 [GeoPoint]。
  *
  * 只加载可见图层的表：27 层里默认只有 2 层可见，其余等开关打开时再 load（见 [setVisible]）。
@@ -217,13 +217,24 @@ class MapRuntime @Inject constructor(
      *
      * 只在“旧视图没释放”这条异常路径上调用：正常进出地图页不重建，否则进一次设置页
      * 就要重新加载 27 个图层。
+     *
+     * **对象换代必须同步**：`mutableMap` 就地换掉，只有会话重绑与视点恢复放到协程里。
+     * 若连换对象都推进协程，本次组合读到的还是旧地图，`MapView.setMap` 照样会撞上旧视图的
+     * 所有权——`withContext(Dispatchers.Main)` 一定会派发到下一条消息，并不等于“马上”。
+     * 没有工程时也一样要换：`lastState` 为 null 只说明没有图层要搬，不是“不用换图”。
      */
     private fun rebuildMap() {
-        val state = lastState ?: return
+        val state = lastState
+        val fresh = newMap()
+        if (state == null) {
+            mutableMap.value = fresh
+            return
+        }
+        val moved = moveLayersToNewMap(mutableMap.value, fresh, state)
+        mutableMap.value = fresh
         scope.launch {
             // R1：先试“搬图层”的快路——地数据库、FeatureLayer、已加载状态都原样带走，
             // 转屏后不重新打开 124 MB 的库、也不重新加载 27 张表；失败了再走整图重建。
-            val moved = moveLayersToNewMap(state)
             if (!moved) {
                 Timber.w("图层搬迁失败，退回整图重建")
                 hardRebuild(state)
@@ -235,26 +246,28 @@ class MapRuntime @Inject constructor(
     }
 
     /**
-     * 快路：把现有图层对象从旧地图摘下来挂到新地图上。
+     * 快路：把现有图层对象从旧地图 [old] 摘下来挂到新地图 [fresh] 上。
      *
      * Esri 的图层同一时刻只能属于一张地图，所以必须“先全摘、再全挂”；
      * 底图在最底层（索引 0），其余按 `layers.json` 的顺序。
+     *
+     * 不切线程：调用方已经在主线程，而 `withContext(Dispatchers.Main)` 会把“换地图对象”
+     * 推后一条消息——组合阶段就用不上新图了（见 [rebuildMap] 的说明）。
      */
-    private suspend fun moveLayersToNewMap(state: ProjectState): Boolean = withContext(Dispatchers.Main) {
-        runCatching {
-            val old = mutableMap.value
-            val ordered = state.layers.mapNotNull { layers[it.id.value] }
-            val base = basemapLayer
-            (listOfNotNull(base) + ordered).forEach { layer ->
-                old.operationalLayers.remove(layer)
-            }
-            val fresh = newMap()
-            // 与 loadLayers 同一口径：倒序追加后把底图放回索引 0（索引 0 是最下层）
-            ordered.asReversed().forEach { fresh.operationalLayers.add(it) }
-            base?.let { fresh.operationalLayers.add(0, it) }
-            mutableMap.value = fresh
-        }.isSuccess
-    }
+    private fun moveLayersToNewMap(
+        old: ArcGISMap,
+        fresh: ArcGISMap,
+        state: ProjectState,
+    ): Boolean = runCatching {
+        val ordered = state.layers.mapNotNull { layers[it.id.value] }
+        val base = basemapLayer
+        (listOfNotNull(base) + ordered).forEach { layer ->
+            old.operationalLayers.remove(layer)
+        }
+        // 与 loadLayers 同一口径：倒序追加后把底图放回索引 0（索引 0 是最下层）
+        ordered.asReversed().forEach { fresh.operationalLayers.add(it) }
+        base?.let { fresh.operationalLayers.add(0, it) }
+    }.isSuccess
 
     /**
      * 临时关掉地数据库（关掉 Esri 句柄），执行 [block]，再按上次加载的工程把图层接回来。
@@ -297,9 +310,8 @@ class MapRuntime @Inject constructor(
     private suspend fun hardRebuild(state: ProjectState) {
         clearLayers()
         basemapLayer = null
-        withContext(Dispatchers.Main) {
-            mutableMap.value = newMap()
-        }
+        // 同样就地换对象：协程切一下，界面就会先拿到刚被丢弃的那张图
+        mutableMap.value = newMap()
         loadLayers(state)
     }
 
@@ -410,6 +422,10 @@ class MapRuntime @Inject constructor(
      * 的视图可能还没销毁——同一个 `ArcGISMap` 被两个 `MapView` 同时持有就会抛
      * `ObjectAlreadyOwnedException`（小米14 上实测到过）。换图的决定必须发生在组合之前，
      * 所以由界面在组合开头带着 Activity 的标识来问一次；同一 Activity 内来回导航不会换。
+     *
+     * 叠加层不跟这个判断走：它的换代条件是“又有一个视图来取”，见 [takeOverlays]。
+     * 两件事拆开是有意的——Activity 换了不等于一定来了新视图，来了新视图也不一定是
+     * Activity 换（同一 Activity 内离开再回来同样会新建 `MapView`）。
      */
     fun prepareMapForActivity(token: Int): ArcGISMap {
         val previous = lastSurfaceToken
@@ -967,29 +983,74 @@ class MapRuntime @Inject constructor(
     private val trackLayers = LinkedHashMap<String, TrackLayer>()
 
     /**
-     * 所有轨迹共用的叠加层。
+     * 一套叠加层：轨迹一个、标志一个、量算一个。
      *
-     * 为什么是“一个恒定层、多条轨迹往里加图形”而不是“每条轨迹一个层”：Compose 的
-     * `MapView` 只在首次组合时消费 `graphicsOverlays` 参数，列表后面再变它不会把新层挂上去
-     * （设备实测：导入两条轨迹后一条线都看不见，而缩放正常）。恒定层不依赖那个行为。
+     * 为什么所有轨迹共用一个恒定层，而不是每条轨迹一个层：多条轨迹各占一层，多一条就要在
+     * 组合之后往 `MapView` 上挂一层（层列表一变，`geoview-compose` 就得整表比对再重挂）。
+     * 共享一个恒定层，多一条轨迹只是往里加图形，`MapView` 的层列表始终是这三层。
+     *
+     * 又为什么是“一套”而不是三个进程级常量：`GraphicsOverlay` 与 `ArcGISMap` 一样有**所有权**
+     * ——同一个对象同一时刻只能挂在一个 `MapView` 上。若把它们做成进程级常量，Activity 重建
+     * （旋转、深浅色切换、字号/语言变更、分屏改尺寸）时新视图组合进来，`MapView` 的
+     * `graphicsOverlays.addAll` 就会抛 `ObjectAlreadyOwnedException`（2026-12-07 07:58 小米14
+     * 崩溃，栈顶正是 `MutableListImpl.add` → `CoreVector.nativeAdd`）。所以层要跟着视图换代，
+     * 每来一个新视图就整组换新（见 [takeOverlays]）。
      */
-    private val trackOverlay = GraphicsOverlay().apply { id = TRACK_OVERLAY_ID }
+    private class OverlaySet {
+        /** 所有轨迹共用的轨迹层：线段、段间虚线都画在这里。 */
+        val track = GraphicsOverlay().apply { id = TRACK_OVERLAY_ID }
 
-    /** 量算图形的叠加层：点、折线、面都画在这一层，与轨迹分开，避免“关全部轨迹”把它清掉。 */
-    private val measureOverlay = GraphicsOverlay().apply { id = MEASURE_OVERLAY_ID }
+        /**
+         * 轨迹选中点标志的叠加层。
+         *
+         * 单独一层是为了**压住轨迹线**：同一个 `GraphicsOverlay` 里，线段在重建色级段/兜底重建时
+         * 会被重新加入，一旦加在标志之后就画在圆环上面（真机截图放大 8 倍可见红线穿过白心，
+         * 看起来像“点掉到了线下面”）。列表顺序 = 绘制顺序，这一层排在轨迹层之后。
+         */
+        val marker = GraphicsOverlay().apply { id = TRACK_MARKER_OVERLAY_ID }
+
+        /** 量算图形的叠加层：点、折线、面都画在这一层，与轨迹分开，避免“关全部轨迹”把它清掉。 */
+        val measure = GraphicsOverlay().apply { id = MEASURE_OVERLAY_ID }
+
+        /** 挂给 `MapView` 的顺序就是绘制顺序：轨迹在下、标志在上、量算最上。 */
+        val all: List<GraphicsOverlay> = listOf(track, marker, measure)
+    }
+
+    /** 当前这一套叠加层；每次有新视图来取就整组换代（见 [takeOverlays]）。 */
+    private var overlays = OverlaySet()
+
+    /** 当前这一套是否已经交给过某个视图。交出去过，就不能再交给第二个。 */
+    private var overlaysTaken = false
 
     /**
-     * 轨迹选中点标志的叠加层。
+     * 取一套给本次视图用的叠加层，交给 Compose 的 `MapView(graphicsOverlays = …)`。
      *
-     * 单独一层是为了**压住轨迹线**：同一个 `GraphicsOverlay` 里，线段在重建色级段/兜底重建时
-     * 会被重新加入，一旦加在标志之后就画在圆环上面（真机截图放大 8 倍可见红线穿过白心，
-     * 看起来像“点掉到了线下面”）。列表顺序 = 绘制顺序，这一层排在轨迹层之后。
+     * 触发条件是“**又有一个 `MapView` 要挂层了**”，不是“Activity 换了”：上一个视图就算已经
+     * 销毁，它挂过的那些层也未必算“无主”——2026-12-07 07:58 那次崩溃正是新视图的 `addAll`
+     * 撞上了旧视图留下的所有权。所以每取一次就整组换新，且调用方必须在新 `MapView` 组合之前
+     * 取（`MapScreen` 组合开头 `remember { }` 一次），保证这一套不会被第二个视图共用。
+     *
+     * 只能整组换、不能只换被占住的那一层：一套里的层是成对的（标志层要压在轨迹层之上、
+     * 量算层要独立），新旧混用既乱顺序又乱所有权。
+     *
+     * 旧层里的 `Graphic` 搬不过来（图形属于它所在的那一层），所以重建走“按缓存数据重画”：
+     * 轨迹的点在 [TrackLayer] 里、量算的点在 [measurePoints] 里，数据都还在。
      */
-    private val trackMarkerOverlay = GraphicsOverlay().apply { id = TRACK_MARKER_OVERLAY_ID }
+    fun takeOverlays(): List<GraphicsOverlay> {
+        if (overlaysTaken) {
+            Timber.i("新视图取叠加层：整组换代（已显示轨迹 %d 条）", trackLayers.size)
+            rotateOverlays()
+        }
+        overlaysTaken = true
+        return overlays.all
+    }
 
-    /** 各种叠加层：轨迹一个、标志一个、量算一个，都是恒定的，`MapView` 只挂一次。 */
-    val trackOverlays: List<GraphicsOverlay> =
-        listOf(trackOverlay, trackMarkerOverlay, measureOverlay)
+    /** 换一整套叠加层，并把已经画好的东西在新层上重建。 */
+    private fun rotateOverlays() {
+        overlays = OverlaySet()
+        trackLayers.values.forEach { it.rebind(overlays.track, overlays.marker) }
+        redrawMeasure()
+    }
 
     /**
      * 用一整条轨迹重建某一条叠加层（历史轨迹、导入的 GPX、停止后定稿都走它）。
@@ -1038,12 +1099,12 @@ class MapRuntime @Inject constructor(
         trackLayers.values.forEach { it.clear() }
         trackLayers.clear()
         // 共享层里可能还有“层已不在、图形残留”的情况（异常路径），一并清干净
-        trackOverlay.graphics.clear()
+        overlays.track.graphics.clear()
     }
 
     /** 取或建一条轨迹层，并把新层同步给 Compose。 */
     private fun layerOf(trackId: String): TrackLayer = trackLayers.getOrPut(trackId) {
-        TrackLayer(trackId, scope, trackSpatialReference, trackOverlay, trackMarkerOverlay)
+        TrackLayer(trackId, scope, trackSpatialReference, overlays.track, overlays.marker)
     }
 
     /**
@@ -1074,7 +1135,7 @@ class MapRuntime @Inject constructor(
     fun startMeasure(mode: MeasureMode) {
         measureMode = mode
         measurePoints.clear()
-        measureOverlay.graphics.clear()
+        overlays.measure.graphics.clear()
         mutableMeasure.value = MeasureState(
             mode = mode,
             pointCount = 0,
@@ -1087,7 +1148,7 @@ class MapRuntime @Inject constructor(
     /** 结束量算并清掉图形。 */
     fun stopMeasure() {
         measurePoints.clear()
-        measureOverlay.graphics.clear()
+        overlays.measure.graphics.clear()
         mutableMeasure.value = null
     }
 
@@ -1140,7 +1201,7 @@ class MapRuntime @Inject constructor(
     }
 
     private fun redrawMeasure() {
-        measureOverlay.graphics.clear()
+        overlays.measure.graphics.clear()
         if (measurePoints.isEmpty()) {
             return
         }
@@ -1150,7 +1211,7 @@ class MapRuntime @Inject constructor(
             MEASURE_MARKER_SIZE,
         )
         measurePoints.forEach { point ->
-            measureOverlay.graphics.add(
+            overlays.measure.graphics.add(
                 Graphic(Point(point.longitude, point.latitude, trackSpatialReference), marker),
             )
         }
@@ -1168,10 +1229,10 @@ class MapRuntime @Inject constructor(
                 Color(MEASURE_FILL_COLOR),
                 outline,
             )
-            measureOverlay.graphics.add(Graphic(builder.toGeometry(), fill))
+            overlays.measure.graphics.add(Graphic(builder.toGeometry(), fill))
         } else {
             val line = SimpleLineSymbol(SimpleLineSymbolStyle.Solid, Color(MEASURE_COLOR), MEASURE_LINE_WIDTH)
-            measureOverlay.graphics.add(Graphic(builder.toGeometry(), line))
+            overlays.measure.graphics.add(Graphic(builder.toGeometry(), line))
         }
     }
 

@@ -155,6 +155,11 @@ fun MapScreen(
     val activityToken = contextActivityToken()
     remember(activityToken) { viewModel.prepareMapForActivity(activityToken) }
     val map by viewModel.map.collectAsStateWithLifecycle()
+    // 叠加层与地图是同一条所有权规则：一套 GraphicsOverlay 只能挂在一个 MapView 上。
+    // 取的动作本身就会整组换新，所以每个新组合（Activity 重建、离开再回来）拿到的都是自己的
+    // 一套，不需要跟 activityToken 挂钩；remember 不带键：一次组合只取一次，重组不会把正在
+    // 显示的那一套换掉（换了就等于轨迹线和量算图形凭空消失）。
+    val overlays = remember { viewModel.takeOverlays() }
     val filesViewModel: FilesViewModel = hiltViewModel()
     val filesState by filesViewModel.state.collectAsStateWithLifecycle()
     val trackViewModel: TrackViewModel = hiltViewModel()
@@ -567,7 +572,7 @@ fun MapScreen(
                     canRotate = state.settings.canRotate,
                     locationDisplay = locationDisplay,
                     geometryEditor = geometryEditor,
-                    graphicsOverlays = viewModel.trackOverlays,
+                    graphicsOverlays = overlays,
                     onReady = { proxy ->
                         // 密度一起交进去：屏幕坐标是像素，轨迹命中容差要按“视觉 10dp”换算
                         viewModel.attachProxy(proxy, density.density)

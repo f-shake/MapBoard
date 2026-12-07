@@ -26,9 +26,10 @@ import timber.log.Timber
 /**
  * 一条已显示轨迹的渲染层。
  *
- * 为什么一条轨迹一个 [GraphicsOverlay]：Esri 的 `GraphicsOverlay` 是“一组图形的容器”，
- * 分开以后“多条轨迹同时显示、单独关掉一条、只重建某一条”都是 O(1) 的容器操作，
- * 而不是在一张大列表里删删改改。每条轨迹的色级段（[TrackRun]）仍然只属于它自己。
+ * 图形画的是一层**所有轨迹共用**的叠加层（`MapRuntime.OverlaySet.track`），不是一条轨迹一层：
+ * 多条轨迹各占一层就要在组合之后动态往 `MapView` 上挂层，而层列表一变就得整表比对重挂。
+ * 共享一层之后，“多条轨迹同时显示、单独关掉一条、只重建某一条”仍然只动容器里的图形
+ * （各层自己记住自己的 `Graphic`），每条轨迹的色级段（[TrackRun]）也只属于它自己。
  *
  * 这一层只管“画点与线、找最近的点”，不判断该不该显示、不算统计——那些在仓储与界面里。
  * 所有方法都必须在主线程调用（与 `MapRuntime` 同一个口径）。
@@ -40,12 +41,15 @@ internal class TrackLayer(
     /**
      * 所有轨迹共用的那一个叠加层。
      *
-     * 为什么不让每条轨迹各占一个 `GraphicsOverlay`：Compose 的 `MapView` 只在首次组合时
-     * 消费 `graphicsOverlays` 参数，之后列表变化它不会把新层挂上去——设备实测：导入两条
-     * 轨迹后地图上一条线都没有，而缩放（走 proxy）是正常的。共享一个恒定层、各自记住
-     * 自己的 Graphic，就能既支持多条、又不依赖“动态挂层”。
+     * 为什么不让每条轨迹各占一个 `GraphicsOverlay`：多条轨迹各占一层，多一条就要在组合之后
+     * 往 `MapView` 上挂一层（层列表一变就得整表比对再重挂）。共享一个恒定层、各自记住自己
+     * 的 Graphic，既支持多条，又不动 `MapView` 的层列表。
+     *
+     * 层本身在视图重建时会整组换代（`MapRuntime.rotateOverlays`），所以这里是 `var`：
+     * 通过 [rebind] 换到新层上重画。`GraphicsOverlay` 只能挂在一个 `MapView` 上，旧层跟着
+     * 旧视图一起作废。
      */
-    private val overlay: GraphicsOverlay,
+    private var overlay: GraphicsOverlay,
     /**
      * 选中点标志专用的叠加层（在 [overlay] 之上）。
      *
@@ -54,7 +58,7 @@ internal class TrackLayer(
      * 真机实测（2026-12-06 16:49 截图放大 8 倍）：红线直接从白心上穿过去，看着像“点掉到了线下面”。
      * 分层之后无论线段重画多少次，标志始终在最上面。
      */
-    private val markerOverlay: GraphicsOverlay,
+    private var markerOverlay: GraphicsOverlay,
 ) {
 
     /** 本层加进共享 overlay 的图形；清这一条时只摘自己的，不动别人的。 */
@@ -108,6 +112,23 @@ internal class TrackLayer(
         rebuildRuns()
         coarsenLevelsIfNeeded()
         return runs.any { it.pointCount >= 2 }
+    }
+
+    /**
+     * 换到新的一套叠加层上重画（视图重建时整组换代，见 `MapRuntime.rotateOverlays`）。
+     *
+     * 旧层里的图形搬不过来（`Graphic` 属于它所在的那一层），只能按缓存下来的点重建；
+     * 缓存本身（点、色级、断段）原样保留，所以调用方不需要重新 [show] 一遍。
+     *
+     * [markerIndex] 也保留：重建末尾 [rebuildRuns] 会按它把圆环标志补在新标志层上。
+     */
+    fun rebind(track: GraphicsOverlay, marker: GraphicsOverlay) {
+        overlay = track
+        markerOverlay = marker
+        // 旧图形属于旧层，不能再引用：留着只会让后续 removeAll 去操作一个已经作废的容器
+        myGraphics.clear()
+        markerGraphic = null
+        rebuildRuns()
     }
 
     /**

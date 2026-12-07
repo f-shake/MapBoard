@@ -141,8 +141,13 @@ class MapViewModel @Inject constructor(
         mapViewBinding.setFollowEnabled(enabled)
     }
 
-    /** 轨迹叠加层列表（可同时多条），交给 Compose 的 `MapView(graphicsOverlays = …)`。 */
-    val trackOverlays get() = mapViewBinding.trackOverlays
+    /**
+     * 取本次视图用的一套叠加层（轨迹 + 标志 + 量算），交给 Compose 的
+     * `MapView(graphicsOverlays = …)`。
+     *
+     * 每取一次就是一套新的，所以只能在新 `MapView` 组合之前取一次（`MapScreen` 组合开头）。
+     */
+    fun takeOverlays() = mapViewBinding.takeOverlays()
 
     /**
      * “定位”按钮（单击）：把地图挪到当前蓝点，并进入跟随。
