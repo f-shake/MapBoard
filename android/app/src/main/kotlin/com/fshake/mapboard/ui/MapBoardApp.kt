@@ -18,6 +18,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.fshake.mapboard.R
 import com.fshake.mapboard.logging.CrashReportStore
+import com.fshake.mapboard.navigation.DiagnosticsRoute
 import com.fshake.mapboard.navigation.MapBoardNavHost
 import com.fshake.mapboard.navigation.MapRoute
 import com.fshake.mapboard.ui.crash.CrashReportDialog
@@ -40,6 +41,14 @@ fun MapBoardApp(
     onExitRequested: () -> Unit,
     modifier: Modifier = Modifier,
     openMapRequest: Int = 0,
+    /** 桌面快捷方式“开始轨迹”的请求序号；由 `MapScreen` 自己消费。 */
+    startTrackRequest: Int = 0,
+    /** 桌面快捷方式“停止轨迹”的请求序号。 */
+    stopTrackRequest: Int = 0,
+    /** 桌面快捷方式“继续上次”的请求序号。 */
+    resumeTrackRequest: Int = 0,
+    /** 设置页（独立 Activity）请求回到地图页并打开诊断页。 */
+    openDiagnosticsRequest: Int = 0,
 ) {
     val navController = rememberNavController()
     val currentEntry by navController.currentBackStackEntryAsState()
@@ -49,6 +58,14 @@ fun MapBoardApp(
     LaunchedEffect(openMapRequest) {
         if (openMapRequest > 0 && !isRoot) {
             navController.popBackStack(MapRoute, inclusive = false)
+        }
+    }
+
+    // 设置页里点“诊断”：地图页被 CLEAR_TOP 提到前台，这里负责导航。已经在诊断页时不重复压栈
+    LaunchedEffect(openDiagnosticsRequest) {
+        val alreadyThere = currentEntry?.destination?.route == DiagnosticsRoute::class.qualifiedName
+        if (openDiagnosticsRequest > 0 && !alreadyThere) {
+            navController.navigate(DiagnosticsRoute)
         }
     }
 
@@ -77,7 +94,12 @@ fun MapBoardApp(
                 Toast.makeText(context, R.string.app_exit_hint, Toast.LENGTH_SHORT).show()
             }
         }
-        MapBoardNavHost(navController = navController)
+        MapBoardNavHost(
+            navController = navController,
+            startTrackRequest = startTrackRequest,
+            stopTrackRequest = stopTrackRequest,
+            resumeTrackRequest = resumeTrackRequest,
+        )
         val report = pendingCrash
         if (report != null && !crashDialogDismissed) {
             CrashReportDialog(

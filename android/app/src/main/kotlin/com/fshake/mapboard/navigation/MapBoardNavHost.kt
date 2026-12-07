@@ -23,6 +23,12 @@ import com.fshake.mapboard.ui.map.MapScreen
 fun MapBoardNavHost(
     navController: NavHostController,
     modifier: Modifier = Modifier,
+    /** 桌面快捷方式“开始轨迹”的请求序号，原样交给地图页消费。 */
+    startTrackRequest: Int = 0,
+    /** 桌面快捷方式“停止轨迹”的请求序号。 */
+    stopTrackRequest: Int = 0,
+    /** 桌面快捷方式“继续上次”的请求序号。 */
+    resumeTrackRequest: Int = 0,
 ) {
     NavHost(
         navController = navController,
@@ -44,7 +50,9 @@ fun MapBoardNavHost(
     ) {
         composable<MapRoute> {
             MapScreen(
-                onOpenDiagnostics = { navController.navigate(DiagnosticsRoute) },
+                startTrackRequest = startTrackRequest,
+                stopTrackRequest = stopTrackRequest,
+                resumeTrackRequest = resumeTrackRequest,
             )
         }
         composable<DiagnosticsRoute> {

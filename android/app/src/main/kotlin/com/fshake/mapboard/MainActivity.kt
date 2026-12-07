@@ -16,6 +16,7 @@ import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.repo.TrackRepository
 import com.fshake.mapboard.logging.CrashReportStore
 import com.fshake.mapboard.service.TrackNotifications
+import com.fshake.mapboard.shortcuts.AppShortcuts
 import com.fshake.mapboard.ui.MapBoardApp
 import com.fshake.mapboard.ui.design.DesignDemo
 import com.fshake.mapboard.ui.theme.MapBoardTheme
@@ -67,6 +68,24 @@ class MainActivity : ComponentActivity() {
      */
     private var openMapRequest by mutableStateOf(0)
 
+    /**
+     * “开始轨迹”的请求序号（桌面快捷方式）。
+     *
+     * 与 [openMapRequest] 同一套路：Activity 只记“请求了一次”，`MapScreen` 观察到变化后走
+     * 与“开始记录”按钮完全相同的那道权限门禁。快捷方式带的是 action 而不是 extra，
+     * 因为 action 能直接写在 `Intent(context, MainActivity::class.java)` 上，不依赖 extra 的键名。
+     */
+    private var startTrackRequest by mutableStateOf(0)
+
+    /** “停止轨迹”的请求序号（桌面快捷方式，只在记录中才会出现）。 */
+    private var stopTrackRequest by mutableStateOf(0)
+
+    /** “继续上次”的请求序号（桌面快捷方式，只在有未结束会话时出现）。 */
+    private var resumeTrackRequest by mutableStateOf(0)
+
+    /** 打开诊断页的请求序号：设置页改成独立 Activity 之后，从那边点“诊断”走这里回地图页。 */
+    private var openDiagnosticsRequest by mutableStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 设计演示只对 debug 包开放：用 `adb shell am start … --ez design_demo true` 打开，
@@ -83,12 +102,17 @@ class MainActivity : ComponentActivity() {
         }
 
         enableEdgeToEdge()
-        // 冷启动就带着“打开地图”的通知 extra 时也要计入一次。
-        // 处理完立刻摘掉 extra：否则旋转屏幕重新 onCreate 会再读一次，
-        // 用户从地图进设置后被弹回地图（一次性请求被重放）
-        if (intent?.getBooleanExtra(TrackNotifications.EXTRA_OPEN_MAP, false) == true) {
-            openMapRequest++
-            intent?.removeExtra(TrackNotifications.EXTRA_OPEN_MAP)
+        // 冷启动就带着“打开地图”的 extra、或桌面快捷方式的 action 时，也要计入一次
+        consumeActions(intent)
+        // 旋转/进程重建后把三个快捷方式的请求序号恢复回来。
+        // MapScreen 侧“已消费到的序号”用 rememberSaveable 保存，重建后同样会恢复；
+        // 只恢复一边就会吞请求：request 归 0 而 handled 仍是 1，下一次请求 1 > 1 不成立。
+        // 放在 consumeActions 之后：万一重建时 intent 里仍带着老 action，这里会把它覆盖回去，
+        // 不会把同一动作执行两遍。
+        savedInstanceState?.let { saved ->
+            startTrackRequest = saved.getInt(STATE_START_TRACK_REQUEST, 0)
+            stopTrackRequest = saved.getInt(STATE_STOP_TRACK_REQUEST, 0)
+            resumeTrackRequest = saved.getInt(STATE_RESUME_TRACK_REQUEST, 0)
         }
         setContent {
             MapBoardTheme {
@@ -96,6 +120,10 @@ class MainActivity : ComponentActivity() {
                     crashReportStore = crashReportStore,
                     onExitRequested = ::exitApp,
                     openMapRequest = openMapRequest,
+                    startTrackRequest = startTrackRequest,
+                    stopTrackRequest = stopTrackRequest,
+                    resumeTrackRequest = resumeTrackRequest,
+                    openDiagnosticsRequest = openDiagnosticsRequest,
                 )
             }
         }
@@ -113,6 +141,9 @@ class MainActivity : ComponentActivity() {
         // 回到前台：上一次的“后台满 1 分钟退出”作废
         backgroundExitJob?.cancel()
         backgroundExitJob = null
+        // 快捷方式里的“继续上次”只看数据库（未结束会话），不进 session 状态流：
+        // 回一次前台复查一次，用户刚结束/删掉那条会话时快捷方式也就跟着消失
+        uiScope.launch { AppShortcuts.refresh(this@MainActivity, trackRepository) }
     }
 
     override fun onStop() {
@@ -175,10 +206,55 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        consumeActions(intent)
+    }
+
+    /**
+     * 一次性请求：桌面快捷方式的 action 与“回到地图”的 extra 都在这里消费。
+     *
+     * 处理完立刻把 action/extra 摘掉：旋转重建会再走一次 onCreate 并重新读同一个 intent，
+     * 不清掉就会把一次请求重放成两次（开始两次记录、或者刚关掉的页面又弹回来）。
+     */
+    private fun consumeActions(intent: Intent?) {
+        if (intent == null) {
+            return
+        }
+        when (intent.action) {
+            ACTION_START_TRACK -> {
+                startTrackRequest++
+                // 顺手把页面拉回地图：用户可能正停在设置/诊断上，记录要看地图
+                openMapRequest++
+                intent.action = null
+            }
+
+            ACTION_STOP_TRACK -> {
+                stopTrackRequest++
+                openMapRequest++
+                intent.action = null
+            }
+
+            ACTION_RESUME_TRACK -> {
+                resumeTrackRequest++
+                openMapRequest++
+                intent.action = null
+            }
+        }
         if (intent.getBooleanExtra(TrackNotifications.EXTRA_OPEN_MAP, false)) {
             openMapRequest++
             intent.removeExtra(TrackNotifications.EXTRA_OPEN_MAP)
         }
+        if (intent.getBooleanExtra(EXTRA_OPEN_DIAGNOSTICS, false)) {
+            openDiagnosticsRequest++
+            intent.removeExtra(EXTRA_OPEN_DIAGNOSTICS)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // 与 MapScreen 的 handled 序号成对保存，理由见 onCreate
+        outState.putInt(STATE_START_TRACK_REQUEST, startTrackRequest)
+        outState.putInt(STATE_STOP_TRACK_REQUEST, stopTrackRequest)
+        outState.putInt(STATE_RESUME_TRACK_REQUEST, resumeTrackRequest)
     }
 
     /**
@@ -227,8 +303,43 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
-        const val SERVICE_STOP_TIMEOUT_MILLIS = 5_000L
-        const val EXIT_GRACE_MILLIS = 300L
+    companion object {
+        private const val SERVICE_STOP_TIMEOUT_MILLIS = 5_000L
+        private const val EXIT_GRACE_MILLIS = 300L
+
+        /** 与 `MapScreen` 的 handled 序号成对保存的请求计数，见 `onSaveInstanceState`。 */
+        private const val STATE_START_TRACK_REQUEST = "state_start_track_request"
+        private const val STATE_STOP_TRACK_REQUEST = "state_stop_track_request"
+        private const val STATE_RESUME_TRACK_REQUEST = "state_resume_track_request"
+
+        /**
+         * 桌面快捷方式“开始轨迹”的动作。
+         *
+         * 用 action 而不是 extra：`ShortcutInfoCompat` 的 intent 可以直接 `setAction`，
+         * 不必维护一个 extra 键名；MainActivity 只认这三个动作，读到就清一次。
+         */
+        const val ACTION_START_TRACK = "com.fshake.mapboard.action.START_TRACK"
+
+        /** 桌面快捷方式“停止轨迹”：只在记录中出现。 */
+        const val ACTION_STOP_TRACK = "com.fshake.mapboard.action.STOP_TRACK"
+
+        /** 桌面快捷方式“继续上次”：只在有未结束会话时出现。 */
+        const val ACTION_RESUME_TRACK = "com.fshake.mapboard.action.RESUME_TRACK"
+
+        /** 设置页（独立 Activity）里点“诊断”：把地图页拉回来并导航到诊断页。 */
+        const val EXTRA_OPEN_DIAGNOSTICS = "com.fshake.mapboard.extra.OPEN_DIAGNOSTICS"
+
+        /**
+         * 回到地图页并打开诊断页。
+         *
+         * 必须带 `SINGLE_TOP`：不带时会把地图页重建成第二个实例，任务栈里留下两个地图页，
+         * 返回键先回到旧实例、旧实例的“后台 1 分钟退出”计时也仍然挂着（第二个实例会按
+         * Activity token 换一张地图，不一定崩，但不该存在）。
+         * 带 `CLEAR_TOP` 是因为调用时设置页在地图页之上：先清掉它，再把地图页提到前面。
+         */
+        fun openDiagnosticsIntent(context: android.content.Context): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_OPEN_DIAGNOSTICS, true)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }

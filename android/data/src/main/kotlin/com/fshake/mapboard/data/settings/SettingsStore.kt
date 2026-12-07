@@ -31,6 +31,7 @@ class SettingsStore(private val file: File) {
         val root = readObject() ?: return MapSettings.DEFAULT
         return MapSettings(
             canRotate = bool(root, "canRotate") ?: MapSettings.DEFAULT.canRotate,
+            showScaleBar = bool(root, "showScaleBar") ?: MapSettings.DEFAULT.showScaleBar,
             tileCacheEnabled = bool(root, "tileCacheEnabled") ?: MapSettings.DEFAULT.tileCacheEnabled,
             tileCacheLimitMb = int(root, "tileCacheLimitMb")
                 ?.takeIf { it > 0 }
@@ -69,6 +70,7 @@ class SettingsStore(private val file: File) {
         val merged = readObject()?.toMutableMap() ?: mutableMapOf()
         merged["version"] = JsonPrimitive(VERSION)
         merged["canRotate"] = JsonPrimitive(settings.canRotate)
+        merged["showScaleBar"] = JsonPrimitive(settings.showScaleBar)
         merged["tileCacheEnabled"] = JsonPrimitive(settings.tileCacheEnabled)
         merged["tileCacheLimitMb"] = JsonPrimitive(settings.tileCacheLimitMb)
         merged["maxScale"] = JsonPrimitive(settings.maxScale)

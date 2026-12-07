@@ -4,10 +4,16 @@ import android.app.Application
 import com.arcgismaps.ArcGISEnvironment
 import com.fshake.mapboard.data.AppFiles
 import com.fshake.mapboard.debughook.DebugTrackHooks
+import com.fshake.mapboard.domain.repo.TrackRepository
 import com.fshake.mapboard.logging.CrashReporter
 import com.fshake.mapboard.logging.FileLogTree
+import com.fshake.mapboard.shortcuts.AppShortcuts
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
@@ -34,6 +40,12 @@ class MapBoardApplication : Application() {
     @Inject
     lateinit var crashReporter: CrashReporter
 
+    @Inject
+    lateinit var trackRepository: TrackRepository
+
+    /** 与进程同生命周期：目前只用来跟随记录状态刷新桌面快捷方式。 */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override fun onCreate() {
         super.onCreate()
 
@@ -50,6 +62,14 @@ class MapBoardApplication : Application() {
         }
         Timber.plant(fileLogTree)
         crashReporter.install()
+
+        // 桌面快捷方式（长按图标）：随记录状态增删。StateFlow 会立刻发一次当前值，
+        // 所以进程启动时这里就顺手注册了“开始轨迹”（以及此刻该有的停止/继续）
+        appScope.launch {
+            trackRepository.session.collect {
+                AppShortcuts.refresh(this@MapBoardApplication, trackRepository)
+            }
+        }
 
         Timber.i(
             "启动：version=%s code=%d debug=%s package=%s",

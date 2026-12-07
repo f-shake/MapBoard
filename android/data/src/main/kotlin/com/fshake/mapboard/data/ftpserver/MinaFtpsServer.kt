@@ -25,6 +25,7 @@ import org.apache.ftpserver.command.impl.PORT
 import org.apache.ftpserver.command.impl.PWD
 import org.apache.ftpserver.command.impl.QUIT
 import org.apache.ftpserver.command.impl.REST
+import org.apache.ftpserver.command.impl.RETR
 import org.apache.ftpserver.command.impl.SIZE
 import org.apache.ftpserver.command.impl.STOR
 import org.apache.ftpserver.command.impl.SYST
@@ -170,6 +171,8 @@ class MinaFtpsServer(private val config: FtpServerConfig) : FtpsServer {
             put("MLSD", MLSD())
             put("MLST", MLST())
             put("STOR", STOR())
+            // 下载：日志、轨迹、地图数据这几类对外目录都要能把文件取回电脑
+            put("RETR", RETR())
             put("DELE", DELE())
             put("ABOR", ABOR())
         }
@@ -249,6 +252,7 @@ class MinaFtpsServer(private val config: FtpServerConfig) : FtpsServer {
  * 这里显式回 550，让收件箱的边界是硬失败。
  *
  * 只拦带路径参数的命令：USER/PASS 的参数是用户名与口令，不能因为口令里恰好有斜杠就拒绝。
+ * RETR 也在其中——它会把文件内容发给客户端，比“写错位置”更需要硬失败。
  */
 private class ParentPathGuard : Ftplet {
 
@@ -287,6 +291,6 @@ private class ParentPathGuard : Ftplet {
 
 /** 接受路径参数的命令；其余命令的参数不参与路径解析，不在拦截范围内。 */
 private val PATH_COMMANDS: Set<String> = setOf(
-    "CWD", "CDUP", "STOR", "DELE", "SIZE", "MDTM", "MLST", "MLSD", "LIST", "NLST",
+    "CWD", "CDUP", "STOR", "RETR", "DELE", "SIZE", "MDTM", "MLST", "MLSD", "LIST", "NLST",
 )
 

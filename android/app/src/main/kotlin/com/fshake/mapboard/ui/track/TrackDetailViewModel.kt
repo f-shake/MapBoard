@@ -93,8 +93,8 @@ class TrackDetailViewModel @Inject constructor(
                 _failed.value = true
                 return@launch
             }
-            // 平均速度按里程/时长重算：旧记录里 avgSpeedMps 常常是空的（页面会显示“—”）
-            // 用 load() 重算过的统计：会话行里的 lastAccuracyMeters 恒为 null，页面“精度”会永远是横线
+            // 平均速度按里程/时长重算：旧记录里 avgSpeedMps 常常是空的（页面会显示“—”）。
+            // 统计优先用 load() 重算过的那份：会话行里的累计值可能与库里的点对不上。
             val stored0 = (loaded as? TrackLoadResult.Loaded)?.geometry?.stats ?: session.stats
             val stats: TrackStats = stored0.let { stored ->
                 if (stored.avgSpeedMps == null && stored.durationMillis > 0L) {

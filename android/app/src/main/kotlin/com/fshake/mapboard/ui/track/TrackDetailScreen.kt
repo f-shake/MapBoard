@@ -223,8 +223,6 @@ fun TrackDetailScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         InfoSection(detail, state)
-                        Spacer(modifier = Modifier.height(MbSpacing.md))
-                        MetaSection(detail, state)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         PreviewSection(previewSession, previewZoomSignal, onCursor)
@@ -241,8 +239,6 @@ fun TrackDetailScreen(
                         .onGloballyPositioned(captureContent),
                 ) {
                     InfoSection(detail, state)
-                    Spacer(modifier = Modifier.height(MbSpacing.md))
-                    MetaSection(detail, state)
                     Spacer(modifier = Modifier.height(MbSpacing.lg))
                     PreviewSection(previewSession, previewZoomSignal, onCursor)
                     Spacer(modifier = Modifier.height(MbSpacing.lg))
@@ -349,76 +345,92 @@ private fun DetailHeader(
     }
 }
 
-/** 基本信息：这条轨迹是什么。 */
+/**
+ * 基本信息：这条轨迹是什么，以及它覆盖哪片范围、海拔高低、卫星与气压。
+ *
+ * 原先“位置与设备”是独立一组，2026-12-07 用户要求取消那一组的标题、内容全部并到
+ * 基本信息的最下方：详情页只有一张字段表，不再分两段。
+ *
+ * 海拔给“最低/最高”（用户 2026-12-07 要求），不再给末点海拔：一颗点说明不了这条轨迹的
+ * 高低，和经纬度只给四值边界是同一个理由。精度也一并去掉（同一裁决）。
+ */
 @Composable
 private fun InfoSection(detail: TrackDetailUi, state: TrackUiState) {
     val stats = detail.stats
     // 运动用时/运动里程只有扫过全量点才算得出，所以和剖面共用一次构建（见 TrackProfile）
     val profile = state.chartProfile
+    val bounds = profile?.bounds
+    // 海拔取剖面里的极值：那是压过尖刺、和曲线同口径的数（GPS 高程开局常差几十米，
+    // 直接拿原始读数会比图上的曲线低一大截）。降采样按桶保留极值，所以最低/最高不会丢。
+    val altitudeRange = profile?.altitudeRangeMeters
+        // 一颗点的轨迹连不成剖面，那颗点本身就是它的最高与最低
+        ?: detail.lastPoint?.altitudeMeters?.let { it..it }
     SectionTitle(stringResource(R.string.track_detail_section_info))
     KeyValueGrid(
-        items = listOf(
-            stringResource(R.string.track_stat_distance) to trackDistanceText(stats.distanceMeters).resolve(),
-            stringResource(R.string.track_stat_duration) to trackDurationText(stats.durationMillis),
-            stringResource(R.string.track_stat_moving_duration) to
-                (profile?.let { trackDurationText(it.movingMillis) } ?: UNKNOWN_VALUE),
-            stringResource(R.string.track_stat_points) to stats.pointCount.toString(),
-            stringResource(R.string.track_stat_speed_avg) to trackSpeedText(stats.avgSpeedMps, detail.speedUnit).resolve(),
-            stringResource(R.string.track_stat_speed_moving_avg) to
-                (profile?.movingAvgSpeedMps?.let { trackSpeedText(it, detail.speedUnit).resolve() } ?: UNKNOWN_VALUE),
-            stringResource(R.string.track_stat_speed_max) to trackSpeedText(stats.maxSpeedMps, detail.speedUnit).resolve(),
-            stringResource(R.string.track_stat_ascent) to meters(stats.ascentMeters),
-            stringResource(R.string.track_detail_ended) to (detail.endedText ?: UNKNOWN_VALUE),
-            stringResource(R.string.track_detail_gpx_size) to
-                (detail.gpxBytes?.let { formatBytes(it) } ?: UNKNOWN_VALUE),
-        ),
+        items = buildList {
+            add(stringResource(R.string.track_stat_distance) to trackDistanceText(stats.distanceMeters).resolve())
+            add(stringResource(R.string.track_stat_duration) to trackDurationText(stats.durationMillis))
+            add(
+                stringResource(R.string.track_stat_moving_duration) to
+                    (profile?.let { trackDurationText(it.movingMillis) } ?: UNKNOWN_VALUE),
+            )
+            add(stringResource(R.string.track_stat_points) to stats.pointCount.toString())
+            add(stringResource(R.string.track_stat_speed_avg) to trackSpeedText(stats.avgSpeedMps, detail.speedUnit).resolve())
+            add(
+                stringResource(R.string.track_stat_speed_moving_avg) to
+                    (profile?.movingAvgSpeedMps?.let { trackSpeedText(it, detail.speedUnit).resolve() } ?: UNKNOWN_VALUE),
+            )
+            add(stringResource(R.string.track_stat_speed_max) to trackSpeedText(stats.maxSpeedMps, detail.speedUnit).resolve())
+            add(stringResource(R.string.track_stat_ascent) to meters(stats.ascentMeters))
+            add(stringResource(R.string.track_detail_ended) to (detail.endedText ?: UNKNOWN_VALUE))
+            add(
+                stringResource(R.string.track_detail_gpx_size) to
+                    (detail.gpxBytes?.let { formatBytes(it) } ?: UNKNOWN_VALUE),
+            )
+            // 以下原属“位置与设备”一组，并到表尾
+            // 四个边界各占一格：六位小数两个拼成一行会在手机上被截断
+            add(
+                stringResource(R.string.track_stat_longitude_min) to
+                    (bounds?.let { coordinateText(it.minLongitude) } ?: UNKNOWN_VALUE),
+            )
+            add(
+                stringResource(R.string.track_stat_longitude_max) to
+                    (bounds?.let { coordinateText(it.maxLongitude) } ?: UNKNOWN_VALUE),
+            )
+            add(
+                stringResource(R.string.track_stat_latitude_min) to
+                    (bounds?.let { coordinateText(it.minLatitude) } ?: UNKNOWN_VALUE),
+            )
+            add(
+                stringResource(R.string.track_stat_latitude_max) to
+                    (bounds?.let { coordinateText(it.maxLatitude) } ?: UNKNOWN_VALUE),
+            )
+            add(
+                stringResource(R.string.track_stat_altitude_min) to
+                    (altitudeRange?.let { meters(it.start) } ?: UNKNOWN_VALUE),
+            )
+            add(
+                stringResource(R.string.track_stat_altitude_max) to
+                    (altitudeRange?.let { meters(it.endInclusive) } ?: UNKNOWN_VALUE),
+            )
+            state.gnss?.let { gnss ->
+                add(
+                    stringResource(R.string.track_stat_gnss) to
+                        stringResource(R.string.track_gnss_value, gnss.satellitesInFix, gnss.satellitesInView),
+                )
+            }
+            state.barometer?.let { barometer ->
+                add(
+                    stringResource(R.string.track_stat_pressure) to
+                        String.format(Locale.US, "%.1f hPa", barometer.pressureHpa),
+                )
+                add(
+                    stringResource(R.string.track_stat_pressure_delta) to
+                        String.format(Locale.US, "%+.1f m", barometer.deltaMeters),
+                )
+            }
+        },
     )
-}
-
-/** 位置与设备：覆盖哪片范围、末点在哪、读得准不准、有没有卫星与气压。 */
-@Composable
-private fun MetaSection(detail: TrackDetailUi, state: TrackUiState) {
-    val point = detail.lastPoint
-    val bounds = state.chartProfile?.bounds
-    val items = buildList {
-        // 四个边界各占一格：六位小数两个拼成一行会在手机上被截断
-        add(
-            stringResource(R.string.track_stat_longitude_min) to
-                (bounds?.let { coordinateText(it.minLongitude) } ?: UNKNOWN_VALUE),
-        )
-        add(
-            stringResource(R.string.track_stat_longitude_max) to
-                (bounds?.let { coordinateText(it.maxLongitude) } ?: UNKNOWN_VALUE),
-        )
-        add(
-            stringResource(R.string.track_stat_latitude_min) to
-                (bounds?.let { coordinateText(it.minLatitude) } ?: UNKNOWN_VALUE),
-        )
-        add(
-            stringResource(R.string.track_stat_latitude_max) to
-                (bounds?.let { coordinateText(it.maxLatitude) } ?: UNKNOWN_VALUE),
-        )
-        add(stringResource(R.string.track_stat_altitude) to (point?.altitudeMeters?.let { meters(it) } ?: UNKNOWN_VALUE))
-        add(stringResource(R.string.track_stat_accuracy) to (detail.stats.lastAccuracyMeters?.let { meters(it.toDouble()) } ?: UNKNOWN_VALUE))
-        state.gnss?.let { gnss ->
-            add(
-                stringResource(R.string.track_stat_gnss) to
-                    stringResource(R.string.track_gnss_value, gnss.satellitesInFix, gnss.satellitesInView),
-            )
-        }
-        state.barometer?.let { barometer ->
-            add(
-                stringResource(R.string.track_stat_pressure) to
-                    String.format(Locale.US, "%.1f hPa", barometer.pressureHpa),
-            )
-            add(
-                stringResource(R.string.track_stat_pressure_delta) to
-                    String.format(Locale.US, "%+.1f m", barometer.deltaMeters),
-            )
-        }
-    }
-    SectionTitle(stringResource(R.string.track_detail_section_meta))
-    KeyValueGrid(items)
 }
 
 /** 预览地图 + 图表。两者共用一个外框：游标在图上动，圆点在地图上走。 */

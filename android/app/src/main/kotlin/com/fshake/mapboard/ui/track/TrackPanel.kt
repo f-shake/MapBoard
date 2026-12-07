@@ -347,17 +347,9 @@ private fun IdleSection(state: TrackUiState, onStart: () -> Unit, onHide: () -> 
         onClick = onStart,
         modifier = Modifier.fillMaxWidth(),
     )
-    // 停止之后保留最后一次统计与折线：这时面板既要有数字，也要有“关闭全部轨迹”的入口
-    val stats = state.stats
-    if (stats != null && stats.pointCount > 0) {
-        StatsGrid(
-            stats = stats,
-            gnss = state.gnss,
-            barometer = state.barometer,
-            speedUnit = state.speedUnit,
-            fix = fixOf(state),
-        )
-    }
+    // 统计网格挪走了（用户 2026-12-07 要求）：加载历史轨迹后，“开始记录”与“关闭全部轨迹”
+    // 之间不该再压一整块数字——那些数详情页里有，抽屉只留操作；停止记录后同理，看数去详情页
+    // 或多看列表里那一行。
     // 多条轨迹可以同时显示，所以这里是“关掉全部”而不是“隐藏这一条”
     if (state.visibleIds.isNotEmpty()) {
         SecondaryButton(

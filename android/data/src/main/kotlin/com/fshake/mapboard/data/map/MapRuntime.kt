@@ -1209,7 +1209,15 @@ class MapRuntime @Inject constructor(
             SimpleMarkerSymbolStyle.Circle,
             Color(MEASURE_COLOR),
             MEASURE_MARKER_SIZE,
-        )
+        ).apply {
+            // 白圈：墨绿点压在卫星影像的绿地或深色水面上几乎认不出来（用户 2026-12-07 指出），
+            // 加一圈白描边后在任何底图上都能被一眼找到
+            outline = SimpleLineSymbol(
+                SimpleLineSymbolStyle.Solid,
+                Color(MEASURE_MARKER_OUTLINE_COLOR),
+                MEASURE_MARKER_OUTLINE_WIDTH,
+            )
+        }
         measurePoints.forEach { point ->
             overlays.measure.graphics.add(
                 Graphic(Point(point.longitude, point.latitude, trackSpatialReference), marker),
@@ -1803,6 +1811,11 @@ class MapRuntime @Inject constructor(
         const val MEASURE_FILL_COLOR = 0x331D8348
 
         const val MEASURE_MARKER_SIZE = 9f
+
+        /** 量算点的白圈：只靠墨绿圆点，在绿地/水面上分不出来。 */
+        const val MEASURE_MARKER_OUTLINE_COLOR = 0xFFFFFFFF.toInt()
+        const val MEASURE_MARKER_OUTLINE_WIDTH = 2.5f
+
         const val MEASURE_LINE_WIDTH = 3f
     }
 }

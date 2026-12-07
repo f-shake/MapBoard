@@ -96,7 +96,7 @@ import com.fshake.mapboard.ui.map.components.BubblePositionStore
 import com.fshake.mapboard.ui.map.components.MapBottomBar
 import com.fshake.mapboard.ui.map.components.MapSideTools
 import com.fshake.mapboard.ui.map.components.MapSurface
-import com.fshake.mapboard.ui.settings.SettingsScreen
+import com.fshake.mapboard.ui.settings.SettingsActivity
 import com.fshake.mapboard.ui.map.components.ScaleBar
 import com.fshake.mapboard.ui.map.components.ScaleBarScrim
 import com.fshake.mapboard.ui.map.components.SelectionCard
@@ -139,8 +139,13 @@ private fun contextActivityToken(): Int = System.identityHashCode(LocalContext.c
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(
-    onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 桌面快捷方式“开始轨迹”的请求序号：大于 0 就消费一次，走与“开始记录”按钮同一条门禁。 */
+    startTrackRequest: Int = 0,
+    /** 桌面快捷方式“停止轨迹”的请求序号。 */
+    stopTrackRequest: Int = 0,
+    /** 桌面快捷方式“继续上次”的请求序号。 */
+    resumeTrackRequest: Int = 0,
     viewModel: MapViewModel = hiltViewModel(),
     /**
      * 属性表抽屉的 ViewModel。
@@ -272,7 +277,6 @@ fun MapScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showLayers by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
     var showFiles by remember { mutableStateOf(false) }
     var showTrack by remember { mutableStateOf(false) }
     var showZoomTargets by remember { mutableStateOf(false) }
@@ -447,6 +451,37 @@ fun MapScreen(
     // 演示模式下“开始/停止”只切换演示状态，不碰真实仓储（否则会真的建会话、起前台服务）
     val startTrack: () -> Unit = if (demo) ({ DesignDemo.recording.value = true }) else startRecording
     val stopTrack: () -> Unit = if (demo) ({ DesignDemo.recording.value = false }) else trackViewModel::stop
+    // 桌面快捷方式的请求只在“序号变大”时消费一次。不能写成 `> 0`：地图页会离开组合
+    // （去诊断页再返回、切到设置再回来），LaunchedEffect 会重新执行，把上一次的动作重放一遍
+    // ——停过一次记录之后再开一条新记录，回到地图会被再停一次。
+    // 用 rememberSaveable 记住已消费到的序号，返回时状态随导航栈恢复。
+    var handledStartRequest by rememberSaveable { mutableStateOf(0) }
+    var handledStopRequest by rememberSaveable { mutableStateOf(0) }
+    var handledResumeRequest by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(startTrackRequest) {
+        if (startTrackRequest > handledStartRequest) {
+            handledStartRequest = startTrackRequest
+            startTrack()
+        }
+    }
+    // “停止轨迹”“继续上次”同理：都汇到与抽屉按钮相同的那一条路径上，
+    // 续记一样要过定位/通知权限门禁（requestStart 的 isResume 分支）
+    LaunchedEffect(stopTrackRequest) {
+        if (stopTrackRequest > handledStopRequest) {
+            handledStopRequest = stopTrackRequest
+            stopTrack()
+        }
+    }
+    LaunchedEffect(resumeTrackRequest) {
+        if (resumeTrackRequest > handledResumeRequest) {
+            handledResumeRequest = resumeTrackRequest
+            if (demo) {
+                DesignDemo.recording.value = true
+            } else {
+                requestStart(true, null)
+            }
+        }
+    }
     // 详情页是独立 Activity（用户 2026-12-07 裁决）：走系统任务栈。返回时地图页通常不重建
     // （只是 onPause/onResume），系统回收了进程才会重读工程。
     val openDetail: (Long) -> Unit = { id ->
@@ -716,20 +751,23 @@ fun MapScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
-                // 比例尺压在地图左下角（纯裁剪版，无窄条遮挡）；手机上让到底栏上方
-                ScaleBarScrim(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .safeDrawingPadding()
-                        .padding(
-                            start = MbSpacing.md,
-                            bottom = if (useBottomBar) BOTTOM_BAR_HEIGHT + MbSpacing.sm else MbSpacing.lg,
-                        ),
-                ) {
-                    ScaleBar(
-                        unitsPerDip = state.snapshot.unitsPerDip,
-                        scale = state.snapshot.scale,
-                    )
+                // 比例尺压在地图左下角（纯裁剪版，无窄条遮挡）；手机上让到底栏上方。
+                // 设置里可以整块关掉（用户 2026-12-07 要求）：默认开，关掉时连底板一起不画
+                if (state.settings.showScaleBar) {
+                    ScaleBarScrim(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .safeDrawingPadding()
+                            .padding(
+                                start = MbSpacing.md,
+                                bottom = if (useBottomBar) BOTTOM_BAR_HEIGHT + MbSpacing.sm else MbSpacing.lg,
+                            ),
+                    ) {
+                        ScaleBar(
+                            unitsPerDip = state.snapshot.unitsPerDip,
+                            scale = state.snapshot.scale,
+                        )
+                    }
                 }
                 // 量算结果：浮在地图上方中间，点一下“测量”结束就消失
                 measureState?.let { measure ->
@@ -895,9 +933,9 @@ fun MapScreen(
                         if (state.editing.active) {
                             scope.launch { snackbar.showSnackbar(editHintEditText) }
                         } else {
-                            // 设置做成地图页上的全屏覆盖层，不再跳路由：跳路由会把地图页
-                            // 移出组合，返回时重读工程、重建 27 个图层（用户 2026-12-06 反馈）
-                            showSettings = true
+                            // 设置页是独立 Activity（用户 2026-12-07 要求）：地图页留在组合里，
+                            // 返回时不用重读工程、重搭图层；滚动与返回键交给系统
+                            context.startActivity(SettingsActivity.intent(context))
                         }
                     },
                     modifier = if (useBottomBar) {
@@ -1135,34 +1173,6 @@ fun MapScreen(
         }
     }
 
-    if (showSettings) {
-        // 抽屉而不是跳路由：地图页留在组合里，关掉设置不会重读工程、重建 27 个图层。
-        // 用 ModalBottomSheet 与其他五个入口保持同一种转场（用户 2026-12-06 追加：
-        // 之前改成全屏覆盖后“点设置没有动画”，抽屉自带弹出动画）。
-        val settingsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showSettings = false },
-            sheetState = settingsSheetState,
-            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        ) {
-            SettingsScreen(
-                embedded = true,
-                onBack = { showSettings = false },
-                // 跟随位置在地图页的状态机里（它作用的是蓝点），所以由这里注入
-                followEnabled = trackState.follow,
-                onToggleFollow = {
-                    if (!demo && it != trackState.follow) trackViewModel.toggleFollow()
-                },
-                onOpenDiagnostics = {
-                    showSettings = false
-                    onOpenDiagnostics()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = sheetMaxHeight),
-            )
-        }
-    }
     if (showTrack) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val sheetSnackbar = remember { SnackbarHostState() }
@@ -1610,8 +1620,24 @@ private fun MeasureCard(measure: MeasureState, modifier: Modifier = Modifier) {
             )
             if (measure.isCoordinate) {
                 val point = measure.coordinate
-                CoordinateRow(stringResource(R.string.measure_longitude), point?.longitude)
-                CoordinateRow(stringResource(R.string.measure_latitude), point?.latitude)
+                val context = LocalContext.current
+                // 复制成“经度,纬度”：野外要把坐标发给别人，逐位手抄不现实。
+                // 只有拿到坐标之后才可点：占位符不是信息，复制出一串“—”只会让人以为复制坏了
+                val copyText = point?.let {
+                    "${coordinateText(it.longitude)},${coordinateText(it.latitude)}"
+                }
+                Column(
+                    modifier = if (copyText != null) {
+                        Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { copyMeasureCoordinate(context, copyText) }
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    CoordinateRow(stringResource(R.string.measure_longitude), point?.longitude)
+                    CoordinateRow(stringResource(R.string.measure_latitude), point?.latitude)
+                }
             } else {
                 Text(
                     text = if (measure.isArea) {
@@ -1653,6 +1679,30 @@ private fun CoordinateRow(label: String, degrees: Double?) {
             style = MaterialTheme.typography.titleMedium,
             fontFamily = FontFamily.Monospace,
         )
+    }
+}
+
+/**
+ * 量算经纬度复制：文本是“经度,纬度”。
+ *
+ * Android 13 起系统自己在屏幕下方弹“已复制”，再补一条 Toast 就是两条提示叠在一起；
+ * 旧版本没有系统提示，才补一条。
+ */
+private fun copyMeasureCoordinate(context: android.content.Context, value: String) {
+    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+        as? android.content.ClipboardManager ?: return
+    clipboard.setPrimaryClip(
+        android.content.ClipData.newPlainText(
+            context.getString(R.string.measure_title_coordinate),
+            value,
+        ),
+    )
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+        android.widget.Toast.makeText(
+            context,
+            context.getString(R.string.measure_coordinate_copied, value),
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
     }
 }
 

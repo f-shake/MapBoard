@@ -8,6 +8,13 @@ package com.fshake.mapboard.domain.model
  */
 data class MapSettings(
     val canRotate: Boolean = false,
+    /**
+     * 地图左下角显示比例尺。
+     *
+     * 默认开：比例尺是“这一段大概多长”的参照；关掉是给不想让浮层占视野的人留的出口
+     * （用户 2026-12-07 要求）。关掉只影响显示，缩放按钮照常可用。
+     */
+    val showScaleBar: Boolean = true,
     val tileCacheEnabled: Boolean = true,
     val tileCacheLimitMb: Int = DEFAULT_CACHE_LIMIT_MB,
     val maxScale: Double = DEFAULT_MAX_SCALE,

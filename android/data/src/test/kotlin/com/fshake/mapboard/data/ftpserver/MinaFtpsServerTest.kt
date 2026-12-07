@@ -1,6 +1,7 @@
 package com.fshake.mapboard.data.ftpserver
 
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.ServerSocket
 import java.time.Duration
@@ -94,6 +95,42 @@ class MinaFtpsServerTest {
         assertTrue(stored.readBytes().contentEquals(payload), "落盘内容应与上传的随机字节逐字节一致")
     }
 
+    /**
+     * 下载（RETR）：目录里已有的文件（日志目录就是这种场景）与刚上传的文件都要取回，字节一致。
+     *
+     * 2026-12-07 用户从小米14 的日志目录拉 mapboard.log 被 502 挡住，原因是白名单漏了 RETR；
+     * 界面文案写的是“只能读写下面选中的目录”，对外目录又有日志/轨迹/数据三档，不能下载等于
+     * 那三档只剩上传和删除。这条用例把“能取回、内容一致”钉住。
+     */
+    @Test
+    fun downloadReturnsExactBytes() {
+        val existing = randomBytes(64 * 1024, seed = 3)
+        File(rootDir, "mapboard.log").writeBytes(existing)
+        val uploaded = randomBytes(4096, seed = 4)
+        server.start()
+        val client = connect()
+        try {
+            assertTrue(
+                client.storeFile("取回测试.bin", ByteArrayInputStream(uploaded)),
+                "上传失败：${client.getReplyString()}",
+            )
+            for ((name, expected) in listOf("mapboard.log" to existing, "取回测试.bin" to uploaded)) {
+                val downloaded = ByteArrayOutputStream()
+                assertTrue(
+                    client.retrieveFile(name, downloaded),
+                    "$name 应能下载：${client.getReplyString()}",
+                )
+                assertTrue(
+                    downloaded.toByteArray().contentEquals(expected),
+                    "$name 下载内容应与磁盘字节一致",
+                )
+            }
+        } finally {
+            disconnectQuietly(client)
+            server.stop()
+        }
+    }
+
     @Test
     fun uploadingSameNameOverwrites() {
         val first = randomBytes(1 shl 20, seed = 1)
@@ -178,10 +215,10 @@ class MinaFtpsServerTest {
 
             val replies = mapOf(
                 "MKD" to client.sendCommand("MKD", "新目录"),
+                "RMD" to client.sendCommand("RMD", "旧目录"),
                 "RNFR" to client.sendCommand("RNFR", "keep.bin"),
                 "APPE" to client.sendCommand("APPE", "keep.bin"),
                 "SITE" to client.sendCommand("SITE", "CHMOD 777 keep.bin"),
-                "RETR" to client.sendCommand("RETR", "keep.bin"),
             )
             replies.forEach { (command, code) ->
                 assertTrue(code == 500 || code == 502, "$command 应被拒绝（500/502），实际 $code")
@@ -213,6 +250,12 @@ class MinaFtpsServerTest {
             assertFalse(
                 client.storeFile("/../../$escapeName", ByteArrayInputStream(randomBytes(16))),
                 "STOR /../../ 应被拒绝：${client.getReplyString()}",
+            )
+            // 读路径也要硬失败：RETR 会把文件内容发出去，不能只靠 MINA 的钳制行为
+            assertEquals(
+                550,
+                client.sendCommand("RETR", "../$escapeName"),
+                "RETR ../ 应被拒绝：${client.getReplyString()}",
             )
         } finally {
             disconnectQuietly(client)

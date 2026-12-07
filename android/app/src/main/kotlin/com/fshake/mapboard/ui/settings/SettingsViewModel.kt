@@ -65,6 +65,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { updateSettings.run { it.copy(canRotate = enabled) } }
     }
 
+    /** 地图左下角比例尺：只控制显示，缩放与视点逻辑不受影响。 */
+    fun setShowScaleBar(enabled: Boolean) {
+        viewModelScope.launch { updateSettings.run { it.copy(showScaleBar = enabled) } }
+    }
+
     /** 顶点吸附：绘制/编辑时吸到可见图层的顶点与线；界面侧再同步给编辑仓储。 */
     fun setSnapping(enabled: Boolean) {
         viewModelScope.launch { updateSettings.run { it.copy(snappingEnabled = enabled) } }

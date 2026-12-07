@@ -126,6 +126,7 @@
     <string name="measure_title_length">测量长度</string>
     <string name="measure_title_area">测量面积</string>
     <string name="measure_hint">点地图加点，再点“测量”结束</string>
+    <string name="measure_coordinate_copied">已复制：%1$s</string>
     <string name="measure_point_count">%1$d 点</string>
     <string name="measure_unit_m2">%1$s m²</string>
     <string name="measure_unit_km2">%1$s km²</string>
@@ -174,6 +175,9 @@
     <string name="track_stat_longitude_max">最大经度</string>
     <string name="track_stat_latitude_min">最小纬度</string>
     <string name="track_stat_latitude_max">最大纬度</string>
+    <!-- 海拔按“最低/最高”给（用户 2026-12-07 要求），口径与剖面曲线一致 -->
+    <string name="track_stat_altitude_min">最低海拔</string>
+    <string name="track_stat_altitude_max">最高海拔</string>
     <!-- 详情页每个数值都能点一下复制；Android 13 起系统自己有复制提示，这里只在旧版本用 -->
     <string name="track_detail_copied">已复制：%1$s</string>
     <string name="track_stat_altitude">海拔</string>
@@ -207,7 +211,6 @@
     <string name="track_detail_export_done">图片已存进相册</string>
     <string name="track_detail_export_failed">导出图片失败，请重试</string>
     <string name="track_detail_section_info">基本信息</string>
-    <string name="track_detail_section_meta">位置与设备</string>
     <string name="track_detail_section_map">轨迹预览</string>
     <string name="track_detail_section_chart">速度与海拔</string>
     <string name="track_detail_map_unavailable">预览地图不可用</string>
@@ -289,6 +292,8 @@
     <!-- 设置 -->
     <string name="settings_title">设置</string>
     <string name="settings_rotate">允许手势旋转地图</string>
+    <string name="settings_scale_bar">显示比例尺</string>
+    <string name="settings_scale_bar_desc">地图左下角的比例尺；关掉只是不显示，缩放照常</string>
     <string name="settings_cache">瓦片缓存</string>
     <string name="settings_max_scale">地图最大比例尺</string>
     <string name="settings_track_section">轨迹记录</string>
@@ -420,6 +425,14 @@
     <!-- 设置：吸附（A5） -->
     <string name="settings_snapping">顶点吸附</string>
     <string name="settings_snapping_desc">绘制或编辑时吸附到可见图层的顶点和图线，并有轻微振动</string>
+
+    <!-- 桌面快捷方式：长按图标 -->
+    <string name="shortcut_start_track">开始轨迹</string>
+    <string name="shortcut_start_track_long">开始记录一条轨迹</string>
+    <string name="shortcut_stop_track">停止轨迹</string>
+    <string name="shortcut_stop_track_long">停止当前轨迹记录</string>
+    <string name="shortcut_resume_track">继续上次</string>
+    <string name="shortcut_resume_track_long">继续上次未结束的轨迹</string>
 </resources>
 
 

@@ -55,11 +55,13 @@ class TrackNotifications @Inject constructor(
      * 记录中的常驻通知。
      *
      * [stats] 为 null（刚启动、还没算出第一份统计）时按空统计显示，用户可以立刻看到
-     * “00:00:00 · 0 m · 0 点”而不是一条没有正文的通知；[sessionName] 是 GPX 文件名的基名
-     * （如 `20261205-143012`），放在 subText 里方便用户分辨通知栏里是哪一条轨迹——
-     * 不拼进标题，是为了让标题固定为“轨迹记录”，不去耦合字符串模板。
+     * “00:00:00 · 0 m · 0 点”而不是一条没有正文的通知。
+     *
+     * 标题固定为“轨迹记录”，不再把 GPX 文件名塞进 subText（用户 2026-12-07 要求去掉）：
+     * 那串 `20261205-143012` 对正在看通知的人没有任何信息量，“轨迹记录 · 文件名”反而
+     * 把标题挤长。
      */
-    fun running(stats: TrackStats?, sessionName: String, speedUnit: SpeedUnit): Notification {
+    fun running(stats: TrackStats?, speedUnit: SpeedUnit): Notification {
         val current = stats ?: TrackStats.Empty
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
@@ -82,9 +84,6 @@ class TrackNotifications @Inject constructor(
             .setContentIntent(contentIntent())
             .addAction(0, context.getString(R.string.track_notification_action_stop), stopIntent())
 
-        if (sessionName.isNotBlank()) {
-            builder.setSubText(sessionName)
-        }
         // FOREGROUND_SERVICE_IMMEDIATE 只在 API 31+ 存在；低版本没有这个行为位，跳过即可
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)

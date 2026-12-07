@@ -909,13 +909,25 @@ class TrackRepositoryImpl @Inject constructor(
         mutableBarometer.value = null
         sensorJob = scope.launch {
             launch {
-                runCatching { gnssMonitor.snapshots().collect { snapshot -> mutableGnss.value = snapshot } }
-                    .onFailure { Timber.w(it, "GNSS 状态流中断") }
+                // 不能用 runCatching：它连 CancellationException 一起吞，停记时就会把一次正常
+                // 取消记成“流中断”并带整段堆栈（小米14 日志里一天几十条假故障，真问题反而被淹没）。
+                try {
+                    gnssMonitor.snapshots().collect { snapshot -> mutableGnss.value = snapshot }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "GNSS 状态流中断")
+                }
             }
             if (barometerSource.isAvailable()) {
                 launch {
-                    runCatching { barometerSource.readings().collect { latestBarometer = it } }
-                        .onFailure { Timber.w(it, "气压流中断") }
+                    try {
+                        barometerSource.readings().collect { latestBarometer = it }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.w(e, "气压流中断")
+                    }
                 }
             }
         }

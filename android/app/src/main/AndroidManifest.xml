@@ -40,6 +40,13 @@
             android:exported="false"
             android:parentActivityName="com.fshake.mapboard.MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+
+        <!-- 设置页：独立 Activity（用户 2026-12-07 要求），与轨迹详情页同一套做法 -->
+        <activity
+            android:name="com.fshake.mapboard.ui.settings.SettingsActivity"
+            android:exported="false"
+            android:parentActivityName="com.fshake.mapboard.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
 <activity
             android:name="com.fshake.mapboard.MainActivity"
             android:exported="true">

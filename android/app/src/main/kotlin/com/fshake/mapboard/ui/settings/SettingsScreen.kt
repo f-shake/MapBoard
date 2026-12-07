@@ -58,17 +58,15 @@ import com.fshake.mapboard.ui.components.MbIcon
 import com.fshake.mapboard.ui.resolve
 import com.fshake.mapboard.ui.theme.MbSpacing
 
-/** 设置页：四项开关/数值 + 关于。 */
+/** 设置页：地图 / 轨迹记录 / 关于三段。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 放在抽屉里时隐藏自带的标题栏：抽屉已经有一条拖动条与圆角，再顶一个标题栏会很重。 */
-    embedded: Boolean = false,
     /**
-     * 跟随位置：它作用在地图（蓝点）上，状态却在轨迹 ViewModel 里，所以由宿主传进来。
+     * 跟随位置：它作用在地图（蓝点）上，状态由地图侧持有，所以由宿主传进来。
      *
      * 放在设置而不放轨迹抽屉（用户 2026-12-06 要求）：它是“一直有效”的地图行为，
      * 不是某一次记录的一部分。
@@ -110,11 +108,9 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        // 嵌在抽屉里时不要 fillMaxSize：外层给了内容自适应的高度上限，
-        // 这里再撑满会让抽屉固定占 90% 高、内容少时底部一大片空白
-        modifier = if (embedded) modifier else modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         topBar = {
-            if (!embedded) TopAppBar(
+            TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -129,9 +125,8 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(
-            // 抽屉里不要 fillMaxSize：那会顶满外层给的 90% 高度，内容少时底部一片空白。
-            // 普通页面（非 embedded）仍按整页铺开。
-            modifier = (if (embedded) Modifier else Modifier.fillMaxSize())
+            modifier = Modifier
+                .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = MbSpacing.page),
@@ -147,6 +142,13 @@ fun SettingsScreen(
                 title = stringResource(R.string.settings_rotate),
                 checked = state.settings.canRotate,
                 onCheckedChange = viewModel::setCanRotate,
+            )
+            HorizontalDivider()
+            SwitchRow(
+                title = stringResource(R.string.settings_scale_bar),
+                subtitle = stringResource(R.string.settings_scale_bar_desc),
+                checked = state.settings.showScaleBar,
+                onCheckedChange = viewModel::setShowScaleBar,
             )
             HorizontalDivider()
             SwitchRow(

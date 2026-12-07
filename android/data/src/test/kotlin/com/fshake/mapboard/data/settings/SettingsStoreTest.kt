@@ -7,6 +7,7 @@ import com.fshake.mapboard.domain.model.MapSettings
 import com.fshake.mapboard.domain.model.SpeedUnit
 import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -45,6 +46,19 @@ class SettingsStoreTest {
         assertEquals(settings, store.read())
         // 单独再断一次单位：整个 MapSettings 相等时，单位映射反了也能被别的字段盖过去
         assertEquals(SpeedUnit.METERS_PER_SECOND, store.read().speedUnit)
+    }
+
+    @Test
+    fun scaleBarDefaultsToVisibleAndRoundTripsWhenHidden() {
+        // 默认开：比例尺是地图的常驻参照，旧设置文件里没这个键时必须按“显示”处理
+        assertTrue(MapSettings.DEFAULT.showScaleBar, "比例尺默认应显示")
+        val oldFile = File(temp, "no-scale-bar.json")
+        oldFile.writeText("""{"canRotate":true}""", Charsets.UTF_8)
+        assertTrue(SettingsStore(oldFile).read().showScaleBar, "缺键时不能把比例尺关掉")
+
+        val store = store()
+        store.write(MapSettings(showScaleBar = false))
+        assertFalse(store.read().showScaleBar, "关掉比例尺要能原样读回来")
     }
 
     @Test

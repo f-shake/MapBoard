@@ -173,20 +173,15 @@ class TrackForegroundService : Service() {
     }
 
     /**
-     * 用当前统计与会话名重建前台通知。
+     * 用当前统计重建前台通知。
      *
      * 刷新走再次 startForeground 而不是 NotificationManager.notify：前台通知本来就由服务
      * 自己更新，这样也避开 Android 13 起 notify 必须带 POST_NOTIFICATIONS 检查的那条路。
      */
     private fun showForegroundNotification() {
         val stats = repository.stats.value
-        val sessionName = (repository.session.value as? TrackSessionState.Recording)
-            ?.session
-            ?.name
-            .orEmpty()
         val notification = notifications.running(
             stats = stats,
-            sessionName = sessionName,
             // 速度单位跟随设置：通知里的数字必须与界面里的一致
             speedUnit = settings.settings.value.speedUnit,
         )

@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 播放三角：继续上次，与“开始记录”的播放键同一语义 -->
+    <path
+        android:fillColor="#FF2E7D32"
+        android:pathData="M7,5l12,7l-12,7z" />
+</vector>
