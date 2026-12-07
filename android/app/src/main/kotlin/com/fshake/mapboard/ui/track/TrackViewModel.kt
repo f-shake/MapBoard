@@ -673,7 +673,13 @@ class TrackViewModel @Inject constructor(
     /** 重读历史列表；读失败保留上一次的列表，别把“读不到”显示成“没有轨迹”。 */
     private suspend fun refreshSessions() {
         try {
-            val rows = listUseCase.run().map { it.toRow() }
+            // 正在记录的那条不进列表（用户 2026-12-07 裁决）：它的数字在记录区，
+            // 列表里再出现一次既重复，又让人以为能把它当历史轨迹点详情
+            // 从仓储的会话流取，而不是界面状态：状态由收集器异步更新，refreshSessions 常常先跑
+            val liveId = (repository.session.value as? TrackSessionState.Recording)?.session?.id
+            val rows = listUseCase.run()
+                .filter { row -> row.id != liveId }
+                .map { it.toRow() }
             _state.update { it.copy(sessions = rows) }
         } catch (e: CancellationException) {
             throw e

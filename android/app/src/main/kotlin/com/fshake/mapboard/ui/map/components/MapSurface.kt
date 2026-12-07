@@ -90,9 +90,21 @@ fun MapSurface(
 private val WATERMARK_CROP_HEIGHT = 72.dp
 
 /**
+ * 水印裁剪（供本文件的地图与轨迹详情页的预览图共用）。
+ *
+ * 直接写成 `internal` 而不是再复制一份：两处用不同的裁剪量，水印就会在一张图上被裁掉、
+ * 在另一张图上露出来，而“露出来”这件事在截图导出时最刺眼。
+ */
+internal fun Modifier.watermarkVerticalCrop(extra: Dp = WATERMARK_CROP_HEIGHT): Modifier =
+    negativeVerticalMargin(extra)
+
+/**
  * 负 margin 的等价实现：放宽 [maxHeight] 让子视图量得更高，再把容器高度报回原值、内容上移。
  *
  * 直接用 `offset` 只会平移、不会让子视图变大（水印跟着平移，仍在可视区）。
+ *
+ * 裁多少就是多少，不按容器高度设比例上限：预览图那块本来就只有 180dp 高，按比例收窄会先
+ * 把水印裁不干净，而水印才是这里唯一要解决的问题。
  */
 private fun Modifier.negativeVerticalMargin(extra: Dp): Modifier = this.layout { measurable, constraints ->
     val extraPx = extra.roundToPx()

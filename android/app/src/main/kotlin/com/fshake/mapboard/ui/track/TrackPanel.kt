@@ -106,6 +106,7 @@ fun TrackPanel(
     onExport: (Long) -> Unit,
     onResumeTrack: (Long) -> Unit,
     onShare: (Long) -> Unit,
+    onChart: (Long) -> Unit,
     onRetryGpx: (Long) -> Unit,
     onImportGpx: () -> Unit,
     onDismissMessage: () -> Unit,
@@ -181,6 +182,7 @@ fun TrackPanel(
                 onExport = onExport,
                 onResumeTrack = onResumeTrack,
                 onShare = onShare,
+                onChart = onChart,
                 onRetryGpx = onRetryGpx,
                 onImportGpx = onImportGpx,
                 onDeleteRequest = { pendingDelete = it },
@@ -658,6 +660,7 @@ private fun TrackList(
     onExport: (Long) -> Unit,
     onResumeTrack: (Long) -> Unit,
     onShare: (Long) -> Unit,
+    onChart: (Long) -> Unit,
     onRetryGpx: (Long) -> Unit,
     onImportGpx: () -> Unit,
     onDeleteRequest: (TrackRowUi) -> Unit,
@@ -700,6 +703,7 @@ private fun TrackList(
                     onExport = { onExport(row.id) },
                     onResumeTrack = { onResumeTrack(row.id) },
                     onShare = { onShare(row.id) },
+                    onChart = { onChart(row.id) },
                     onRetryGpx = { onRetryGpx(row.id) },
                     onDelete = {
                         menuRowId = null
@@ -721,6 +725,7 @@ private fun TrackRow(
     onMenuDismiss: () -> Unit,
     onExport: () -> Unit,
     onShare: () -> Unit,
+    onChart: () -> Unit,
     onRetryGpx: () -> Unit,
     onResumeTrack: () -> Unit,
     onDelete: () -> Unit,
@@ -828,6 +833,17 @@ private fun TrackRow(
                         onShare()
                     },
                 )
+                // 记录中的会话没有详情入口（用户 2026-12-07 裁决 Q1B）：它的点还在往库里写，
+                // 页面上只能是半成品。停止之后这一项才出现。
+                if (!row.unfinished) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.track_action_detail)) },
+                        onClick = {
+                            onMenuDismiss()
+                            onChart()
+                        },
+                    )
+                }
                 // 只有“已结束但文件没生成”才需要重试，正常情况下这一项是噪音。
                 // 少于两个点的会话是按 E4 刻意不生成文件的，重试一次也还是同一个结果，
                 // 所以不给这个入口，免得用户反复点一个永远不成功的按钮。

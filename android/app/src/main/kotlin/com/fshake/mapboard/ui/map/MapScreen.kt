@@ -113,6 +113,7 @@ import com.fshake.mapboard.ui.measureLengthText
 import com.fshake.mapboard.ui.resolve
 import com.fshake.mapboard.ui.theme.MbSpacing
 import com.fshake.mapboard.ui.track.TrackCalloutUi
+import com.fshake.mapboard.ui.track.TrackDetailActivity
 import com.fshake.mapboard.ui.track.TrackBubble
 import com.fshake.mapboard.ui.track.TrackPanel
 import com.fshake.mapboard.ui.track.rememberRecordingClock
@@ -446,7 +447,11 @@ fun MapScreen(
     // 演示模式下“开始/停止”只切换演示状态，不碰真实仓储（否则会真的建会话、起前台服务）
     val startTrack: () -> Unit = if (demo) ({ DesignDemo.recording.value = true }) else startRecording
     val stopTrack: () -> Unit = if (demo) ({ DesignDemo.recording.value = false }) else trackViewModel::stop
-    // 从系统设置回来重查一次权限（§6.2），不再让用户自己再点一次“开始记录”。
+    // 详情页是独立 Activity（用户 2026-12-07 裁决）：走系统任务栈。返回时地图页通常不重建
+    // （只是 onPause/onResume），系统回收了进程才会重读工程。
+    val openDetail: (Long) -> Unit = { id ->
+        context.startActivity(TrackDetailActivity.intent(context, id))
+    }
     // 用“去过设置”的一次性标志而不是无条件重查：权限框自己的 onResume 也会走到这里，
     // 无条件重查会在用户点“拒绝”之后立刻再弹一次，变成死循环。
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -1211,6 +1216,16 @@ fun MapScreen(
                         })
                     },
                     onShare = if (demo) ({ _: Long -> }) else trackViewModel::share,
+                    // 演示模式的轨迹是假的，详情页按 id 去库里查会失败，所以不给入口
+                    onChart = if (demo) {
+                        ({ _: Long -> })
+                    } else {
+                        ({ id: Long ->
+                            // 先收起轨迹面板：否则从详情页返回时它还盖在地图上
+                            showTrack = false
+                            openDetail(id)
+                        })
+                    },
                     // GPX 的 MIME 在文件管理器之间不统一（有的报 octet-stream），所以多列几个
                     onImportGpx = if (demo) {
                         ({})

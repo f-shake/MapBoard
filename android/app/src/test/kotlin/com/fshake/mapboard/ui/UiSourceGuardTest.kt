@@ -189,4 +189,42 @@ class UiSourceGuardTest {
             "组标题渲染调用数必须正好三个",
         )
     }
+
+    /**
+     * 速度曲线的颜色必须来自共享色带（A8）。
+     *
+     * 图表与地图线同色是这个功能的卖点；一旦有人图省事在图表里写死一组蓝黄红，
+     * 两边就对不上，而截图上很难一眼看出来。所以盯两件事：必须引用 `TrackPalette`，
+     * 且不许出现写死的颜色字面量。
+     */
+    @Test
+    fun chartColorsComeFromTheSharedPalette() {
+        val file = File(uiRoot, "track/TrackChart.kt")
+        assertTrue(file.isFile, "图表组件不见了：$file")
+        val text = file.readText()
+
+        assertTrue(text.contains("TrackPalette.colorAt"), "图表没用共享色带，颜色会和地图线不一致")
+        assertTrue(
+            !Regex("Color\\(0x[0-9A-Fa-f]{8}\\)").containsMatchIn(text),
+            "图表里出现了写死的颜色字面量：颜色只能取主题或 TrackPalette",
+        )
+    }
+
+    /**
+     * 图表的几何换算必须是纯函数（A8）。
+     *
+     * `ChartMath` 全是“值→像素”的算术，靠单测钉住；它一旦 import android.*，就不能在纯 JVM
+     * 单测里跑，那批断言会一起失效。
+     */
+    @Test
+    fun chartMathStaysPure() {
+        val file = File(uiRoot, "track/ChartMath.kt")
+        assertTrue(file.isFile, "图表几何不见了：$file")
+        val text = file.readText()
+
+        assertTrue(
+            !text.lines().any { it.startsWith("import android.") },
+            "ChartMath 不许依赖 android.*：它是纯算术，要留在 JVM 单测里",
+        )
+    }
 }

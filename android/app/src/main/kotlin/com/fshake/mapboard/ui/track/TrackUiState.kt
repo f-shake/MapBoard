@@ -8,6 +8,8 @@ import com.fshake.mapboard.domain.model.TrackPoint
 import com.fshake.mapboard.domain.model.TrackPointInfo
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
+import com.fshake.mapboard.domain.track.ProfileAxis
+import com.fshake.mapboard.domain.track.TrackProfile
 import com.fshake.mapboard.ui.UiText
 import java.time.Instant
 import java.time.ZoneId
@@ -25,6 +27,26 @@ data class BarometerUi(
     val pressureHpa: Double,
     val deltaMeters: Double,
 )
+
+/**
+ * 详情页图表的状态；null = 还没算出来。
+ *
+ * 放在状态里而不是页面的 `remember`：转屏、进程重建之后分段与横轴的选择不该被一次重组抹掉。
+ *
+ * [cursorFraction] 是游标在横轴上的比例（0..1），null 表示没在拖——画面上既要画线，
+ * 预览地图上还要按它高亮那颗点，所以它必须能被 viewModel 读到。
+ */
+data class TrackChartUi(
+    /** 横轴口径；初值取剖面给的建议（里程太短时是时间）。 */
+    val axis: ProfileAxis = ProfileAxis.DISTANCE,
+    val cursorFraction: Float? = null,
+)
+
+/** 图表当前在画哪一条曲线。 */
+enum class ChartTab {
+    SPEED,
+    ALTITUDE,
+}
 
 /**
  * 点轨迹时弹出的气泡。
@@ -108,6 +130,15 @@ data class TrackUiState(
      * 不是“我此刻在哪”——两者混用会让人以为历史轨迹在跟着自己动。
      */
     val selectedLastPoint: TrackPoint? = null,
+    /**
+     * 当前选中轨迹的剖面（速度/海拔曲线）。
+     *
+     * 读一条轨迹时顺手算好，不在打开图表时再读一次库：选中轨迹本来就要把全部点取回来画
+     * 叠加层，剖面是同一份数据的另一面。为 null = 没有选中的历史轨迹（或只有一颗点）。
+     */
+    val chartProfile: TrackProfile? = null,
+    /** 详情页图表的状态；null = 还没有图表（详情页还没加载完）。 */
+    val chart: TrackChartUi? = null,
 ) {
     /** 正在记录（含续记）。浮条据此决定显不显示。 */
     val recording: Boolean get() = session is TrackSessionState.Recording
@@ -152,3 +183,10 @@ fun formatTrackTime(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String
 
 private val TRACK_TIME_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.US)
+
+/** 预览地图要的一份几何：点、断点、每个点的速度色级（与主地图同一套色带）。 */
+data class PreviewGeometry(
+    val points: List<com.fshake.mapboard.domain.model.GeoPoint>,
+    val breaks: List<Boolean>,
+    val levels: List<Int>,
+)

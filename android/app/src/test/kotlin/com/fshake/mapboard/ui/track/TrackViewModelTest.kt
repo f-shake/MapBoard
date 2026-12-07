@@ -35,6 +35,7 @@ import com.fshake.mapboard.domain.repo.TrackShareResult
 import com.fshake.mapboard.domain.repo.TrackRepository
 import com.fshake.mapboard.domain.repo.TrackStartResult
 import com.fshake.mapboard.domain.repo.TrackStopResult
+import com.fshake.mapboard.domain.track.ProfileAxis
 import com.fshake.mapboard.ui.UiText
 import java.time.Instant
 import java.time.ZoneId
@@ -573,6 +574,28 @@ class TrackViewModelTest {
         assertEquals(1013.2, vm.state.value.barometer!!.pressureHpa, 1e-6)
         assertEquals(-1.5, vm.state.value.barometer!!.deltaMeters, 1e-6)
     }
+
+    @Test
+    fun recordingSessionIsNotListed() {
+        // 用户 2026-12-07 裁决：正在记录的那条不进列表——它的数字在记录区，
+        // 列表里再出现一次既重复，又让人以为能把它当历史轨迹点详情
+        val f = Fixture()
+        f.repository.recordingSession = trackSession(id = 8, status = TrackStatus.RECORDING)
+        f.repository.sessions = listOf(
+            trackSession(id = 8, status = TrackStatus.RECORDING),
+            trackSession(id = 5, status = TrackStatus.COMPLETED),
+        )
+        val vm = f.viewModel()
+
+        vm.start()
+
+        assertTrue(
+            vm.state.value.sessions.none { it.id == 8L },
+            "记录中的会话不该出现在列表里，实际 ${vm.state.value.sessions.map { it.id }}",
+        )
+        assertEquals(listOf(5L), vm.state.value.sessions.map { it.id }, "已结束的照常列出")
+    }
+
 }
 
 /** 一套互相独立的测试替身，每个用例各建一份，避免用例之间串状态。 */

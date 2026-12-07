@@ -35,7 +35,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MapBoard">
 
-        <activity
+                <activity
+            android:name="com.fshake.mapboard.ui.track.TrackDetailActivity"
+            android:exported="false"
+            android:parentActivityName="com.fshake.mapboard.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" />
+<activity
             android:name="com.fshake.mapboard.MainActivity"
             android:exported="true">
             <intent-filter>
