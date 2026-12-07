@@ -8,9 +8,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A4 轨迹记录：location 类型的前台服务 + 定位权限。
-         故意不加 ACCESS_BACKGROUND_LOCATION：记录期间有 location 前台服务，前台服务本身
-         就能在后台拿到定位，这个权限是给“没有任何前台服务时的后台定位”用的，加了反而会被
-         商店与用户当成过度索权（见 A4 计划 §2.7）。 -->
+         2026-12-07 补上 ACCESS_BACKGROUND_LOCATION（A4 当时按“有 location 前台服务就不需要
+         后台权限”故意没加，平台层确实如此）。但小米/HyperOS 不看这一条：它的资源管理（SSRU）
+         锁屏后会按应用权限档位把定位注册整组摘掉，只有“仅在使用时”时尤其明显（实测锁屏 3 分钟
+         0 个采样，亮屏才 restore）。不声明这个权限，系统里根本不会出现“始终允许”这一档，
+         用户也就没得改。包不走应用商店，没有政策审核问题。 -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- 大致位置：用户只给 COARSE 时要能识别出“需要改成精确”，而不是报成没权限（§7 E1） -->

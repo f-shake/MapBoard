@@ -195,6 +195,9 @@
     <string name="track_unit_points">%1$d 点</string>
     <string name="track_unit_unknown">—</string>
     <string name="track_permission_title">需要定位权限</string>
+    <string name="track_background_title">后台定位</string>
+    <string name="track_background_body">锁屏后系统可能停掉定位，轨迹会从此中断。请在应用设置里把“位置信息”改成“始终允许”。</string>
+    <string name="track_fix_stale">定位已 %1$d 秒未更新</string>
     <string name="track_notification_channel">轨迹记录</string>
     <string name="track_notification_title">轨迹记录</string>
     <string name="track_notification_text">用时 %1$s · %2$s · %3$s</string>
@@ -266,6 +269,10 @@
     <string name="settings_record_interval_desc">两个记录点之间的最小间隔</string>
     <string name="settings_notification_interval">通知更新间隔</string>
     <string name="settings_notification_interval_desc">记录时通知栏里用时的刷新周期</string>
+    <string name="settings_background_location">后台定位</string>
+    <string name="settings_background_location_desc">锁屏后继续记录，需要一个不被系统掐掉的定位档位</string>
+    <string name="settings_background_location_always">始终允许</string>
+    <string name="settings_background_location_foreground">仅在使用时</string>
     <string name="settings_record_distance_invalid">请输入 %1$d–%2$d 之间的整数（米）</string>
     <string name="settings_record_interval_invalid">请输入 %1$d–%2$d 之间的整数（秒）</string>
     <string name="settings_notification_interval_invalid">请输入 %1$d–%2$d 之间的整数（秒）</string>

@@ -72,7 +72,7 @@ fun TrackBubble(
      * 每秒在走的用时；null = 不在记录。
      *
      * 不用 `stats.durationMillis` 直接显示：那个值只在落点时更新，GPS 停更就冻住
-     * （见 [rememberRecordingDuration]）。也**不再**因为“还没有点”而给 null：用户要求
+     * （见 [rememberRecordingClock]）。也**不再**因为“还没有点”而给 null：用户要求
      * 开始记录后计时立刻走，与是否定位到无关。
      */
     durationMillis: Long?,
@@ -82,6 +82,15 @@ fun TrackBubble(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     bottomReserve: Dp = 0.dp,
+    /**
+     * 最近一次定位距今多少秒；未到阈值就是 null。
+     *
+     * 为什么要显示它：里程与速度不动有两种原因——人没动（正常），或系统把定位掐了
+     * （2026-12-07 小米14：锁屏三分钟只记下 2 米）。不把后者说出来，用户只会以为在记。
+     *
+     * 放在 `modifier` 之后：Compose 的 lint 要求 modifier 是第一个可选参数。
+     */
+    staleFixSeconds: Long? = null,
 ) {
     val density = LocalDensity.current
     // 边界用窗口尺寸（dp）而不是 Configuration.screenWidthDp：后者在分屏/手势导航下
@@ -170,6 +179,15 @@ fun TrackBubble(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp),
                 )
+                if (staleFixSeconds != null) {
+                    // 用错误色：这不是“走得慢”，是这一趟正在白记，必须一眼看见
+                    Text(
+                        text = stringResource(R.string.track_fix_stale, staleFixSeconds),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
             // 关闭叉贴在卡片右上角：不再跟在时间后面，避免把“记录中 25:12”挤成三段
             Box(

@@ -40,13 +40,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fshake.mapboard.R
 import com.fshake.mapboard.domain.model.MapSettings
 import com.fshake.mapboard.domain.model.SpeedUnit
+import com.fshake.mapboard.service.BackgroundLocationState
+import com.fshake.mapboard.service.TrackPermissions
 import com.fshake.mapboard.ui.basemap.BasemapPanel
 import com.fshake.mapboard.ui.basemap.BasemapViewModel
 import com.fshake.mapboard.ui.components.MbIcon
@@ -73,6 +78,12 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // 后台定位档位：进页面查一次，从系统设置回来再查一次（用户可能刚把“仅在使用时”改掉）
+    val context = LocalContext.current
+    var backgroundState by remember { mutableStateOf(TrackPermissions.backgroundState(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        backgroundState = TrackPermissions.backgroundState(context)
+    }
     var scaleDialog by remember { mutableStateOf(false) }
     /** 正在编辑的整型设置项；null = 没有输入框。 */
     var numberField by remember { mutableStateOf<NumberField?>(null) }
@@ -265,6 +276,23 @@ fun SettingsScreen(
                 value = "${state.settings.notificationIntervalSeconds} s",
                 onClick = { numberField = NumberField.NOTIFICATION },
             )
+            // 后台定位：这一档决定锁屏后还能不能取到位置。小米把“仅在使用时”当成
+            // “后台进程一律不给定位”，记录会断在锁屏那一刻，所以必须让人看得见、改得动。
+            if (backgroundState != BackgroundLocationState.UNSUPPORTED) {
+                HorizontalDivider()
+                ValueRow(
+                    title = stringResource(R.string.settings_background_location),
+                    subtitle = stringResource(R.string.settings_background_location_desc),
+                    value = stringResource(
+                        if (backgroundState == BackgroundLocationState.ALWAYS) {
+                            R.string.settings_background_location_always
+                        } else {
+                            R.string.settings_background_location_foreground
+                        },
+                    ),
+                    onClick = { TrackPermissions.openAppSettings(context) },
+                )
+            }
             HorizontalDivider()
             // 关于：单独一组（版本号 + 诊断入口），不再挂在轨迹设置后面
             Text(

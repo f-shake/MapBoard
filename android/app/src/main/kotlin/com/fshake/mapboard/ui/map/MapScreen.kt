@@ -79,6 +79,7 @@ import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.query.FeatureQuery
 import com.fshake.mapboard.domain.query.QueryWhereBuilder
 import com.fshake.mapboard.domain.repo.FollowMode
+import com.fshake.mapboard.service.BackgroundLocationState
 import com.fshake.mapboard.service.FtpPermissions
 import com.fshake.mapboard.service.TrackPermissions
 import com.fshake.mapboard.ui.SystemBarIcons
@@ -114,7 +115,8 @@ import com.fshake.mapboard.ui.theme.MbSpacing
 import com.fshake.mapboard.ui.track.TrackCalloutUi
 import com.fshake.mapboard.ui.track.TrackBubble
 import com.fshake.mapboard.ui.track.TrackPanel
-import com.fshake.mapboard.ui.track.rememberRecordingDuration
+import com.fshake.mapboard.ui.track.rememberRecordingClock
+import com.fshake.mapboard.ui.track.staleFixSeconds
 import com.fshake.mapboard.ui.track.TrackViewModel
 import com.fshake.mapboard.ui.track.formatTrackPointTime
 import com.fshake.mapboard.ui.track.trackPointInfoRows
@@ -171,13 +173,37 @@ fun MapScreen(
     // 记录用时每秒走一次（A7 的 D1）：库里的用时只在落点时更新，GPS 停更就会冻住。
     // 气泡与底栏共用这一个值，两处数字才不会各走各的。
     val recordingSession = (trackState.session as? TrackSessionState.Recording)?.session
-    val recordDuration = rememberRecordingDuration(
+    val recordingClock = rememberRecordingClock(
         recording = trackState.recording,
         statsDurationMillis = trackState.liveStats?.durationMillis ?: 0L,
         startedAtUtc = recordingSession?.startedAtUtc,
     )
+    val recordDuration = recordingClock?.durationMillis
+    // 定位“多久没见过了”：与用时同一个时钟，不为它再起一个每秒定时器。
+    // 起点取“会话开始”与“最后一颗采样”中较大的那个：liveFix 是单例仓储的最后一次采样，
+    // 上一趟留下的值会一直留到这一趟首点，不夹住就会在刚开记录时报出几千秒（复核指出）。
+    // 演示模式不显示：它那套假会话的起始时间是写死的，算出来没有意义。
+    val startedAtMillis = recordingSession?.startedAtUtc?.toEpochMilli()
+    val staleFixAge = if (demo || startedAtMillis == null) {
+        null
+    } else {
+        recordingClock?.let { clock ->
+            val fixAtMillis = maxOf(
+                startedAtMillis,
+                trackState.liveFix?.timeUtc?.toEpochMilli() ?: startedAtMillis,
+            )
+            staleFixSeconds(fixAtMillis, clock.nowMillis)
+        }
+    }
     val measureState by viewModel.measure.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // 后台定位：“仅在使用时”时记录会在锁屏后被系统掐断（澎湃OS 白皮书 §4.8.3.4.2 拦截网），
+    // 所以开始记录之前要先争取“始终允许”。两个状态：
+    // - backgroundAsked：这次界面状态里已经为它拉起过一次系统框
+    //   （rememberSaveable 会随 Activity 状态恢复，旋转/重建不重问）；
+    // - showBackgroundNotice：系统没给（原生 Android 11+ 不会弹框），改用说明 + 去设置。
+    var backgroundAsked by rememberSaveable { mutableStateOf(false) }
+    var showBackgroundNotice by rememberSaveable { mutableStateOf(false) }
     // 窗口尺寸用 LocalWindowInfo 而不是 Configuration.screenWidthDp/HeightDp：
     // 后者在 targetSdk 34+ 把系统栏也算进“屏幕”，分屏/手势导航时与 Compose 真正拿到的
     // 区域对不上，lint 也直接判错（ConfigurationScreenWidthHeight）。这里统一换算成 dp。
@@ -305,6 +331,44 @@ fun MapScreen(
     // 用户刚从“去设置”那一趟回来：ON_RESUME 时要重查一次权限（§6.2）。
     // 必须可保存：跳设置期间 Activity 可能被重建。
     var awaitingPermissionReturn by rememberSaveable { mutableStateOf(false) }
+    // 续记还有两条入口（未结束会话的“继续记录”、历史轨迹的“接着记”）点名了会话 id，
+    // 它们与面板上的“继续”走同一道门禁：权限没到位就不该进 Recording。
+    var pendingTrackResumeId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // 真正把记录拉起来的唯一出口：新记录、续记未结束、接着记某条历史，三条路都汇到这里。
+    val startOrResume: () -> Unit = {
+        val resumeId = pendingTrackResumeId
+        pendingTrackResumeId = null
+        when {
+            resumeId != null -> trackViewModel.resumeTrack(resumeId)
+            pendingResume -> trackViewModel.resume()
+            else -> trackViewModel.start()
+        }
+    }
+    // 后台定位：单独申请一次。顺序按系统要求——前台已授之后才能申请后台。
+    // 三种设备走同一条路：MIUI 会弹带“始终允许”的框（用户实测），Android 10 弹标准框，
+    // 原生 Android 11+ 不弹、立刻返回拒绝；拿不到就退回下面的“说明 + 去设置”。
+    val backgroundLocationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            showBackgroundNotice = true
+        }
+    }
+    // 记录前先开记录、再争取后台定位：开记录是用户点那一下的目的，不能被“要不要授权”卡住
+    // ——系统框挂在那儿时用户切走应用，这次点击就白点了。
+    // 只申请一次：这个标记是 rememberSaveable，会随 Activity 状态一起恢复，旋转/重建不重问。
+    val beginRecording: () -> Unit = {
+        startOrResume()
+        if (!backgroundAsked &&
+            TrackPermissions.backgroundState(context) == BackgroundLocationState.WHILE_IN_USE &&
+            // ACCESS_BACKGROUND_LOCATION 是 API 29 才有的常量；这行让 lint 的 InlinedApi
+            // 检查看得见（实测 0 warning），删掉它 lint 会报
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        ) {
+            backgroundAsked = true
+            backgroundLocationPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+    }
     // 通知权限只影响“有没有常驻通知”，被拒也照常开始记录，但要告诉用户看不到通知（§7 E9）。
     // 先声明它：FINE 的回调里要接着申请通知权限
     val trackNotificationPermission = rememberLauncherForActivityResult(
@@ -313,7 +377,8 @@ fun MapScreen(
         if (!granted) {
             trackViewModel.onNotificationDenied()
         }
-        if (pendingResume) trackViewModel.resume() else trackViewModel.start()
+        // 通知之后还有后台定位这一步：统一由 beginRecording 决定去向
+        beginRecording()
     }
     val fineLocationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -325,12 +390,12 @@ fun MapScreen(
                 TrackPermissions.needsNotification(context)
             ) {
                 trackNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else if (pendingResume) {
-                trackViewModel.resume()
             } else {
-                trackViewModel.start()
+                beginRecording()
             }
         } else {
+            // 这里不清 pendingTrackResumeId：E1 的“去设置”会让用户回来重试，
+            // ON_RESUME 重试时还要用这个 id（复核指出：在中间态清会把“接着记”退化成 resume）
             trackViewModel.onLocationPermissionDenied()
         }
     }
@@ -353,8 +418,12 @@ fun MapScreen(
             trackViewModel.export(id, uri.toString())
         }
     }
-    val requestStart: (Boolean) -> Unit = { isResume ->
+    // 每个入口把自己“要启动什么”一次说清：新记录与“续未结束会话”传 null，
+    // “接着记某条历史”传会话 id。这样状态里不会残留上一次的 id——它只在本次请求期间有效，
+    // 权限链上的任何回调（含跳设置回来的重试）读到的都是同一份。
+    val requestStart: (Boolean, Long?) -> Unit = { isResume, resumeTrackId ->
         pendingResume = isResume
+        pendingTrackResumeId = resumeTrackId
         when {
             !TrackPermissions.hasFineLocation(context) -> fineLocationPermission.launch(
                 arrayOf(
@@ -369,11 +438,11 @@ fun MapScreen(
                 TrackPermissions.needsNotification(context) ->
                 trackNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
 
-            isResume -> trackViewModel.resume()
-            else -> trackViewModel.start()
+            // 后台定位（能要就要）与开始记录都在这一处收口
+            else -> beginRecording()
         }
     }
-    val startRecording: () -> Unit = { requestStart(false) }
+    val startRecording: () -> Unit = { requestStart(false, null) }
     // 演示模式下“开始/停止”只切换演示状态，不碰真实仓储（否则会真的建会话、起前台服务）
     val startTrack: () -> Unit = if (demo) ({ DesignDemo.recording.value = true }) else startRecording
     val stopTrack: () -> Unit = if (demo) ({ DesignDemo.recording.value = false }) else trackViewModel::stop
@@ -384,7 +453,7 @@ fun MapScreen(
         if (awaitingPermissionReturn) {
             awaitingPermissionReturn = false
             if (TrackPermissions.hasFineLocation(context)) {
-                requestStart(pendingResume)
+                requestStart(pendingResume, pendingTrackResumeId)
             } else {
                 // 还是没给：重新弹 E1，而不是静默当成用户已放弃
                 trackViewModel.onLocationPermissionDenied()
@@ -509,6 +578,32 @@ fun MapScreen(
         }
     }
     val leftoverPrompt = trackState.leftover
+    // 后台定位没给“始终允许”：说清后果，并把人送到能改的地方。Android 11 起不允许为
+    // 后台定位弹运行时框，只能去应用详情页里把“位置信息”改成“始终允许”。
+    // 两个条件都是为了不撒谎：必须真的在记录（启动失败时它还没开始），且没有错误框同时挂着
+    // （定位总开关关着时 start() 会立刻失败，两个对话框叠在一起只会互相打脸）。
+    if (showBackgroundNotice && trackState.recording && trackState.error == null) {
+        AlertDialog(
+            onDismissRequest = { showBackgroundNotice = false },
+            title = { Text(stringResource(R.string.track_background_title)) },
+            text = { Text(stringResource(R.string.track_background_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBackgroundNotice = false
+                        TrackPermissions.openAppSettings(context)
+                    },
+                ) {
+                    Text(stringResource(R.string.track_action_open_settings))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackgroundNotice = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
     if (!demo && trackState.leftoverPrompt && leftoverPrompt != null) {
         AlertDialog(
             onDismissRequest = trackViewModel::dismissLeftoverPrompt,
@@ -527,7 +622,8 @@ fun MapScreen(
                 TextButton(
                     onClick = {
                         trackViewModel.dismissLeftoverPrompt()
-                        trackViewModel.resumeTrack(leftoverPrompt.id)
+                        // 与面板上的“继续”同一条门禁：先过权限，再续记这条会话
+                        requestStart(true, leftoverPrompt.id)
                     },
                 ) {
                     Text(stringResource(R.string.track_leftover_resume))
@@ -714,6 +810,7 @@ fun MapScreen(
                         stats = trackState.liveStats,
                         durationMillis = recordDuration,
                         speedUnit = trackState.speedUnit,
+                        staleFixSeconds = staleFixAge,
                         offset = bubbleOffset,
                         onOffsetChange = { bubbleOffset = it },
                         onClose = { bubbleClosed = true },
@@ -1083,7 +1180,7 @@ fun MapScreen(
                     onStop = stopTrack,
                     // 演示模式下所有会碰仓储的动作都换成空实现/只切演示状态，
                     // 否则点“开始记录”会真的建会话、拉权限框、起前台服务
-                    onResume = if (demo) ({ DesignDemo.recording.value = true }) else ({ requestStart(true) }),
+                    onResume = if (demo) ({ DesignDemo.recording.value = true }) else ({ requestStart(true, null) }),
                     onFinishLeftover = if (demo) ({}) else trackViewModel::finishLeftover,
                     onHide = if (demo) ({ showTrack = false }) else trackViewModel::hideTrack,
                     onSelect = { id ->
@@ -1104,8 +1201,15 @@ fun MapScreen(
                         }
                     },
                     onRetryGpx = if (demo) ({ _: Long -> }) else trackViewModel::retryGpx,
-                    // 已停止的轨迹接着记（D3）：走与崩溃恢复同一套用例，只是点名了会话 id
-                    onResumeTrack = if (demo) ({ _: Long -> }) else trackViewModel::resumeTrack,
+                    // 已停止的轨迹接着记（D3）：走与崩溃恢复同一套用例，只是点名了会话 id；
+                    // 权限门禁与开始记录相同——少了它，权限被撤之后再点会建出没有点的会话
+                    onResumeTrack = if (demo) {
+                        ({ _: Long -> })
+                    } else {
+                        ({ id: Long ->
+                            requestStart(true, id)
+                        })
+                    },
                     onShare = if (demo) ({ _: Long -> }) else trackViewModel::share,
                     // GPX 的 MIME 在文件管理器之间不统一（有的报 octet-stream），所以多列几个
                     onImportGpx = if (demo) {

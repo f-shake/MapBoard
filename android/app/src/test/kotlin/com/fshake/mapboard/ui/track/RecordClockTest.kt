@@ -2,6 +2,7 @@ package com.fshake.mapboard.ui.track
 
 import java.time.Instant
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 /**
@@ -53,5 +54,34 @@ class RecordClockTest {
     @Test
     fun `zero state stays zero`() {
         assertEquals(0, recordingDurationMillis(0, start, startMillis))
+    }
+
+    @Test
+    fun `a fresh fix is not reported as stale`() {
+        // 阈值 15 秒：一秒一颗的正常采样永远不该报“未更新”
+        assertNull(staleFixSeconds(startMillis, startMillis))
+        assertNull(staleFixSeconds(startMillis, startMillis + 14_999))
+    }
+
+    @Test
+    fun `a fix at or past the threshold reports whole seconds`() {
+        assertEquals(15, staleFixSeconds(startMillis, startMillis + 15_000))
+        assertEquals(
+            192,
+            staleFixSeconds(startMillis, startMillis + 192_400),
+            "秒数向下取整：不能因为 192.4 秒就报成 193",
+        )
+    }
+
+    @Test
+    fun `no fix at all is unknown rather than stale`() {
+        // 还没拿到过任何采样时由“等待定位…”负责说明，不该再叠一条“已 N 秒未更新”
+        assertNull(staleFixSeconds(null, startMillis))
+    }
+
+    @Test
+    fun `system clock stepping backwards does not fake staleness`() {
+        // 用户把系统时间往回调：时间差为负，不能报成“定位很久没更新”
+        assertNull(staleFixSeconds(startMillis, startMillis - 60_000))
     }
 }

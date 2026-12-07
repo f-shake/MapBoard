@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -29,6 +30,25 @@ object TrackPermissions {
     /** 有“精确位置”吗。轨迹记录必须为真，否则按 §7 E1 提示用户去改。 */
     fun hasFineLocation(context: Context): Boolean =
         isGranted(context, Manifest.permission.ACCESS_FINE_LOCATION)
+
+    /**
+     * 有“始终允许”（后台定位）吗。
+     *
+     * Android 10 以下没有这个权限，后台定位本来就不受“仅在使用时”限制，算“有”。
+     * 与 [hasFineLocation] 一样只回答状态，怎么引导用户去改由界面决定。
+     */
+    fun hasBackgroundLocation(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            isGranted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+
+    /**
+     * 当前的后台定位档位：决定要不要在记录开始时提醒一句。
+     *
+     * 为什么不直接用 [hasBackgroundLocation]：Android 10 以下那一档是“系统没有这个开关”，
+     * 与“有开关但用户选了仅在使用时”是两件事——前者不该弹任何提示。
+     */
+    fun backgroundState(context: Context): BackgroundLocationState =
+        backgroundLocationState(Build.VERSION.SDK_INT, hasBackgroundLocation(context))
 
     /**
      * 需要请求通知权限吗：Android 13 起才有这个运行时权限，低版本装好即有。
@@ -78,4 +98,32 @@ object TrackPermissions {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { Timber.w(it, failureMessage) }
     }
+}
+
+/**
+ * 后台定位的档位。
+ *
+ * 为什么单独一个枚举而不是两个 Boolean：界面要显示“始终允许 / 仅在使用时”，
+ * 而 Android 10 以下连这一项都没有，得能区分“系统没有这个开关”与“有开关但选了仅在使用时”。
+ */
+enum class BackgroundLocationState {
+    /** 系统里没有“始终允许”这一档（Android 10 以下）：不需要引导。 */
+    UNSUPPORTED,
+
+    /** “始终允许”：锁屏后系统仍然允许取定位。 */
+    ALWAYS,
+
+    /** “仅在使用时”：锁屏后部分 ROM（小米实测）会把定位注册整组摘掉，轨迹会断。 */
+    WHILE_IN_USE,
+}
+
+/**
+ * 把“系统版本 + 后台权限是否授予”映射成档位。
+ *
+ * 抽成纯函数是为了让 JVM 单测能直接断言三个分支——权限本身要 Context，那部分只能靠设备测。
+ */
+fun backgroundLocationState(sdkInt: Int, backgroundGranted: Boolean): BackgroundLocationState = when {
+    sdkInt < Build.VERSION_CODES.Q -> BackgroundLocationState.UNSUPPORTED
+    backgroundGranted -> BackgroundLocationState.ALWAYS
+    else -> BackgroundLocationState.WHILE_IN_USE
 }

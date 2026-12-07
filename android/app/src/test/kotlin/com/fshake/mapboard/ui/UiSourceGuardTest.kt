@@ -142,16 +142,20 @@ class UiSourceGuardTest {
     /**
      * 记录用时与“有没有定位到”无关（用户 2026-12-06 要求）。
      *
-     * 早先实现里 `rememberRecordingDuration` 收一个 `hasPoint`，一颗点都没落时返回 null，
+     * 早先实现里计时 composable 收一个 `hasPoint`，一颗点都没落时返回 null，
      * 于是刚点「开始记录」的那几秒显示 `--:--`，看着像没启动。
+     *
+     * 2026-12-07 复核：真正的实现已经换到 `rememberRecordingClock`（它同时给出“此刻”，
+     * 供“定位已 N 秒未更新”复用），守卫必须跟着换——只盯旧名字的话，加回 `hasPoint`
+     * 也照样绿。
      */
     @Test
     fun recordingClockIgnoresWhetherAnyPointArrived() {
         val file = File(uiRoot, "track/RecordClock.kt")
         assertTrue(file.isFile, "记录时钟不见了：$file")
         val text = file.readText()
-        val signature = text.substringAfter("fun rememberRecordingDuration(")
-            .substringBefore("): Long?")
+        val signature = text.substringAfter("fun rememberRecordingClock(")
+            .substringBefore("): RecordingClock?")
 
         assertTrue(
             !signature.contains("hasPoint") && !text.contains("pointCount"),

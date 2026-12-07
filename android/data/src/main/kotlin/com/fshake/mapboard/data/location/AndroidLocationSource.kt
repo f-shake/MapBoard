@@ -7,6 +7,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import com.fshake.mapboard.domain.model.LocationSample
 import com.fshake.mapboard.domain.repo.LocationAvailability
 import com.fshake.mapboard.domain.repo.LocationSource
@@ -14,6 +15,8 @@ import com.fshake.mapboard.domain.track.ProviderPlan
 import com.fshake.mapboard.domain.track.ProviderPlanResult
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +31,8 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
@@ -40,8 +45,12 @@ import timber.log.Timber
  * 为什么不在这里判权限：FINE 的授予状态、是否只有“大致位置”、以及跳系统设置，都属于 `:app`
  * 的权限流程；在这里再查一次会让两处口径不一致。本类只接住框架真的抛出来的
  * `SecurityException`：某个 provider 因权限被拒只丢它自己，其余 provider 继续送点。
- * 万一全部 provider 都没注册成功（权限在别处被撤销的极端情况），流会保持打开、暂时没有点，
+ * 万一全部 provider 都没注册成功（权限在别处被撤销的极端情况），流一开始没有点；首点耐心
+ * （[FIRST_FIX_GRACE_MS]）过后看门狗会重订阅一次，仍没有点就按同样节拍继续等，
  * 由上层“未结束会话 / 等待定位”的提示兜住，而不是在这里伪造一个“设备不支持定位”。
+ *
+ * 为什么要一个“多久没采样就重建注册”的看门狗：系统可能**悄悄**把注册摘掉（小米锁屏后
+ * 实测如此），而 `LocationManager` 不会通知监听器。没有它，应用会一直等一条已经死掉的流。
  *
  * 每次 [samples] 收集都新建 listener 并在取消时注销自己，不做跨收集的共享状态：
  * 记录结束、界面重建、服务重启都可能重新收集，共享 listener 会让旧收集器的回调残留。
@@ -70,7 +79,17 @@ class AndroidLocationSource @Inject constructor(
             awaitClose { }
             return@callbackFlow
         }
-        val listener = SampleListener { sample -> trySend(sample) }
+        // 最近一次收到采样的时刻（单调时钟）：看门狗靠它判断“注册还在不在”。
+        // 用 elapsedRealtime 而不是墙钟——用户改系统时间不该影响这个判断。
+        val lastArrivalAt = AtomicLong(SystemClock.elapsedRealtime())
+        // 这次注册有没有供过点。首点之前分不清“还在搜星”与“注册被摘”：GPS 首次定位
+        // 本来就可能要一分钟以上，一律当陈旧处理会把正在进行的捕获整段丢掉（复核指出）。
+        val sawSample = AtomicBoolean(false)
+        val listener = SampleListener { sample ->
+            sawSample.set(true)
+            lastArrivalAt.set(SystemClock.elapsedRealtime())
+            trySend(sample)
+        }
         val registered = mutableListOf<String>()
         providerPlan.providers.forEach { provider ->
             try {
@@ -92,7 +111,25 @@ class AndroidLocationSource @Inject constructor(
                 Timber.w(e, "定位 provider %s 注册失败（参数不被接受或 provider 不存在）", provider)
             }
         }
+        // 看门狗：小米这类 ROM 会在锁屏后把应用的定位注册整组摘掉（SSRU 的资源预算），
+        // 而 LocationManager 不会通知监听器“你已经被移除了”——唯一的线索是“多久没见过点”。
+        // 到点后主动结束这条流，retryWhen 重新订阅，等价于重新 requestLocationUpdates。
+        val watchdog = launch {
+            while (isActive) {
+                delay(STALE_WATCHDOG_CHECK_MS)
+                // 两档阈值：首点之前给足耐心（FIRST_FIX_GRACE_MS，覆盖冷启动与弱信号），
+                // 供过点之后按 STALE_TIMEOUT_MS 判——那时“忽然静下来”才真的像注册被摘。
+                val timeout = if (sawSample.get()) STALE_TIMEOUT_MS else FIRST_FIX_GRACE_MS
+                val silentFor = SystemClock.elapsedRealtime() - lastArrivalAt.get()
+                if (silentFor >= timeout) {
+                    Timber.w("定位 %d 秒没有采样，重建注册", silentFor / 1000)
+                    close(LocationStaleException(silentFor))
+                    return@launch
+                }
+            }
+        }
         awaitClose {
+            watchdog.cancel()
             // 同一个 listener 实例对每个已注册 provider 注销；逐个兜住，避免一个异常
             // 让后面的 provider 继续送点（收集器已取消，送了也是白耗电）
             registered.forEach { provider ->
@@ -131,13 +168,27 @@ class AndroidLocationSource @Inject constructor(
     private val sharedSamples: Flow<LocationSample> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         rawSamples()
             .retryWhen { error, attempt ->
-                if (error !is LocationUnavailableException) {
-                    return@retryWhen false
+                when (error) {
+                    is LocationUnavailableException -> {
+                        val wait = retryDelayMillis(attempt)
+                        Timber.i("定位不可用（%s），%d 毫秒后重试", error.reason, wait)
+                        delay(wait)
+                        true
+                    }
+                    // 陈旧不是“这台设备没定位”，而是注册被系统摘了（小米的 SSRU 会在锁屏后
+                    // 整组移除）。重新订阅就等于重新 requestLocationUpdates，立刻做即可，
+                    // 等退避只会把断档拖到分钟级。
+                    is LocationStaleException -> {
+                        Timber.i(
+                            "定位 %d 秒没有采样，重新注册（第 %d 次）",
+                            error.silentForMillis / 1000,
+                            attempt + 1,
+                        )
+                        delay(STALE_RETRY_DELAY_MS)
+                        true
+                    }
+                    else -> false
                 }
-                val wait = retryDelayMillis(attempt)
-                Timber.i("定位不可用（%s），%d 毫秒后重试", error.reason, wait)
-                delay(wait)
-                true
             }
             .shareIn(
                 scope = shareScope,
@@ -218,6 +269,29 @@ class AndroidLocationSource @Inject constructor(
 
         /** 重试间隔上限：用户开着蓝点在设置里慢慢开定位，也不该每秒醒一次。 */
         const val RETRY_MAX_MS = 30_000L
+
+        /** 陈旧看门狗的检查节拍。 */
+        const val STALE_WATCHDOG_CHECK_MS = 10_000L
+
+        /**
+         * 多久没有任何采样就判定“注册已经不在”。
+         *
+         * 120 秒按“已经供过点之后的忽然沉默”定的：正常 1 秒一颗，两分钟一颗都没有只能是
+         * 注册不在了。首点之前不用它，见 [FIRST_FIX_GRACE_MS]。
+         */
+        const val STALE_TIMEOUT_MS = 120_000L
+
+        /**
+         * 首点之前的耐心上限：过了它仍一颗点都没有，才重建一次注册。
+         *
+         * 为什么比 [STALE_TIMEOUT_MS] 长得多：GPS 冷启动、地下车库、室内靠窗都可能要
+         * 一两分钟才出首点，这时拆掉注册等于把正在进行的捕获丢掉。300 秒之后再没有任何
+         * 动静，就当作“注册从一开始就被系统摘了”（小米锁屏实测就是这种）。
+         */
+        const val FIRST_FIX_GRACE_MS = 300_000L
+
+        /** 陈旧后的重试延迟：重新订阅即重新注册，不需要退避。 */
+        const val STALE_RETRY_DELAY_MS = 1_000L
     }
 }
 
@@ -230,6 +304,20 @@ class AndroidLocationSource @Inject constructor(
 internal class LocationUnavailableException(
     val reason: ProviderPlanResult,
 ) : Exception("location unavailable: $reason")
+
+/**
+ * 定位“陈旧”：一段时间内没有收到任何 provider 的采样。
+ *
+ * 与 [LocationUnavailableException] 的区别：那个是“这台设备现在不允许/没有定位”，
+ * 这个是“注册本来该在，但系统把它摘掉了”。后者重新注册就能恢复，所以重试策略不同。
+ *
+ * 为什么需要它：小米的 SSRU 会在锁屏后按应用权限档位把定位注册整组移除（2026-12-07 实测：
+ * 记录中锁屏三分钟 0 个采样、里程停在 2 米），而 LocationManager 不会给监听器任何通知——
+ * 唯一能观测到的就是“多久没见过点”。
+ */
+internal class LocationStaleException(
+    val silentForMillis: Long,
+) : Exception("location silent for ${silentForMillis}ms")
 
 /** 框架定位 → 领域采样。时间统一转 UTC；缺项一律 null，不拿 0 冒充“有值”。 */
 private fun Location.toSample(): LocationSample = LocationSample(
