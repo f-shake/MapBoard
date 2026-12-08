@@ -95,6 +95,68 @@ class UiSourceGuardTest {
     }
 
     /**
+     * 地图页只在地图对象上取一次，不许订阅（2026-12-08 修崩溃后立的规矩）。
+     *
+     * `ObjectAlreadyOwnedException` 的根因：旧窗口那套组合订阅着共享的地图 Flow，重建时
+     * 收到新地图，又对着自己那个还活着的 `MapView` set 了一次；同一张图被第二个 MapView
+     * 设置就崩。改成“每个组合开头经 prepareMapForActivity 取一次”之后才不交叉。
+     *
+     * 守卫扫的是正则而不是某一种排版：`viewModel.map\n.collectAsStateWithLifecycle()`、
+     * 先存到局部变量再 collect 都算违规——只要出现 `viewModel.map` 这个读取点就不行，
+     * 因为界面拿地图对象只有 prepareMapForActivity 一条路。
+     */
+    @Test
+    fun mapScreenTakesTheMapOnceInsteadOfSubscribing() {
+        val file = File(uiRoot, "map/MapScreen.kt")
+        assertTrue(file.isFile, "地图页不见了：$file")
+        // 注释里提到 viewModel.map 不算违规，只扫代码部分
+        val code = file.readLines().joinToString("\n") { it.substringBefore("//") }
+
+        unreadableInUi.forEach { reason ->
+            assertTrue(
+                !Regex(reason).containsMatchIn(code),
+                "地图页又碰了地图流（$reason）：旧组合会拿到新地图并第二次 setMap，抛 ObjectAlreadyOwnedException",
+            )
+        }
+        assertTrue(
+            code.contains("viewModel.prepareMapForActivity("),
+            "地图对象必须在组合开头经 prepareMapForActivity 按 Activity 取一次",
+        )
+    }
+
+    /** 界面读取共享地图流的几种写法；正则里带注释：只改断言、不改排版就得过。 */
+    private val unreadableInUi = listOf(
+        """viewModel\s*\.\s*map\b""",
+        """with\s*\(\s*viewModel\s*\)\s*\{[^}]*\bmap\s*\.\s*collectAsStateWithLifecycle""",
+    )
+
+    /**
+     * 底部抽屉必须走共享封装 `components/MapBoardSheet.kt`（2026-12-08）。
+     *
+     * M3 1.4 的 `ModalBottomSheet` 有两条会“自己关掉”的手势路径：打开动画进行中会
+     * `startDragImmediately`（手指轻碰一下就把还在半路的抽屉判成关闭），列表甩到边界时
+     * 残余位移/速度会冒到抽屉的手势上。两道防护都只能在封装里做，绕过它直接调 M3 就等于
+     * 把这两个问题重新放回去，而截图上根本看不出来。
+     */
+    @Test
+    fun sheetsGoThroughTheSharedWrapper() {
+        val wrapper = File(uiRoot, "components/MapBoardSheet.kt")
+        assertTrue(wrapper.isFile, "抽屉封装不见了：$wrapper")
+
+        val offenders = sources().filter { file ->
+            file != wrapper && file.readLines().any { line ->
+                val code = line.substringBefore("//")
+                code.contains("ModalBottomSheet(")
+            }
+        }
+
+        assertTrue(
+            offenders.isEmpty(),
+            "底部抽屉必须走 components/MapBoardSheet.kt，这些文件直接用了 M3 的 ModalBottomSheet：$offenders",
+        )
+    }
+
+    /**
      * 属性表翻页栏不许再用 `weight` 抢宽度。
      *
      * 2026-12-06 用户报“部分设备上左下角文字挤成一坨”：窄屏 + 系统大字号时，
@@ -145,9 +207,12 @@ class UiSourceGuardTest {
      * 早先实现里计时 composable 收一个 `hasPoint`，一颗点都没落时返回 null，
      * 于是刚点「开始记录」的那几秒显示 `--:--`，看着像没启动。
      *
-     * 2026-12-07 复核：真正的实现已经换到 `rememberRecordingClock`（它同时给出“此刻”，
-     * 供“定位已 N 秒未更新”复用），守卫必须跟着换——只盯旧名字的话，加回 `hasPoint`
-     * 也照样绿。
+     * 2026-12-07 复核：真正的实现已经换到 `rememberRecordingClock`，守卫必须跟着换——只盯旧名字
+     * 的话，加回 `hasPoint` 也照样绿。
+     *
+     * 2026-12-08：气泡上“定位已 N 秒未更新”那条被用户要求去掉（地铁里本来就没信号），
+     * 时钟不再顺带给出“此刻”，返回值从 `RecordingClock?` 简化成 `Long?`；守卫的取值边界
+     * 跟着换，检查的内容不变。
      */
     @Test
     fun recordingClockIgnoresWhetherAnyPointArrived() {
@@ -155,7 +220,7 @@ class UiSourceGuardTest {
         assertTrue(file.isFile, "记录时钟不见了：$file")
         val text = file.readText()
         val signature = text.substringAfter("fun rememberRecordingClock(")
-            .substringBefore("): RecordingClock?")
+            .substringBefore("): Long?")
 
         assertTrue(
             !signature.contains("hasPoint") && !text.contains("pointCount"),

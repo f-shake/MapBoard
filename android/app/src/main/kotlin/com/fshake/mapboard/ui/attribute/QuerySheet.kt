@@ -14,7 +14,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.fshake.mapboard.ui.components.MapBoardSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -68,7 +68,7 @@ fun QuerySheet(
     }
     var connector by remember(initial) { mutableStateOf(initial.connector) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    MapBoardSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -29,14 +29,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.fshake.mapboard.ui.components.MapBoardSheet
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.fshake.mapboard.ui.components.rememberMapBoardSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -117,7 +117,6 @@ import com.fshake.mapboard.ui.track.TrackDetailActivity
 import com.fshake.mapboard.ui.track.TrackBubble
 import com.fshake.mapboard.ui.track.TrackPanel
 import com.fshake.mapboard.ui.track.rememberRecordingClock
-import com.fshake.mapboard.ui.track.staleFixSeconds
 import com.fshake.mapboard.ui.track.TrackViewModel
 import com.fshake.mapboard.ui.track.formatTrackPointTime
 import com.fshake.mapboard.ui.track.trackPointInfoRows
@@ -160,9 +159,13 @@ fun MapScreen(
     // Activity 重建（旋转、深浅色切换）时旧视图可能还没销毁，共用同一张 ArcGISMap 会在
     // 组合阶段抛 ObjectAlreadyOwnedException。换图必须赶在 MapView 组合之前，所以先问一次；
     // 同一个 Activity 内来回导航 token 不变，不会重建。
+    //
+    // 地图对象在这里**只取一次**，不在组合里订阅（2026-12-08 修“退出后立刻重进必崩”）：
+    // 订阅意味着旧窗口那套组合也会收到刚刚重建的新地图，然后它就对着自己的 MapView 再
+    // setMap 一次——同一张图被第二个 MapView 设置，就是 ObjectAlreadyOwnedException。
+    // 每个组合只拿自己那一张，旧组合抱着旧图直到被销毁，所有权不会交叉。
     val activityToken = contextActivityToken()
-    remember(activityToken) { viewModel.prepareMapForActivity(activityToken) }
-    val map by viewModel.map.collectAsStateWithLifecycle()
+    val map = remember(activityToken) { viewModel.prepareMapForActivity(activityToken) }
     // 叠加层与地图是同一条所有权规则：一套 GraphicsOverlay 只能挂在一个 MapView 上。
     // 取的动作本身就会整组换新，所以每个新组合（Activity 重建、离开再回来）拿到的都是自己的
     // 一套，不需要跟 activityToken 挂钩；remember 不带键：一次组合只取一次，重组不会把正在
@@ -179,28 +182,11 @@ fun MapScreen(
     // 记录用时每秒走一次（A7 的 D1）：库里的用时只在落点时更新，GPS 停更就会冻住。
     // 气泡与底栏共用这一个值，两处数字才不会各走各的。
     val recordingSession = (trackState.session as? TrackSessionState.Recording)?.session
-    val recordingClock = rememberRecordingClock(
+    val recordDuration = rememberRecordingClock(
         recording = trackState.recording,
         statsDurationMillis = trackState.liveStats?.durationMillis ?: 0L,
         startedAtUtc = recordingSession?.startedAtUtc,
     )
-    val recordDuration = recordingClock?.durationMillis
-    // 定位“多久没见过了”：与用时同一个时钟，不为它再起一个每秒定时器。
-    // 起点取“会话开始”与“最后一颗采样”中较大的那个：liveFix 是单例仓储的最后一次采样，
-    // 上一趟留下的值会一直留到这一趟首点，不夹住就会在刚开记录时报出几千秒（复核指出）。
-    // 演示模式不显示：它那套假会话的起始时间是写死的，算出来没有意义。
-    val startedAtMillis = recordingSession?.startedAtUtc?.toEpochMilli()
-    val staleFixAge = if (demo || startedAtMillis == null) {
-        null
-    } else {
-        recordingClock?.let { clock ->
-            val fixAtMillis = maxOf(
-                startedAtMillis,
-                trackState.liveFix?.timeUtc?.toEpochMilli() ?: startedAtMillis,
-            )
-            staleFixSeconds(fixAtMillis, clock.nowMillis)
-        }
-    }
     val measureState by viewModel.measure.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // 后台定位：“仅在使用时”时记录会在锁屏后被系统掐断（澎湃OS 白皮书 §4.8.3.4.2 拦截网），
@@ -295,10 +281,14 @@ fun MapScreen(
     // 编辑器与地图视图同生命周期：Compose 建、MapView 挂、:data 持有会话。
     // 视图销毁时要显式断开：数据层只持有句柄，不该让一个已死的编辑器继续活着。
     val geometryEditor = remember { GeometryEditor() }
+    // 这个视图的编号，由 attachProxy 回执。旧窗口的视图可能在新视图挂好之后才销毁
+    // （退出后立刻重进就是“新 Activity 先组合、旧 Activity 后销毁”），销毁时凭编号认领，
+    // 才不会把新视图刚接上的代理、定位、编辑器一起拆掉。
+    var viewEpoch by remember { mutableStateOf<Int?>(null) }
     DisposableEffect(geometryEditor) {
         onDispose {
-            viewModel.attachGeometryEditor(null)
-            viewModel.onViewDetached()
+            viewModel.detachGeometryEditor(geometryEditor)
+            viewEpoch?.let { viewModel.onViewDetached(it) }
         }
     }
     // 从文件通道导入成功后自动打开图层面板：换完包最想看的就是新工程有哪些层
@@ -711,7 +701,7 @@ fun MapScreen(
                     graphicsOverlays = overlays,
                     onReady = { proxy ->
                         // 密度一起交进去：屏幕坐标是像素，轨迹命中容差要按“视觉 10dp”换算
-                        viewModel.attachProxy(proxy, density.density)
+                        viewEpoch = viewModel.attachProxy(proxy, density.density)
                         // 编辑器要在 MapView 就绪之后才挂，否则它接管不到手势
                         viewModel.attachGeometryEditor(geometryEditor)
                         // 地图视图就绪后再接定位源：dataSource 一设上，蓝点就开始跟采样走
@@ -853,7 +843,6 @@ fun MapScreen(
                         stats = trackState.liveStats,
                         durationMillis = recordDuration,
                         speedUnit = trackState.speedUnit,
-                        staleFixSeconds = staleFixAge,
                         offset = bubbleOffset,
                         onOffsetChange = { bubbleOffset = it },
                         onClose = { bubbleClosed = true },
@@ -1026,7 +1015,7 @@ fun MapScreen(
     if (showLayers) {
         // 必须直接全展开：半展开时面板只有半屏高，而内容（27 层）比面板高，
         // 第 14 行之后和面板里的提示都会落到屏幕外且滚不到——A3-1 的根因就在这
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetState = rememberMapBoardSheetState()
         // 面板是独立 Dialog 窗口（M3 1.4 的 ModalBottomSheet），
         // 提示必须由面板自己的 SnackbarHost 显示，否则会被面板整条盖住
         val sheetSnackbar = remember { SnackbarHostState() }
@@ -1039,7 +1028,7 @@ fun MapScreen(
                 viewModel.dismissMessage()
             }
         }
-        ModalBottomSheet(
+        MapBoardSheet(
             onDismissRequest = { showLayers = false },
             sheetState = sheetState,
             // 系统栏内边距由面板自己的 safeDrawingPadding 补一次；这里再加一遍会多出一条空白
@@ -1086,7 +1075,7 @@ fun MapScreen(
     }
 
     if (showFiles) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetState = rememberMapBoardSheetState()
         val sheetSnackbar = remember { SnackbarHostState() }
         val filesMessage = filesState.message?.resolve()
         LaunchedEffect(filesState.message) {
@@ -1105,7 +1094,7 @@ fun MapScreen(
         }
         // 关掉抽屉就停掉 1.5 s 轮询，别在后台一直列目录
         DisposableEffect(Unit) { onDispose { filesViewModel.onClosed() } }
-        ModalBottomSheet(
+        MapBoardSheet(
             onDismissRequest = { showFiles = false },
             sheetState = sheetState,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
@@ -1174,11 +1163,11 @@ fun MapScreen(
     }
 
     if (showTrack) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetState = rememberMapBoardSheetState()
         val sheetSnackbar = remember { SnackbarHostState() }
         // 每次打开重读列表与未结束会话：记录中列表里会多出正在写的那一行
         LaunchedEffect(Unit) { trackViewModel.onOpened() }
-        ModalBottomSheet(
+        MapBoardSheet(
             onDismissRequest = { showTrack = false },
             sheetState = sheetState,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
@@ -1265,8 +1254,8 @@ fun MapScreen(
     // 缩放到图层：与其他面板统一成底部抽屉（原来是一个居中的列表对话框，
     // 在小屏上弹窗会盖住多半张地图，也和另外四个抽屉不是一套交互）
     if (showZoomTargets) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        val sheetState = rememberMapBoardSheetState()
+        MapBoardSheet(
             onDismissRequest = { showZoomTargets = false },
             sheetState = sheetState,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
@@ -1321,8 +1310,8 @@ fun MapScreen(
 
     // 测量：与“文件”“缩放到”一致的底部抽屉，先选长度还是面积（原版就是这么二选一），再点地图加点
     if (showMeasureMenu) {
-        val measureSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        val measureSheetState = rememberMapBoardSheetState()
+        MapBoardSheet(
             onDismissRequest = { showMeasureMenu = false },
             sheetState = measureSheetState,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
@@ -1357,8 +1346,8 @@ fun MapScreen(
     // 绘制：先选图层（只列可编辑的），再进编辑器
     if (showDrawLayers) {
         val drawable = remember(showDrawLayers) { viewModel.drawableLayers() }
-        val drawSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        val drawSheetState = rememberMapBoardSheetState()
+        MapBoardSheet(
             onDismissRequest = { showDrawLayers = false },
             sheetState = drawSheetState,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
@@ -1428,8 +1417,8 @@ fun MapScreen(
 
     // 属性表抽屉：与其它面板同形态；关掉不丢筛选与页码，所以定位之后还能一键回到原处
     if (tableState.visible) {
-        val tableSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        val tableSheetState = rememberMapBoardSheetState()
+        MapBoardSheet(
             onDismissRequest = { attributeTable.close() },
             sheetState = tableSheetState,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },

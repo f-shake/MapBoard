@@ -11,6 +11,7 @@ import com.fshake.mapboard.domain.error.TrackNotice
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.repo.SettingsRepository
 import com.fshake.mapboard.domain.repo.TrackRepository
+import com.fshake.mapboard.ui.track.recordingDurationMillis
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -68,9 +69,9 @@ class TrackForegroundService : Service() {
         // 渠道必须先建好，否则 API 26+ 的通知会被系统静默丢弃
         notifications.ensureChannel()
         refreshJob = serviceScope.launch {
-            // 间隔跟设置里的“通知更新间隔”走（默认 10 秒）：用户看到的用时最多差这么久，
-            // 而通知重建本身很便宜。更密没有意义——通知栏里能读到的精度本来就只有秒，
-            // 太密只会撞上系统对同一条通知的更新节流（见计划 §2.7）。
+            // 间隔跟设置里的“通知更新间隔”走（默认 60 秒，用户 2026-12-08 要求“每分钟一次”）：
+            // 用时只显示到分钟，重建再密也不会更快变；太密只会撞上系统对同一条通知的更新节流
+            // （见计划 §2.7）。
             while (isActive) {
                 val seconds = settings.settings.value.notificationIntervalSeconds
                 delay(seconds.coerceAtLeast(1) * 1_000L)
@@ -175,13 +176,24 @@ class TrackForegroundService : Service() {
     /**
      * 用当前统计重建前台通知。
      *
+     * 用时按墙钟算（`recordingDurationMillis`），不直接用 `stats.durationMillis`：后者是
+     * “最后一颗落库点 − 会话开始”，地铁、隧道里没有点可落时会冻住（用户 2026-12-08 看到
+     * 通知停在 4 分钟）。口径与气泡、底栏、抽屉一致。
+     *
      * 刷新走再次 startForeground 而不是 NotificationManager.notify：前台通知本来就由服务
      * 自己更新，这样也避开 Android 13 起 notify 必须带 POST_NOTIFICATIONS 检查的那条路。
      */
     private fun showForegroundNotification() {
         val stats = repository.stats.value
+        val recording = repository.session.value as? TrackSessionState.Recording
+        val elapsedMillis = recordingDurationMillis(
+            statsDurationMillis = stats?.durationMillis ?: 0L,
+            startedAtUtc = recording?.session?.startedAtUtc,
+            nowMillis = System.currentTimeMillis(),
+        )
         val notification = notifications.running(
             stats = stats,
+            elapsedMillis = elapsedMillis,
             // 速度单位跟随设置：通知里的数字必须与界面里的一致
             speedUnit = settings.settings.value.speedUnit,
         )

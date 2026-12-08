@@ -79,6 +79,27 @@ fun trackDurationText(millis: Long): String {
 fun trackPointsText(count: Int): UiText = UiText.Res(R.string.track_unit_points, listOf(count))
 
 /**
+ * 通知栏的用时：只到分钟。
+ *
+ * 通知每 60 秒才重建一次，秒数在两条通知之间根本不会变；写进通知里既占位置又让人误以为
+ * “卡住了”。用户 2026-12-08 要求：通知栏时间显示到分钟即可，刷新也不必太勤。
+ *
+ * 不足 1 分钟显示“0分”而不是“不到1分”：初看会嫌它没动，但一分钟后就正常了，
+ * 比一句啰嗦的提示更省事。
+ */
+fun notificationDurationText(millis: Long): UiText {
+    // 分钟数最多到 Int 量级（2^31 分钟≈4000 年），转 Int 是为了与其它文案的 %d 参数同类型
+    val totalMinutes = (millis / 60_000).coerceAtLeast(0).toInt()
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return if (hours > 0) {
+        UiText.Res(R.string.track_duration_hours_minutes, listOf(hours, minutes))
+    } else {
+        UiText.Res(R.string.track_duration_minutes, listOf(minutes))
+    }
+}
+
+/**
  * 量算长度：1 km 以下用米、以上用一位小数的公里（与轨迹里程同一套阈值）。
  *
  * 单独一个函数而不是复用 [trackDistanceText]：量算结果经常只有几米到几十米，

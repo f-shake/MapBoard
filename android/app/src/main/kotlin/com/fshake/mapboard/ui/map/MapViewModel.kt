@@ -121,9 +121,9 @@ class MapViewModel @Inject constructor(
         bootstrap()
     }
 
-    fun attachProxy(proxy: com.arcgismaps.toolkit.geoviewcompose.MapViewProxy, density: Float) {
+    /** 挂上地图视图，返回视图编号；销毁时把它交回 [onViewDetached]，旧视图才不会误清新视图。 */
+    fun attachProxy(proxy: com.arcgismaps.toolkit.geoviewcompose.MapViewProxy, density: Float): Int =
         mapViewBinding.attachProxy(proxy, density)
-    }
 
     /**
      * 把 Compose 侧创建出来的 [LocationDisplay] 接上定位数据源。
@@ -787,14 +787,14 @@ class MapViewModel @Inject constructor(
 
     // ---- 编辑（A5） ----
 
-    /** 当前地图对象；视图重建后会换一张，界面必须订阅而不是读一次。 */
-    val map: StateFlow<ArcGISMap> get() = mapViewBinding.map
-
     /**
      * 组合开始前先确认地图对象归属于当前 Activity。
      *
      * 必须在 `MapView` 组合之前调用：`geoview-compose` 在组合阶段就 `setMap`，
      * 等到 `attachProxy` 再换图已经来不及（会在组合阶段抛所有权异常）。
+     *
+     * 界面的用法是**只在组合开头取一次返回值**，不要订阅地图流——旧窗口的订阅会拿到
+     * 新地图并对着自己的 `MapView` 再 `setMap` 一次，正是所有权异常的来源。
      */
     fun prepareMapForActivity(token: Int): ArcGISMap = mapViewBinding.prepareMapForActivity(token)
 
@@ -803,9 +803,19 @@ class MapViewModel @Inject constructor(
         mapViewBinding.attachGeometryEditor(editor)
     }
 
-    /** 视图销毁：告诉数据层“这个视图没了”，下一个视图才能安全复用同一张地图。 */
-    fun onViewDetached() {
-        mapViewBinding.detachView()
+    /** 断开编辑器；只在这个编辑器仍属于当前视图时才断。 */
+    fun detachGeometryEditor(editor: GeometryEditor) {
+        mapViewBinding.detachGeometryEditor(editor)
+    }
+
+    /**
+     * 视图销毁：告诉数据层“这个视图没了”，下一个视图才能安全复用同一张地图。
+     *
+     * [epoch] 是 [attachProxy] 当时给的回执——旧窗口的视图可能在新视图挂好之后才销毁，
+     * 凭编号认领才不会把新视图的代理和定位一起拆掉。
+     */
+    fun onViewDetached(epoch: Int) {
+        mapViewBinding.detachView(epoch)
     }
 
     /** 可绘制的图层：可见 + 允许编辑 + 表可写。 */

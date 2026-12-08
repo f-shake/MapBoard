@@ -12,7 +12,7 @@ import com.fshake.mapboard.MainActivity
 import com.fshake.mapboard.R
 import com.fshake.mapboard.domain.model.SpeedUnit
 import com.fshake.mapboard.domain.model.TrackStats
-import com.fshake.mapboard.domain.track.GpxFormat
+import com.fshake.mapboard.ui.notificationDurationText
 import com.fshake.mapboard.ui.resolve
 import com.fshake.mapboard.ui.trackDistanceText
 import com.fshake.mapboard.ui.trackSpeedText
@@ -24,8 +24,8 @@ import javax.inject.Singleton
  * 轨迹记录的常驻通知。
  *
  * 通知同时是“记录确实在跑”的凭证和“停止”的入口：应用退到后台后，用户唯一能停掉记录
- * 又不回到应用的方式就是它。所以它常驻、不响铃、不弹横幅，正文每 10 秒由服务重建成
- * 最新的用时 · 里程 · 点数。
+ * 又不回到应用的方式就是它。所以它常驻、不响铃、不弹横幅，正文按“通知更新间隔”
+ * （默认 60 秒）由服务重建成最新的用时 · 里程 · 当前速度。
  *
  * 不单独做一个“已停止”的通知：停止后记录状态由界面上的浮条与列表表达，多留一条通知
  * 反而要求用户手动清掉。
@@ -55,13 +55,19 @@ class TrackNotifications @Inject constructor(
      * 记录中的常驻通知。
      *
      * [stats] 为 null（刚启动、还没算出第一份统计）时按空统计显示，用户可以立刻看到
-     * “00:00:00 · 0 m · 0 点”而不是一条没有正文的通知。
+     * “0分 · 0 m · —”而不是一条没有正文的通知（空统计没有当前速度，走“未知”单位文案）。
+     *
+     * [elapsedMillis] 由服务按墙钟算好传进来，不在这里读 `stats.durationMillis`：后者是
+     * “最后一颗落库点 − 会话开始”，地铁、隧道里没点可落时它会冻住（用户 2026-12-08 看到
+     * 通知停在 4 分钟）。口径与气泡、底栏同一条，见 `recordingDurationMillis`。
+     *
+     * 用时只显示到分钟：通知最快也要几十秒才重建一次，秒数在两条通知之间不会变。
      *
      * 标题固定为“轨迹记录”，不再把 GPX 文件名塞进 subText（用户 2026-12-07 要求去掉）：
      * 那串 `20261205-143012` 对正在看通知的人没有任何信息量，“轨迹记录 · 文件名”反而
      * 把标题挤长。
      */
-    fun running(stats: TrackStats?, speedUnit: SpeedUnit): Notification {
+    fun running(stats: TrackStats?, elapsedMillis: Long, speedUnit: SpeedUnit): Notification {
         val current = stats ?: TrackStats.Empty
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
@@ -69,7 +75,7 @@ class TrackNotifications @Inject constructor(
             .setContentText(
                 context.getString(
                     R.string.track_notification_text,
-                    GpxFormat.formatDuration(current.durationMillis),
+                    notificationDurationText(elapsedMillis).resolve(context),
                     formatDistance(current.distanceMeters),
                     // 速度与气泡、抽屉同一套格式化与同一个单位设置：三处数字不一致会让用户
                     // 不知道该信哪个

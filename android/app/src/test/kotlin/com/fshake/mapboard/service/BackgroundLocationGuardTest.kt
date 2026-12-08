@@ -11,9 +11,11 @@ import org.junit.jupiter.api.Test
  * 摘掉，三分钟只记下 2 米；亮屏那一刻才 restore。根因是应用只声明了“仅在使用时”——
  * 澎湃OS 白皮书 §4.8.3.4.2 写得很直白：仅在使用中允许 = 后台进程访问会被拒绝。
  *
- * 这条链路由五处拼成，缺一处就等于没修：清单里的权限、权限档位判定、开始记录时的引导、
- * 设置页里能看到并改、以及气泡上“定位已 N 秒未更新”的实时告警。靠人盯一定会漏，
- * 所以扫源码把它钉住。
+ * 这条链路由四处拼成，缺一处就等于没修：清单里的权限、权限档位判定、开始记录时的引导、
+ * 设置页里能看到并改。靠人盯一定会漏，所以扫源码把它钉住。
+ *
+ * 2026-12-08：气泡上那条“定位已 N 秒未更新”的实时告警被用户要求去掉（地铁里本来就没信号，
+ * 提示等于噪音），对应的守卫随功能一起删掉——守卫不该钉住一个已被明确取消的行为。
  */
 class BackgroundLocationGuardTest {
 
@@ -91,20 +93,6 @@ class BackgroundLocationGuardTest {
         assertTrue(
             text.contains("TrackPermissions.backgroundState(context)"),
             "设置页没有读权限档位：那一行只会显示一个写死的值",
-        )
-    }
-
-    @Test
-    fun `bubble reports a stale fix`() {
-        val text = source(
-            "src/main/kotlin/com/fshake/mapboard/ui/track/TrackBubble.kt",
-            "android/app/src/main/kotlin/com/fshake/mapboard/ui/track/TrackBubble.kt",
-            "app/src/main/kotlin/com/fshake/mapboard/ui/track/TrackBubble.kt",
-        ).readText()
-
-        assertTrue(
-            text.contains("R.string.track_fix_stale"),
-            "气泡不显示“定位已 N 秒未更新”：里程不动时用户分不清是没走还是定位被掐了",
         )
     }
 

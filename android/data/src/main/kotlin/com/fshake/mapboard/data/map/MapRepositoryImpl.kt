@@ -61,10 +61,11 @@ class MapRepositoryImpl @Inject constructor(
     val arcGISMap: ArcGISMap get() = runtime.arcGISMap
 
     /**
-     * 当前地图对象的可订阅版本。
+     * 当前地图对象的可订阅版本（数据层内部用）。
      *
-     * 视图重复挂载时运行时会换一张新地图（V0 的所有权修复），Compose 必须跟着换，
-     * 所以界面读的是这个流而不是一次性取值。
+     * **界面不要订阅它**：换图只发生在 [prepareMapForActivity] 里，由界面在组合开头取一次
+     * 返回值；界面再订阅这个流，旧窗口那套组合就会拿到新地图并对着自己的 `MapView` 再
+     * `setMap` 一次，抛 `ObjectAlreadyOwnedException`（2026-12-08 的崩溃）。
      */
     val map: StateFlow<ArcGISMap> get() = runtime.map
 
@@ -91,13 +92,12 @@ class MapRepositoryImpl @Inject constructor(
         LocationDisplayBridge(location, track, dispatchers)
     }
 
-    fun attachProxy(proxy: MapViewProxy, density: Float) {
-        runtime.attachProxy(proxy, density)
-    }
+    /** 挂上地图视图，返回视图编号（销毁时凭它认领，见 [detachView]）。 */
+    fun attachProxy(proxy: MapViewProxy, density: Float): Int = runtime.attachProxy(proxy, density)
 
-    /** 视图销毁：放掉代理，允许下一个视图继续用同一张地图（V0 的所有权修复）。 */
-    fun detachView() {
-        runtime.detachView()
+    /** 视图销毁：放掉代理，允许下一个视图继续用同一张地图；编号不一致的旧视图会被忽略。 */
+    fun detachView(epoch: Int) {
+        runtime.detachView(epoch)
     }
 
     /**
@@ -108,6 +108,11 @@ class MapRepositoryImpl @Inject constructor(
      */
     fun attachGeometryEditor(editor: com.arcgismaps.mapping.view.geometryeditor.GeometryEditor?) {
         runtime.attachGeometryEditor(editor)
+    }
+
+    /** 断开编辑器；只在这个编辑器仍属于当前视图时才断（旧视图的销毁不会清掉新视图的）。 */
+    fun detachGeometryEditor(editor: com.arcgismaps.mapping.view.geometryeditor.GeometryEditor) {
+        runtime.detachGeometryEditor(editor)
     }
 
     /** 地图范围变化时由 Compose 侧回填，用于保存视点。 */

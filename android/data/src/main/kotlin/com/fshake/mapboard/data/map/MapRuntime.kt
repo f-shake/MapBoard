@@ -103,8 +103,12 @@ class MapRuntime @Inject constructor(
      *
      * 不再是“一辈子一张”：视图被重建（Activity 被系统回收后回来、旧视图没释放）时，
      * 旧地图可能还被旧 `MapView` 占着，`setMap` 会抛 `ObjectAlreadyOwnedException`。
-     * 这时换一张新地图并把图层重建上去（见 [rebuildMap]）。Compose 要订阅这个流，
-     * 不能只在组合时读一次值。
+     * 这时换一张新地图并把图层重建上去（见 [rebuildMap]）。
+     *
+     * **界面不要订阅这个流**：换图只发生在 [prepareMapForActivity] 里，而它由界面在组合开头
+     * 调一次、拿返回值渲染；界面若同时订阅，旧窗口那套组合会在换图后拿到新地图，对着自己
+     * 那个还活着的 `MapView` 再 `setMap` 一次，正好撞回所有权异常（2026-12-08 的崩溃）。
+     * 这个流只给数据层自己用（如 [MapViewModel] 里那条“地图被换掉就重挂底图”的收集）。
      */
     private val mutableMap = MutableStateFlow(newMap())
 
@@ -119,6 +123,9 @@ class MapRuntime @Inject constructor(
 
     /** 当前是否有一个视图挂在运行时上；重复挂载说明上一个视图没被释放。 */
     private var viewAttached = false
+
+    /** 视图编号：每次 [attachProxy] 自增，[detachView] 靠它认领“这是不是我这个视图”。 */
+    private var viewEpoch = 0
 
     /** 最近一次加载的工程状态：地图重建时用它把图层原样搭回来。 */
     private var lastState: ProjectState? = null
@@ -180,17 +187,17 @@ class MapRuntime @Inject constructor(
     private val loaded = HashSet<String>()
 
     /**
-     * 挂上地图视图。
+     * 挂上地图视图，返回这个视图的编号。
      *
-     * 正常路径是“旧视图先 [detachView]、新视图再挂”；如果上一个视图没释放就来了新的，
-     * 旧 `MapView` 很可能还占着这张地图——这就是 `ObjectAlreadyOwnedException` 的来源
-     * （2026-12-06 小米14 崩溃）。此时换一张新地图，而不是把同一张塞进第二个视图。
+     * 编号用于 [detachView]：旧窗口的视图可能新视图挂上之后才销毁（退出后立刻重进的场景
+     * 就是“新 Activity 先组合、旧 Activity 后销毁”），无条件清理会把新视图的代理、定位、
+     * 编辑器一起拆掉，表现为重进后识别/缩放/绘制全部静默失效。
+     *
+     * 换图不在这里做：所有权由 [prepareMapForActivity] 在组合之前统一处理，
+     * 这里再换会让界面拿着旧对象（界面不订阅地图流了）。
      */
-    fun attachProxy(value: MapViewProxy, density: Float) {
-        if (viewAttached) {
-            Timber.w("地图视图重复挂载：上一个视图未释放，重建地图避免所有权冲突")
-            rebuildMap()
-        }
+    fun attachProxy(value: MapViewProxy, density: Float): Int {
+        viewEpoch += 1
         viewAttached = true
         proxy = value
         this.density = density
@@ -199,10 +206,20 @@ class MapRuntime @Inject constructor(
             pendingExtent = null
             scope.launch { zoomToViewpoint(extent) }
         }
+        return viewEpoch
     }
 
-    /** 视图销毁时调用：放掉代理，并允许下一个视图继续用同一张地图。 */
-    fun detachView() {
+    /**
+     * 视图销毁时调用：放掉代理，并允许下一个视图继续用同一张地图。
+     *
+     * [epoch] 必须是 [attachProxy] 的回执；与当前视图的编号不一致说明这是过期的旧视图，
+     * 什么都不做——它清理的东西现在属于新视图。
+     */
+    fun detachView(epoch: Int) {
+        if (epoch != viewEpoch) {
+            Timber.i("忽略过期视图的 detachView（编号 %d，当前 %d）", epoch, viewEpoch)
+            return
+        }
         viewAttached = false
         proxy = null
         locationDisplay = null
@@ -310,8 +327,8 @@ class MapRuntime @Inject constructor(
     private suspend fun hardRebuild(state: ProjectState) {
         clearLayers()
         basemapLayer = null
-        // 同样就地换对象：协程切一下，界面就会先拿到刚被丢弃的那张图
-        mutableMap.value = newMap()
+        // 这里**不再换地图对象**（2026-12-08）：界面每个组合只拿自己那一张，
+        // 在协程里再换一张会让画面上那张图永远等不到图层（图层都搭到新对象上了）
         loadLayers(state)
     }
 
@@ -351,6 +368,20 @@ class MapRuntime @Inject constructor(
     fun attachGeometryEditor(value: GeometryEditor?) {
         editor = value
         session.attach(value, snappingEnabled)
+    }
+
+    /**
+     * 断开编辑器，但只在这个编辑器仍属于当前视图时才断。
+     *
+     * 与 [detachView] 同一个理由：旧窗口的视图可能在新视图挂好之后才销毁，
+     * 无条件 `attach(null)` 会把新视图刚挂上的编辑器清掉，编辑会话随之作废。
+     */
+    fun detachGeometryEditor(value: GeometryEditor) {
+        if (editor !== value) {
+            Timber.i("忽略过期视图的编辑器断开")
+            return
+        }
+        attachGeometryEditor(null)
     }
 
     fun setSnappingEnabled(enabled: Boolean) {
@@ -430,9 +461,14 @@ class MapRuntime @Inject constructor(
     fun prepareMapForActivity(token: Int): ArcGISMap {
         val previous = lastSurfaceToken
         lastSurfaceToken = token
-        if (previous != null && previous != token) {
+        // 要换图的情况有两种：Activity 换了，或者上一个视图还没放手。
+        // 后者就是“退出后立刻重进”的崩溃点（2026-12-08 用 CLEAR_TASK 重进稳定复现）：
+        // 新视图在组合阶段就 setMap，而旧视图还占着当前这张图。
+        // 换完图顺手把 viewAttached 归零：这张新图还没有主人，等新视图 attachProxy 再置回。
+        if (previous != null && (previous != token || viewAttached)) {
             Timber.i("Activity 已更换（%d → %d），重建地图对象", previous, token)
             rebuildMap()
+            viewAttached = false
         }
         return mutableMap.value
     }

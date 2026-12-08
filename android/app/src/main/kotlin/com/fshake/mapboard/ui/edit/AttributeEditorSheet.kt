@@ -16,7 +16,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.fshake.mapboard.ui.components.MapBoardSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -24,7 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.fshake.mapboard.ui.components.rememberMapBoardSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,7 +72,7 @@ fun AttributeEditorSheet(
     onDismiss: () -> Unit,
     onMessageShown: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberMapBoardSheetState()
     val snackbar = remember { SnackbarHostState() }
     var dateIndex by remember { mutableStateOf(-1) }
     var timeIndex by remember { mutableStateOf(-1) }
@@ -86,7 +86,7 @@ fun AttributeEditorSheet(
         }
     }
 
-    ModalBottomSheet(
+    MapBoardSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {

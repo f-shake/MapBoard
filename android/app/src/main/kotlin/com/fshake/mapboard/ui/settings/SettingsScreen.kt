@@ -22,7 +22,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.fshake.mapboard.ui.components.MapBoardSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -31,7 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
+import com.fshake.mapboard.ui.components.rememberMapBoardSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -378,7 +378,7 @@ fun SettingsScreen(
 
     // 底图抽屉：与地图页原来那张是同一个面板，只是入口换到设置里
     if (showBasemap) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetState = rememberMapBoardSheetState()
         val sheetSnackbar = remember { SnackbarHostState() }
         val sheetMessage = basemapState.message?.resolve()
         LaunchedEffect(basemapState.message) {
@@ -387,7 +387,7 @@ fun SettingsScreen(
                 basemapViewModel.dismissMessage()
             }
         }
-        ModalBottomSheet(
+        MapBoardSheet(
             onDismissRequest = { showBasemap = false },
             sheetState = sheetState,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },

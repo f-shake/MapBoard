@@ -67,7 +67,12 @@ data class MapSettings(
     val minRecordDistanceMeters: Int = DEFAULT_MIN_RECORD_DISTANCE_METERS,
     /** 最短记录时间间隔（秒）：两个落库点之间的最小间隔。 */
     val minRecordIntervalSeconds: Int = DEFAULT_MIN_RECORD_INTERVAL_SECONDS,
-    /** 轨迹常驻通知的重建周期（秒）。 */
+    /**
+     * 轨迹常驻通知的重建周期（秒）。
+     *
+     * 默认 60（2026-12-08 起；此前 10）：通知里的用时只显示到分钟，秒数在两条通知之间
+     * 根本不会变，10 秒重建一次纯属白耗电。
+     */
     val notificationIntervalSeconds: Int = DEFAULT_NOTIFICATION_INTERVAL_SECONDS,
     /**
      * 用 Google Play 服务的融合定位代替应用自己的`LocationManager`注册。
@@ -90,7 +95,7 @@ data class MapSettings(
 
         const val DEFAULT_MIN_RECORD_DISTANCE_METERS: Int = 2
         const val DEFAULT_MIN_RECORD_INTERVAL_SECONDS: Int = 2
-        const val DEFAULT_NOTIFICATION_INTERVAL_SECONDS: Int = 10
+        const val DEFAULT_NOTIFICATION_INTERVAL_SECONDS: Int = 60
 
         /** 后台多久自动退出（秒）。写成常量而不是可配置：这一项没有第二种合理值。 */
         const val BACKGROUND_EXIT_SECONDS: Long = 60L
