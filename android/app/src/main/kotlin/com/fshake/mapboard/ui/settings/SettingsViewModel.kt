@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fshake.mapboard.BuildInfo
 import com.fshake.mapboard.R
+import com.fshake.mapboard.data.location.GmsAvailability
 import com.fshake.mapboard.domain.error.ProjectError
 import com.fshake.mapboard.domain.model.MapSettings
 import com.fshake.mapboard.domain.model.SpeedUnit
@@ -31,6 +32,12 @@ data class SettingsUiState(
     /** 数值输入框（记录参数）的校验错误；同一时刻只会开一个输入框。 */
     val numberError: UiText? = null,
     val message: UiText? = null,
+    /**
+     * 本机能不能用 Google Play 服务的定位。
+     *
+     * 关掉时设置页把“使用Google融合定位”置灰——能开却永远不生效比不显示更让人费解。
+     */
+    val googleFusedAvailable: Boolean = true,
 )
 
 /**
@@ -43,12 +50,18 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val tileRepository: TileRepository,
     private val buildInfo: BuildInfo,
+    private val gmsAvailability: GmsAvailability,
 ) : ViewModel() {
 
     private val updateSettings = UpdateSettingsUseCase(settingsRepository)
 
     private val _state = MutableStateFlow(
-        SettingsUiState(versionName = buildInfo.versionName, versionCode = buildInfo.versionCode),
+        SettingsUiState(
+            versionName = buildInfo.versionName,
+            versionCode = buildInfo.versionCode,
+            // 只读一次：开关的可用性在进程生命周期内不会变（装 GMS 要重启应用）
+            googleFusedAvailable = gmsAvailability.isAvailable(),
+        ),
     )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
@@ -82,6 +95,16 @@ class SettingsViewModel @Inject constructor(
     /** 采点来源策略：只影响“记录时收哪些来源”，与地图、底图无关。 */
     fun setOnlyHighAccuracySource(enabled: Boolean) {
         viewModelScope.launch { updateSettings.run { it.copy(onlyHighAccuracySource = enabled) } }
+    }
+
+    /**
+     * 定位实现：打开后改用 Google Play 服务的融合定位。
+     *
+     * 只在“开始采集”时生效（见 `SwitchableLocationSource`），记录中改它不会把当前这条轨迹
+     * 切成两段；界面上不额外提示，设置项与轨迹抽屉的说明已经写清。
+     */
+    fun setUseGoogleFusedLocation(enabled: Boolean) {
+        viewModelScope.launch { updateSettings.run { it.copy(useGoogleFusedLocation = enabled) } }
     }
 
     /** 速度显示单位：库与 GPX 里仍是 m/s，这里只决定界面怎么显示。 */

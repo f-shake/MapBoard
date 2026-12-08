@@ -1192,6 +1192,9 @@ fun MapScreen(
                     state = trackState,
                     snackbarHostState = sheetSnackbar,
                     onStart = startTrack,
+                    // 只有面板显示的就是正在记录的这条时，才用墙钟覆盖“用时”：
+                    // 记录中点开一条历史轨迹时，那几格必须是那条历史的数字
+                    recordDurationMillis = if (trackState.showsRecording) recordDuration else null,
                     onStop = stopTrack,
                     // 演示模式下所有会碰仓储的动作都换成空实现/只切演示状态，
                     // 否则点“开始记录”会真的建会话、拉权限框、起前台服务

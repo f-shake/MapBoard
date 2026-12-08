@@ -54,6 +54,9 @@ dependencies {
     implementation(libs.ftpserver.core)
     // MINA 只依赖 slf4j-api；给个空绑定，避免 Android 上每次都打 StaticLoggerBinder 的告警
     implementation(libs.slf4j.nop)
+    // A10：可选走 Google Play 服务的融合定位。只有设置里打开开关时才真正注册请求，
+    // 但依赖必须在包里：运行期装不上 GMS，代码却要能用（见 GmsFusedLocationSource）
+    implementation(libs.play.services.location)
     // 偏好与设置用 JSON 存，键要能保留未知字段，所以直接操作 JsonObject
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.timber)

@@ -63,6 +63,8 @@ class SettingsStore(private val file: File) {
             notificationIntervalSeconds = int(root, "notificationIntervalSeconds")
                 ?.takeIf { it in MapSettings.NOTIFICATION_INTERVAL_RANGE }
                 ?: MapSettings.DEFAULT.notificationIntervalSeconds,
+            useGoogleFusedLocation = bool(root, "useGoogleFusedLocation")
+                ?: MapSettings.DEFAULT.useGoogleFusedLocation,
         )
     }
 
@@ -82,6 +84,7 @@ class SettingsStore(private val file: File) {
         merged["minRecordDistanceMeters"] = JsonPrimitive(settings.minRecordDistanceMeters)
         merged["minRecordIntervalSeconds"] = JsonPrimitive(settings.minRecordIntervalSeconds)
         merged["notificationIntervalSeconds"] = JsonPrimitive(settings.notificationIntervalSeconds)
+        merged["useGoogleFusedLocation"] = JsonPrimitive(settings.useGoogleFusedLocation)
         merged["expandedGroups"] = buildJsonArray {
             settings.expandedGroups.forEach { add(JsonPrimitive(it)) }
         }

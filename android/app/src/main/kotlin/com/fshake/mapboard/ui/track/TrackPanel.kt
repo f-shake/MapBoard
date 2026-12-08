@@ -112,6 +112,14 @@ fun TrackPanel(
     onDismissMessage: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 正在记录的这条轨迹的“走着的”用时（毫秒）；null 表示面板显示的不是当前记录。
+     *
+     * 为什么不能直接用 `stats.durationMillis`：那是“最后一个落库点−会话开始”，一个点都
+     * 没落库时恒为 0（用户 2026-12-08 反馈：记录五分钟，抽屉一直显示 00:00）。墙钟由宿主
+     * 每秒钟算一次传进来，与地图气泡同一口径（见 `RecordClock`）。
+     */
+    recordDurationMillis: Long? = null,
 ) {
     var pendingDelete by remember { mutableStateOf<TrackRowUi?>(null) }
     // 一次性提示的消费。
@@ -142,6 +150,7 @@ fun TrackPanel(
                 state.recording -> RecordingSection(
                     state = state,
                     onStop = onStop,
+                    recordDurationMillis = recordDurationMillis,
                 )
 
                 state.stopping -> StoppingSection(state = state)
@@ -289,6 +298,7 @@ private fun StatusChip(session: TrackSessionState) {
 private fun RecordingSection(
     state: TrackUiState,
     onStop: () -> Unit,
+    recordDurationMillis: Long?,
 ) {
     val stats = state.stats
     StatsGrid(
@@ -297,6 +307,7 @@ private fun RecordingSection(
         barometer = state.barometer,
         speedUnit = state.speedUnit,
         fix = fixOf(state),
+        durationOverride = recordDurationMillis,
     )
     if (stats == null || stats.pointCount == 0) {
         Text(
@@ -471,10 +482,14 @@ private fun StatsGrid(
     barometer: BarometerUi?,
     speedUnit: SpeedUnit,
     fix: TrackFixUi,
+    durationOverride: Long? = null,
 ) {
     val value = stats ?: TrackStats.Empty
     val cells = buildList {
-        add(stringResource(R.string.track_stat_duration) to trackDurationText(value.durationMillis))
+        add(
+            stringResource(R.string.track_stat_duration) to
+                trackDurationText(durationOverride ?: value.durationMillis),
+        )
         add(stringResource(R.string.track_stat_distance) to distanceText(value.distanceMeters))
         add(stringResource(R.string.track_stat_points) to trackPointsText(value.pointCount).resolve())
         add(stringResource(R.string.track_stat_speed_now) to speedText(value.currentSpeedMps, speedUnit))

@@ -191,6 +191,9 @@ class TrackRepositoryImpl @Inject constructor(
             )
             mutableStats.value = TrackStats.Empty
             mutableSession.value = TrackSessionState.Recording(record, resumed = false)
+            // 会话起止各留一行：排查“这段为什么没有点”时，第一步就是对齐
+            // “什么时候开始记的”与日志里第一条采样/第一条丢弃之间的时间差
+            Timber.i("开始记录：会话 %d（%s）", id, name)
             launchCollector(
                 record = record,
                 accumulator = TrackStatsAccumulator(startedAtUtc),
@@ -619,6 +622,13 @@ class TrackRepositoryImpl @Inject constructor(
         }
         // 保留最终统计：面板停止后仍要显示最终数字，不能一收尾就把 stats 清空
         mutableStats.value = finalStats
+        // 与“开始记录”配对：这一行给出定稿时的点数与里程，用来判断“是不是丢了一段”
+        Timber.i(
+            "停止记录：会话 %d，%d 点，%.1f 米",
+            record.id,
+            finalStats.pointCount,
+            finalStats.distanceMeters,
+        )
 
         var finished = record.copy(
             endedAtUtc = endedAtUtc,

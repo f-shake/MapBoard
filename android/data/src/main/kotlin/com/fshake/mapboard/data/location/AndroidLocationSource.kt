@@ -14,7 +14,6 @@ import com.fshake.mapboard.domain.repo.LocationSource
 import com.fshake.mapboard.domain.track.ProviderPlan
 import com.fshake.mapboard.domain.track.ProviderPlanResult
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -46,7 +45,7 @@ import timber.log.Timber
  * 的权限流程；在这里再查一次会让两处口径不一致。本类只接住框架真的抛出来的
  * `SecurityException`：某个 provider 因权限被拒只丢它自己，其余 provider 继续送点。
  * 万一全部 provider 都没注册成功（权限在别处被撤销的极端情况），流一开始没有点；首点耐心
- * （[FIRST_FIX_GRACE_MS]）过后看门狗会重订阅一次，仍没有点就按同样节拍继续等，
+ * （[LocationTuning.FIRST_FIX_GRACE_MS]）过后看门狗会重订阅一次，仍没有点就按同样节拍继续等，
  * 由上层“未结束会话 / 等待定位”的提示兜住，而不是在这里伪造一个“设备不支持定位”。
  *
  * 为什么要一个“多久没采样就重建注册”的看门狗：系统可能**悄悄**把注册摘掉（小米锁屏后
@@ -97,8 +96,8 @@ class AndroidLocationSource @Inject constructor(
                 // IllegalArgumentException，而回调落主线程也省掉一次线程切换。
                 manager?.requestLocationUpdates(
                     provider,
-                    UPDATE_INTERVAL_MS,
-                    MIN_UPDATE_DISTANCE_M,
+                    LocationTuning.UPDATE_INTERVAL_MS,
+                    LocationTuning.MIN_UPDATE_DISTANCE_M,
                     listener,
                     Looper.getMainLooper(),
                 )
@@ -116,10 +115,10 @@ class AndroidLocationSource @Inject constructor(
         // 到点后主动结束这条流，retryWhen 重新订阅，等价于重新 requestLocationUpdates。
         val watchdog = launch {
             while (isActive) {
-                delay(STALE_WATCHDOG_CHECK_MS)
-                // 两档阈值：首点之前给足耐心（FIRST_FIX_GRACE_MS，覆盖冷启动与弱信号），
-                // 供过点之后按 STALE_TIMEOUT_MS 判——那时“忽然静下来”才真的像注册被摘。
-                val timeout = if (sawSample.get()) STALE_TIMEOUT_MS else FIRST_FIX_GRACE_MS
+                delay(LocationTuning.STALE_WATCHDOG_CHECK_MS)
+                // 两档阈值：首点之前给足耐心（LocationTuning.FIRST_FIX_GRACE_MS，覆盖冷启动与弱信号），
+                // 供过点之后按 LocationTuning.STALE_TIMEOUT_MS 判——那时“忽然静下来”才真的像注册被摘。
+                val timeout = if (sawSample.get()) LocationTuning.STALE_TIMEOUT_MS else LocationTuning.FIRST_FIX_GRACE_MS
                 val silentFor = SystemClock.elapsedRealtime() - lastArrivalAt.get()
                 if (silentFor >= timeout) {
                     Timber.w("定位 %d 秒没有采样，重建注册", silentFor / 1000)
@@ -144,7 +143,7 @@ class AndroidLocationSource @Inject constructor(
     }
         // callbackFlow 默认缓冲满时**丢最新**（trySend 返回失败），而且丢了多少完全看不出来。
         // 多来源同时上报 + 采点协程在写库上卡顿时，丢最新的会让位置停在过去；这里明确改成丢最旧。
-        .buffer(capacity = SAMPLE_BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        .buffer(capacity = LocationTuning.SAMPLE_BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
      * 采样共享：记录协程与蓝点桥共用这一条上游流，每个 provider 只注册一份监听。
@@ -184,7 +183,7 @@ class AndroidLocationSource @Inject constructor(
                             error.silentForMillis / 1000,
                             attempt + 1,
                         )
-                        delay(STALE_RETRY_DELAY_MS)
+                        delay(LocationTuning.STALE_RETRY_DELAY_MS)
                         true
                     }
                     else -> false
@@ -192,7 +191,7 @@ class AndroidLocationSource @Inject constructor(
             }
             .shareIn(
                 scope = shareScope,
-                started = SharingStarted.WhileSubscribed(stopTimeoutMillis = SHARE_STOP_TIMEOUT_MS),
+                started = SharingStarted.WhileSubscribed(stopTimeoutMillis = LocationTuning.SHARE_STOP_TIMEOUT_MS),
                 replay = 1,
             )
     }
@@ -245,54 +244,7 @@ class AndroidLocationSource @Inject constructor(
         override fun onProviderDisabled(provider: String) = Unit
     }
 
-    /** 指数退避：1s、2s、4s、8s、16s、30s、30s……（`attempt` 从 0 起）。 */
-    private fun retryDelayMillis(attempt: Long): Long {
-        val shift = attempt.coerceAtMost(5L).toInt()
-        return minOf(RETRY_BASE_MS shl shift, RETRY_MAX_MS)
-    }
-
-    private companion object {
-        /** 1 秒一次：比采点下限（2 秒）密，留给过滤策略决定是否落库。 */
-        const val UPDATE_INTERVAL_MS = 1_000L
-
-        /** 不设位移门限：静止时也要能拿到采样喂蓝点，落不落库交给 `TrackPointFilter`。 */
-        const val MIN_UPDATE_DISTANCE_M = 0f
-
-        /** 采样缓冲槽数：约 1 分钟的 1 Hz 采样，够采点协程在写库上卡一下而不丢位置。 */
-        const val SAMPLE_BUFFER = 64
-
-        /** 订阅者全部消失后多久注销 provider：够覆盖“停记录→立刻重开”这种瞬时切换。 */
-        const val SHARE_STOP_TIMEOUT_MS = 5_000L
-
-        /** 定位不可用时的重试间隔起点；每次失败翻倍，封顶 [RETRY_MAX_MS]。 */
-        const val RETRY_BASE_MS = 1_000L
-
-        /** 重试间隔上限：用户开着蓝点在设置里慢慢开定位，也不该每秒醒一次。 */
-        const val RETRY_MAX_MS = 30_000L
-
-        /** 陈旧看门狗的检查节拍。 */
-        const val STALE_WATCHDOG_CHECK_MS = 10_000L
-
-        /**
-         * 多久没有任何采样就判定“注册已经不在”。
-         *
-         * 120 秒按“已经供过点之后的忽然沉默”定的：正常 1 秒一颗，两分钟一颗都没有只能是
-         * 注册不在了。首点之前不用它，见 [FIRST_FIX_GRACE_MS]。
-         */
-        const val STALE_TIMEOUT_MS = 120_000L
-
-        /**
-         * 首点之前的耐心上限：过了它仍一颗点都没有，才重建一次注册。
-         *
-         * 为什么比 [STALE_TIMEOUT_MS] 长得多：GPS 冷启动、地下车库、室内靠窗都可能要
-         * 一两分钟才出首点，这时拆掉注册等于把正在进行的捕获丢掉。300 秒之后再没有任何
-         * 动静，就当作“注册从一开始就被系统摘了”（小米锁屏实测就是这种）。
-         */
-        const val FIRST_FIX_GRACE_MS = 300_000L
-
-        /** 陈旧后的重试延迟：重新订阅即重新注册，不需要退避。 */
-        const val STALE_RETRY_DELAY_MS = 1_000L
-    }
+    /** 两条实现共用的调参见 [LocationTuning]：这里刻意不再留一份，免得单边改动让口径分叉。 */
 }
 
 /**
@@ -318,17 +270,3 @@ internal class LocationUnavailableException(
 internal class LocationStaleException(
     val silentForMillis: Long,
 ) : Exception("location silent for ${silentForMillis}ms")
-
-/** 框架定位 → 领域采样。时间统一转 UTC；缺项一律 null，不拿 0 冒充“有值”。 */
-private fun Location.toSample(): LocationSample = LocationSample(
-    latitude = latitude,
-    longitude = longitude,
-    altitudeMeters = if (hasAltitude()) altitude else null,
-    accuracyMeters = if (hasAccuracy()) accuracy else null,
-    speedMps = if (hasSpeed()) speed.toDouble() else null,
-    bearingDegrees = if (hasBearing()) bearing.toDouble() else null,
-    timeUtc = Instant.ofEpochMilli(time),
-    provider = provider.orEmpty(),
-    // 0 表示 provider 不知道（API 26 起 hasVerticalAccuracy 才可靠）；当成 null 而不是“0 米精度”
-    verticalAccuracyMeters = if (hasVerticalAccuracy()) verticalAccuracyMeters.takeIf { it > 0f } else null,
-)

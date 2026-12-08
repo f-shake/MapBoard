@@ -246,6 +246,22 @@ fun SettingsScreen(
                 checked = state.settings.onlyHighAccuracySource,
                 onCheckedChange = viewModel::setOnlyHighAccuracySource,
             )
+            // 定位实现：开关关掉时用应用自己的 LocationManager。小米等 ROM 会在熄屏后掐掉
+            // 这条注册，改用 Play 服务的融合定位能绕开——没有 Play 服务的机器上置灰，
+            // 免得留下一个“能开却永远不生效”的开关。
+            SwitchRow(
+                title = stringResource(R.string.settings_google_fused),
+                subtitle = stringResource(
+                    if (state.googleFusedAvailable) {
+                        R.string.settings_google_fused_desc
+                    } else {
+                        R.string.settings_google_fused_unavailable
+                    },
+                ),
+                checked = state.settings.useGoogleFusedLocation,
+                onCheckedChange = viewModel::setUseGoogleFusedLocation,
+                enabled = state.googleFusedAvailable,
+            )
             SpeedUnitRow(
                 current = state.settings.speedUnit,
                 onChange = viewModel::setSpeedUnit,
@@ -505,6 +521,7 @@ private fun SwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
+    enabled: Boolean = true,
 ) {    Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -521,7 +538,7 @@ private fun SwitchRow(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 

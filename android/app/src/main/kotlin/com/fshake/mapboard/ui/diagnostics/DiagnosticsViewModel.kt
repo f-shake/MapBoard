@@ -15,6 +15,8 @@ import com.fshake.mapboard.domain.repo.ProjectRepository
 import com.fshake.mapboard.domain.repo.TileRepository
 import com.fshake.mapboard.domain.repo.TrackRepository
 import com.fshake.mapboard.domain.track.TrackSql
+import com.fshake.mapboard.data.location.LocationBackend
+import com.fshake.mapboard.data.location.SwitchableLocationSource
 import com.fshake.mapboard.logging.CrashReportStore
 import com.fshake.mapboard.logging.FileLogTree
 import com.fshake.mapboard.logging.LogFiles
@@ -67,6 +69,8 @@ data class DiagnosticsUiState(
     val logWritable: Boolean = true,
     val pendingCrashCount: Int = 0,
     val lastCrashTime: String? = null,
+    /** 设置里的开关现在会选哪条定位实现；见 `SwitchableLocationSource.describe()`。 */
+    val locationBackend: LocationBackend = LocationBackend.LOCATION_MANAGER,
 )
 
 /** 一次性提示，交给界面转成 Snackbar（ViewModel 不持有 Context）。 */
@@ -93,6 +97,7 @@ class DiagnosticsViewModel @Inject constructor(
     private val ftpRepository: FtpServerRepository,
     private val inboxRepository: InboxRepository,
     private val trackRepository: TrackRepository,
+    private val locationSource: SwitchableLocationSource,
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
 
@@ -167,6 +172,7 @@ class DiagnosticsViewModel @Inject constructor(
                     logWritable = !fileLogTree.isDisabled && logFiles.isWritable(),
                     pendingCrashCount = if (crashReportStore.hasPending()) 1 else 0,
                     lastCrashTime = crashReportStore.lastShown()?.time,
+                    locationBackend = locationSource.describe(),
                 )
             }
         }

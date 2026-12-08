@@ -62,6 +62,20 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun googleFusedLocationDefaultsToOffAndRoundTripsWhenEnabled() {
+        // 默认关：关掉时定位完全走应用自己的 LocationManager，与 A9 行为一致；
+        // 旧设置文件里没有这个键时必须按“关”处理，不能悄悄把所有人切到 GMS
+        assertFalse(MapSettings.DEFAULT.useGoogleFusedLocation, "融合定位默认应关闭")
+        val oldFile = File(temp, "no-google-fused.json")
+        oldFile.writeText("""{"canRotate":true}""", Charsets.UTF_8)
+        assertFalse(SettingsStore(oldFile).read().useGoogleFusedLocation, "缺键时不能默认打开融合定位")
+
+        val store = store()
+        store.write(MapSettings(useGoogleFusedLocation = true))
+        assertTrue(store.read().useGoogleFusedLocation, "打开融合定位要能原样读回来")
+    }
+
+    @Test
     fun speedUnitDefaultsToKilometersPerHourWhenKeyIsMissing() {
         val file = File(temp, "no-unit.json")
         file.writeText("""{"canRotate":true}""", Charsets.UTF_8)

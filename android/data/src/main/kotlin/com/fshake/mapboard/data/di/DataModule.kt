@@ -18,6 +18,10 @@ import com.fshake.mapboard.data.inbox.InboxRepositoryImpl
 import com.fshake.mapboard.data.location.AndroidBarometerSource
 import com.fshake.mapboard.data.location.AndroidGnssMonitor
 import com.fshake.mapboard.data.location.AndroidLocationSource
+import com.fshake.mapboard.data.location.GmsAvailability
+import com.fshake.mapboard.data.location.GmsFusedLocationSource
+import com.fshake.mapboard.data.location.GooglePlayServicesAvailability
+import com.fshake.mapboard.data.location.SwitchableLocationSource
 import com.fshake.mapboard.data.map.EsriStyleFactory
 import com.fshake.mapboard.data.map.EditRepositoryImpl
 import com.fshake.mapboard.data.map.MapRepositoryImpl
@@ -54,8 +58,23 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import java.io.File
 import java.util.concurrent.TimeUnit
+import javax.inject.Qualifier
 import javax.inject.Singleton
 import okhttp3.OkHttpClient
+
+/**
+ * “应用自己的三路 `LocationManager` 实现”这条绑定。
+ *
+ * 与 [GmsSource] 用来区分两条同类型绑定；只有 `SwitchableLocationSource` 会用到它们。
+ */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class LocationManagerSource
+
+/** “Google Play 服务融合定位”这条绑定。见 [LocationManagerSource]。 */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class GmsSource
 
 /**
  * 数据层的 Hilt 装配。
@@ -173,7 +192,26 @@ object DataModule {
 
     @Provides
     @Singleton
-    fun provideLocationSource(impl: AndroidLocationSource): LocationSource = impl
+    fun provideGmsAvailability(impl: GooglePlayServicesAvailability): GmsAvailability = impl
+
+    @Provides
+    @Singleton
+    @LocationManagerSource
+    fun provideLocationManagerSource(impl: AndroidLocationSource): LocationSource = impl
+
+    @Provides
+    @Singleton
+    @GmsSource
+    fun provideGmsSource(impl: GmsFusedLocationSource): LocationSource = impl
+
+    /**
+     * 对外只暴露这一个 [LocationSource]：记录、蓝点、权限流程拿到的都是“按开关选好的那条”。
+     *
+     * 上面两条带限定符的绑定只服务于它——两条实现类型相同，没有限定符 Hilt 无法区分。
+     */
+    @Provides
+    @Singleton
+    fun provideLocationSource(impl: SwitchableLocationSource): LocationSource = impl
 
     @Provides
     @Singleton

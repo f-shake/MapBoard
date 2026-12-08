@@ -69,6 +69,17 @@ data class MapSettings(
     val minRecordIntervalSeconds: Int = DEFAULT_MIN_RECORD_INTERVAL_SECONDS,
     /** 轨迹常驻通知的重建周期（秒）。 */
     val notificationIntervalSeconds: Int = DEFAULT_NOTIFICATION_INTERVAL_SECONDS,
+    /**
+     * 用 Google Play 服务的融合定位代替应用自己的`LocationManager`注册。
+     *
+     * 默认关：关掉时定位完全走`AndroidLocationSource`的三路 provider（A10 起它的看门狗阈值
+     * 是 90/45 秒，其余与 A9 一致）。
+     * 打开：请求交给`FusedLocationProviderClient`——部分厂商 ROM 会掐掉应用自己向
+     * `LocationManager`注册的后台定位（2026-12-08 小米14 实测：熄屏后注册还在、一个点都不送），
+     * 而 Play 服务在系统里是白名单包。选源时若本机没有可用的 Play 服务会回落到`LocationManager`
+     * （见`SwitchableLocationSource`）；运行期 GMS 失败不自动切源，按“等待定位”处理。
+     */
+    val useGoogleFusedLocation: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_MB: Int = 512

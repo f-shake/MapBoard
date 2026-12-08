@@ -44,6 +44,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fshake.mapboard.BuildConfig
 import com.fshake.mapboard.R
+import com.fshake.mapboard.data.location.LocationBackend
 import com.fshake.mapboard.ui.components.MbIcon
 import com.fshake.mapboard.ui.theme.MbSpacing
 import kotlinx.coroutines.launch
@@ -202,6 +203,21 @@ fun DiagnosticsScreen(
                 InfoRow(
                     label = stringResource(R.string.diagnostics_track_provider),
                     value = state.trackProvider ?: stringResource(R.string.diagnostics_empty_value),
+                )
+            }
+            // 定位实现：与上面的“定位来源”不同——那是最近一颗采样的 provider（gps/network），
+            // 这里回答“设置里那个开关现在会选哪条实现”，排查限流类问题时先看这一行
+            item {
+                InfoRow(
+                    label = stringResource(R.string.diagnostics_location_backend),
+                    value = when (state.locationBackend) {
+                        LocationBackend.GOOGLE_FUSED ->
+                            stringResource(R.string.diagnostics_location_backend_google_fused)
+                        LocationBackend.LOCATION_MANAGER ->
+                            stringResource(R.string.diagnostics_location_backend_manager)
+                        LocationBackend.LOCATION_MANAGER_NO_GMS ->
+                            stringResource(R.string.diagnostics_location_backend_manager_no_gms)
+                    },
                 )
             }
             item { InfoRow(stringResource(R.string.diagnostics_track_db_size), state.trackDbBytesText) }

@@ -301,6 +301,9 @@
     <string name="settings_about_section">关于</string>
     <string name="settings_high_accuracy">只用高精度来源记录轨迹</string>
     <string name="settings_high_accuracy_desc">关闭时网络定位也会记录，轨迹可能更毛糙</string>
+    <string name="settings_google_fused">使用Google融合定位</string>
+    <string name="settings_google_fused_desc">改用Google Play服务的定位，可绕开部分系统对后台定位的限制</string>
+    <string name="settings_google_fused_unavailable">本机没有可用的Google Play服务，此开关不可用</string>
     <string name="settings_speed_unit">速度单位</string>
     <string name="settings_speed_unit_desc">影响轨迹面板、气泡与通知里的速度显示</string>
     <string name="settings_about">关于</string>
@@ -353,6 +356,10 @@
     <string name="diagnostics_track_points">已记录点数</string>
     <string name="diagnostics_track_last_fix">最近采样</string>
     <string name="diagnostics_track_provider">定位来源</string>
+    <string name="diagnostics_location_backend">定位实现</string>
+    <string name="diagnostics_location_backend_google_fused">Google融合定位</string>
+    <string name="diagnostics_location_backend_manager">系统定位</string>
+    <string name="diagnostics_location_backend_manager_no_gms">系统定位（没有可用的Google Play服务）</string>
     <string name="diagnostics_track_db_size">轨迹库大小</string>
     <string name="diagnostics_section_logs">日志</string>
     <string name="diagnostics_log_directory">日志目录</string>
