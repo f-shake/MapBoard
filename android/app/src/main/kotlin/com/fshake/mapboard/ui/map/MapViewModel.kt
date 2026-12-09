@@ -136,6 +136,16 @@ class MapViewModel @Inject constructor(
         mapViewBinding.attachLocationDisplay(display)
     }
 
+    /**
+     * 亮屏/回到前台后把蓝点重新拉起来。
+     *
+     * 熄屏时地图渲染暂停，蓝点会停在离开时的位置（轨迹是另一条路径，照常画到最新）；
+     * 恢复后不补这一下，用户要拖一下地图或走几步才看到蓝点跟上来。
+     */
+    fun refreshLocationDisplay(recording: Boolean) {
+        mapViewBinding.refreshLocationDisplay(recording)
+    }
+
     /** 跟随开关；Esri 的自动平移由 `LocationDisplay.autoPanMode` 负责。 */
     fun setFollowEnabled(enabled: Boolean) {
         mapViewBinding.setFollowEnabled(enabled)

@@ -276,7 +276,8 @@ fun MapScreen(
     // 会在新组合里读到 null，于是“既没导出也没提示”，用户以为保存成功了。
     var pendingExportId by rememberSaveable { mutableStateOf<Long?>(null) }
     // 蓝点、精度圈、朝向都由 Esri 的 LocationDisplay 画；数据源在 :data 里桥接我们自己的
-    // LocationManager 采样流（见 MapRepositoryImpl），屏幕关掉时它自己停，记录不受影响
+    // 定位采样流（见 MapRepositoryImpl）。熄屏时数据源不会自己停，只是地图渲染暂停、
+    // 蓝点停在旧位置；亮屏后由下面的 ON_RESUME 显式重启数据源（refreshLocationDisplay）
     val locationDisplay = rememberLocationDisplay { }
     // 编辑器与地图视图同生命周期：Compose 建、MapView 挂、:data 持有会话。
     // 视图销毁时要显式断开：数据层只持有句柄，不该让一个已死的编辑器继续活着。
@@ -480,6 +481,9 @@ fun MapScreen(
     // 用“去过设置”的一次性标志而不是无条件重查：权限框自己的 onResume 也会走到这里，
     // 无条件重查会在用户点“拒绝”之后立刻再弹一次，变成死循环。
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        // 熄屏或切后台时地图渲染暂停过，蓝点会停在离开时的位置；重拉一次数据源，
+        // 桥重放最后一颗采样，蓝点立刻回到当前位置（2026-12-09 小米14 实测的“蓝点停在 4 km”）
+        viewModel.refreshLocationDisplay(recording = trackState.recording)
         if (awaitingPermissionReturn) {
             awaitingPermissionReturn = false
             if (TrackPermissions.hasFineLocation(context)) {

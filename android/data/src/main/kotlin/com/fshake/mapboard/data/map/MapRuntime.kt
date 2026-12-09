@@ -69,9 +69,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -165,6 +167,23 @@ class MapRuntime @Inject constructor(
      */
     private var locationDisplay: LocationDisplay? = null
 
+    /**
+     * 蓝点桥的数据源（[attachLocationDisplay] 交进来的那个）。
+     *
+     * 单独存一份：[refreshLocationDisplay] 要重启它。`display.dataSource` 会随换 display 而变，
+     * 从那里取可能重启到别的对象；这里只记我们自己交进去的那一个。
+     */
+    private var locationDataSource: LocationDataSource? = null
+
+    /**
+     * 进行中的 [refreshLocationDisplay] 作业。
+     *
+     * 用列表而不是单个句柄：连续两次亮屏时，前一个作业可能正被后一个 `join` 等待，
+     * 只记最新那个的话，视图销毁时取消不到前一个——它可能已经进了 `start()`，
+     * 数据源就被留在 Started。
+     */
+    private val refreshJobs = mutableListOf<Job>()
+
     /** 观察 [locationDisplay] 的 autoPanMode：用户拖图时 SDK 会自己退回 Off，界面要跟上。 */
     private var followJob: Job? = null
 
@@ -223,6 +242,13 @@ class MapRuntime @Inject constructor(
         viewAttached = false
         proxy = null
         locationDisplay = null
+        locationDataSource = null
+        // 先换一份列表再取消：cancel() 可能同步跑起协程的 finally（Main.immediate），
+        // 那个 finally 会从 refreshJobs 里 remove；边遍历边改会撞并发修改异常，
+        // 后半段 followJob/locationJobs 的清理就执行不到了
+        val pendingRefreshes = refreshJobs.toList()
+        refreshJobs.clear()
+        pendingRefreshes.forEach { it.cancel() }
         followJob?.cancel()
         followJob = null
         locationJobs.forEach { it.cancel() }
@@ -1294,6 +1320,7 @@ class MapRuntime @Inject constructor(
             return
         }
         locationDisplay = display
+        locationDataSource = dataSource
         display.dataSource = dataSource
         applyLocationSymbols(display)
         display.showLocation = true
@@ -1304,13 +1331,9 @@ class MapRuntime @Inject constructor(
         // 不是等圆点走到视野半径边缘才整屏跳一次
         display.wanderExtentFactor = 0f
         display.navigationPointHeightFactor = NAVIGATION_POINT_HEIGHT_FACTOR
-        // autoPanMode 是只读的 StateFlow：订阅它才能知道 SDK 是否自己退出了跟随
-        followJob?.cancel()
-        followJob = scope.launch {
-            display.autoPanMode.collect { mode ->
-                mutableFollowEnabled.value = mode != LocationDisplayAutoPanMode.Off
-            }
-        }
+        // autoPanMode 是只读的 StateFlow：订阅它才能知道 SDK 是否自己退出了跟随。
+        // 用同一个私有方法维护，[refreshLocationDisplay] 重启期间会先停掉再重建。
+        startFollowObserver(display)
         // 光把 dataSource 赋给已经启动的 display 不够：实测（2026-12-05 模拟器）蓝点一直不出现，
         // `display.mapLocation` 始终为 null，连“定位”都不动。原因是我们换数据源时 display 可能
         // 已经起来了，SDK 不会为“后换上的数据源”补一次 start。这里显式拉起来，并把状态与错误
@@ -1341,6 +1364,122 @@ class MapRuntime @Inject constructor(
                         Timber.i("蓝点定位：第 %d 颗，x=%s y=%s", blueDotFixes, location.position?.x, location.position?.y)
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * 亮屏/回到前台后把蓝点重新拉起来。
+     *
+     * 熄屏只让地图渲染线程暂停（`MapView.onPause` 不碰 `LocationDisplay` 与数据源；实测熄屏
+     * 期间数据源状态一直是 Started），恢复渲染后蓝点却停在那一刻：位置刷新没有跟上轨迹
+     * （2026-12-09 小米14 实测：轨迹到 6 km，蓝点停在 4 km）。
+     *
+     * 做法是重启蓝点的数据源：桥会重新收集采样流，`shareIn(replay = 1)` 立刻给最后一颗，
+     * 蓝点一次到位。`LocationDisplay` 本身没有 start/stop（200.8.3 只有 `dataSource` 与
+     * `autoPanMode`），所以能动的只有数据源。
+     *
+     * 记录与否都执行：记录侧是独立订阅，重启蓝点不会打断它；不记录时蓝点同样该显示当前位置。
+     * 熄屏期间不调用，所以不会在熄屏时把定位重新拉起来；现状与「熄屏不记录时断定位」的期望
+     * 还有差距（数据源熄屏时不会自己停），已登记为遗留项，不在本批处理。
+     */
+    fun refreshLocationDisplay(recording: Boolean = false) {
+        val display = locationDisplay ?: run {
+            Timber.d("蓝点恢复：跳过（地图还没就绪）")
+            return
+        }
+        val dataSource = locationDataSource ?: run {
+            Timber.d("蓝点恢复：跳过（数据源还没接上）")
+            return
+        }
+        // 串行化：新作业先等上一个跑完，避免两次 resume 在同一个数据源上交错 stop/start。
+        // 用 join 而不是 cancel：取消可能正好落在 stop 与 start 之间，把数据源留在 Stopped。
+        val previous = refreshJobs.lastOrNull()
+        // LAZY + start()：作业一进来就注册进列表，detach 才取消得到它；immediate 分发下
+        // 若先 launch 后入列表，协程体可能已经跑过 finally 的清理
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                previous?.join()
+                runRefresh(display, dataSource, recording)
+            } finally {
+                currentCoroutineContext()[Job]?.let { refreshJobs.remove(it) }
+            }
+        }
+        refreshJobs += job
+        job.start()
+    }
+
+    /** [refreshLocationDisplay] 的主体：重启数据源、还原模式、记账。 */
+    private suspend fun runRefresh(display: LocationDisplay, dataSource: LocationDataSource, recording: Boolean) {
+        if (locationDisplay !== display || locationDataSource !== dataSource) {
+            return
+        }
+        val status = dataSource.status.value
+        // 首轮 start 没完成、或上一轮 stop 没结束：让状态机先走完，不在中间插一次 start
+        if (status == LocationDataSourceStatus.Starting || status == LocationDataSourceStatus.Stopping) {
+            Timber.d("蓝点恢复：跳过（数据源状态 %s）", status)
+            return
+        }
+        // 重启会把 autoPanMode 打回 Off。先停镜像，免得这个 Off 被写成“用户关了跟随”、
+        // 再经界面回灌把跟随关掉；模式本身记下来，结束时原样还原。
+        val previousMode = display.autoPanMode.value
+        followJob?.cancel()
+        var ok = true
+        if (status == LocationDataSourceStatus.Started) {
+            try {
+                // stop() 返回 Result：失败时它不抛异常，只回 failure，必须显式接住
+                dataSource.stop().onFailure {
+                    ok = false
+                    Timber.w(it, "蓝点恢复：停止数据源失败")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ok = false
+                Timber.w(e, "蓝点恢复：停止数据源抛异常")
+            }
+        }
+        if (ok) {
+            if (locationDisplay !== display) {
+                return
+            }
+            try {
+                dataSource.start().onFailure {
+                    ok = false
+                    Timber.w(it, "蓝点恢复：启动数据源失败")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ok = false
+                Timber.w(e, "蓝点恢复：启动数据源抛异常")
+            }
+        }
+        // 成败都要还原模式并重建镜像：跟随开关必须回到重启前的状态
+        if (locationDisplay === display) {
+            display.setAutoPanMode(previousMode)
+            startFollowObserver(display)
+        }
+        if (ok) {
+            locationRefreshes += 1
+            Timber.i("蓝点恢复：第 %d 次重启（记录中=%s）", locationRefreshes, recording)
+        } else {
+            Timber.w("蓝点恢复：第 %d 次重启失败（记录中=%s）", locationRefreshes + 1, recording)
+        }
+    }
+
+    /**
+     * 重建 `autoPanMode` 的镜像收集器。
+     *
+     * 重启数据源会让 SDK 把模式打回 Off：若镜像还开着，这个 Off 会被写成“用户关了跟随”，
+     * 界面再回灌一次就把跟随真关掉。所以 [refreshLocationDisplay] 重启期间先停掉它，
+     * 模式还原之后再重建。
+     */
+    private fun startFollowObserver(display: LocationDisplay) {
+        followJob?.cancel()
+        followJob = scope.launch {
+            display.autoPanMode.collect { mode ->
+                mutableFollowEnabled.value = mode != LocationDisplayAutoPanMode.Off
             }
         }
     }
@@ -1429,6 +1568,9 @@ class MapRuntime @Inject constructor(
 
     /** 蓝点累计收到的定位颗数（诊断日志用，B2 的判据之一）。 */
     private var blueDotFixes = 0L
+
+    /** 蓝点重启次数（[refreshLocationDisplay] 的诊断计数）。 */
+    private var locationRefreshes = 0L
 
     /** 跟 [locationDisplay] 绑定的收集器；换 display 时整批取消，见 [attachLocationDisplay]。 */
     private val locationJobs = mutableListOf<Job>()

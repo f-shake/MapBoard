@@ -135,6 +135,16 @@ class MapRepositoryImpl @Inject constructor(
         runtime.attachLocationDisplay(display, locationBridge.dataSource)
     }
 
+    /**
+     * 亮屏/回到前台后把蓝点重新拉起来，见 [MapRuntime.refreshLocationDisplay]。
+     *
+     * 熄屏时地图渲染暂停，蓝点会停在离开时的位置；不补这一下，用户亮屏后要等走几步才看到
+     * 自己“跳”到当前位置（2026-12-09 小米14 实测）。
+     */
+    fun refreshLocationDisplay(recording: Boolean) {
+        runtime.refreshLocationDisplay(recording)
+    }
+
     /** 跟随开关：开 = 地图跟着蓝点平移（Esri 的 autoPanMode），关 = 不跟。 */
     fun setFollowEnabled(enabled: Boolean) {
         runtime.setFollowEnabled(enabled)
@@ -276,10 +286,12 @@ class MapRepositoryImpl @Inject constructor(
  * （优先 fused），做不了三路兜底（D91 的教训），而且会让蓝点与记录读到两份不同的数据。
  * 这里复用记录用的同一个 [LocationSource]，蓝点到哪儿、轨迹点就在哪儿。
  *
- * 生命周期：`CustomLocationDataSource` 只在 display 真正开始（地图可见）时才调用
- * `createLocationProvider` 并收集这条流；display 停止（屏幕关掉、退出地图页）就取消收集、
- * 注销 `LocationManager` 监听。这正是想要的：不画蓝点时不占着定位，而记录由
- * `TrackRepositoryImpl` 自己的收集协程独立进行，两者互不绑架。
+ * 生命周期：`CustomLocationDataSource` 在 `start()` 之后调用 `createLocationProvider` 并收集
+ * 这条流，`stop()` 时取消收集、注销 `LocationManager` 监听。它**不会**因为屏幕关掉而自己停
+ * （2026-12-09 实测：熄屏期间 `蓝点数据源状态` 始终是 Started）；熄屏只是让地图渲染线程暂停，
+ * 蓝点的位置刷新随之停在那一刻，所以亮屏后要由 `MapRuntime.refreshLocationDisplay` 显式重启
+ * 数据源（`MapScreen` 的 `ON_RESUME`），否则蓝点停在离开时的位置、轨迹却已到最新。
+ * 记录由 `TrackRepositoryImpl` 自己的收集协程独立进行，两者互不绑架。
  */
 internal class LocationDisplayBridge(
     private val location: LocationSource,
