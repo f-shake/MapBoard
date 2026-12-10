@@ -1118,18 +1118,19 @@ class MapRuntime @Inject constructor(
      * 用一整条轨迹重建某一条叠加层（历史轨迹、导入的 GPX、停止后定稿都走它）。
      *
      * [trackId] 相同就是“替换这一条”，不同则新增一条——多条轨迹因此可以同时显示。
-     * 缩放由调用方决定（打开一条轨迹的唯一目的就是看它，见 `TrackViewModel`）。
+     * [fit] 为真时才缩放到这条轨迹：列表里的显示开关不抢视点，只有调用方判定
+     * “它完全不在视野内”（见 `TrackViewport`）或用户点了“缩放到这条轨迹”才传 true。
      */
     suspend fun showTrack(
         trackId: String,
         points: List<GeoPoint>,
         levels: List<Int>,
         segmentStarts: List<Boolean> = emptyList(),
+        fit: Boolean = true,
     ): Boolean {
         val layer = layerOf(trackId)
         val visible = layer.show(points, levels, segmentStarts)
-        if (visible) {
-            // 打开一条轨迹的唯一目的就是看它：谁算的点、谁就知道该看哪儿
+        if (visible && fit) {
             fitPoints(layer.fitPoints())
         }
         return visible

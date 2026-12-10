@@ -211,12 +211,16 @@ interface MapRepository {
      * [segmentStarts] 是“这个点开启了新分段”（定位来源刚切换）的标记，与 [points] 等长。
      * 那里**不能连线**：两个来源的坐标可能差着几公里，连起来就是一条横跨半个中国的假线。
      * 缺省为空表示整条轨迹一段到底。
+     *
+     * [fit] 决定画完要不要把视点缩放到这条轨迹：列表里的显示开关只管“画不画”，
+     * 是否移动视点由调用方判断（见 `TrackViewport`）；默认 true 保持“打开就看它”的老语义。
      */
     suspend fun showTrack(
         trackId: String,
         points: List<GeoPoint>,
         levels: List<Int>,
         segmentStarts: List<Boolean> = emptyList(),
+        fit: Boolean = true,
     ): Boolean
 
     /**

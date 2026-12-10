@@ -116,6 +116,7 @@ class FakeMapRepository : MapRepository {
         points: List<GeoPoint>,
         levels: List<Int>,
         segmentStarts: List<Boolean>,
+        fit: Boolean,
     ): Boolean {
         shownTrackIds += trackId
         shownTracks += points to levels

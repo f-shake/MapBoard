@@ -143,6 +143,11 @@
     <string name="track_action_resume">继续上次</string>
     <string name="track_action_finish_leftover">结束并生成</string>
     <string name="track_action_hide">关闭全部轨迹</string>
+    <!-- 记录中只清历史轨迹，正在记录的那条没有开关也不该被关掉 -->
+    <string name="track_action_hide_others">关闭其它轨迹</string>
+    <!-- 行内开关（Switch）的无障碍说明：读屏要能说出这个开关在控制什么 -->
+    <string name="track_action_show">在地图上显示这条轨迹</string>
+    <string name="track_action_zoom_to">缩放到这条轨迹</string>
     <string name="track_action_import_gpx">加载 GPX</string>
     <string name="track_import_done">已导入“%1$s”（%2$d 点）</string>
     <string name="track_action_export">导出</string>
@@ -197,8 +202,6 @@
     <string name="track_leftover_resume">继续记录</string>
     <string name="track_leftover_finish">结束并保存</string>
     <string name="track_leftover_later">稍后再说</string>
-    <string name="track_legend_title">速度</string>
-    <string name="track_legend_range">%1$s – %2$s</string>
     <string name="track_action_detail">查看详情</string>
     <string name="track_stat_ascent">爬升</string>
     <string name="track_detail_back">返回</string>

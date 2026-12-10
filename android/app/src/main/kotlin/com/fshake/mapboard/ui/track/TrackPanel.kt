@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -33,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,7 +46,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -60,7 +59,6 @@ import com.fshake.mapboard.domain.model.SpeedUnit
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
 import com.fshake.mapboard.ui.components.MbIcon
-import com.fshake.mapboard.ui.formatBytes
 import com.fshake.mapboard.ui.UNKNOWN_VALUE
 import com.fshake.mapboard.ui.coordinateText
 import com.fshake.mapboard.ui.headingText
@@ -79,6 +77,10 @@ import kotlinx.coroutines.flow.filterNotNull
  *
  * 与图层/底图/文件抽屉同一套语言：顶部一行标题 + 状态、正文用分隔线与行，不堆卡片；
  * 高度由宿主约束（`ModalBottomSheet` + `heightIn(max = …)`），这里只铺满宽度。
+ *
+ * **每行一个显示开关**（A13，用户 2026-12-10 裁决）：开关是“这条轨迹在不在图上”的唯一入口；
+ * 点整行弹出该行的操作菜单，与图层面板 `LayerRow` 同一写法。列表里没有“选中”这一态——
+ * 地图上的线与列表里的开关是同一件事，所以不存在“线还画着、列表里却没标记”的情况。
  *
  * **提示由本面板负责**：`state.message` 在这里喂给传入的 [snackbarHostState] 并调用
  * [onDismissMessage]，`SnackbarHost` 也由本面板画在内容底部——抽屉是独立 Dialog 窗口，
@@ -100,8 +102,12 @@ fun TrackPanel(
     onStop: () -> Unit,
     onResume: () -> Unit,
     onFinishLeftover: () -> Unit,
-    onHide: () -> Unit,
-    onSelect: (Long) -> Unit,
+    onHideAll: () -> Unit,
+    onHideOthers: () -> Unit,
+    /** 行尾显示开关走它：`(会话 id, 是否显示)`；点整行是开菜单，不走这里。 */
+    onToggleVisible: (Long, Boolean) -> Unit,
+    /** 菜单“缩放到这条轨迹”：不论开关状态都重画并缩放。 */
+    onZoomTo: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     onExport: (Long) -> Unit,
     onResumeTrack: (Long) -> Unit,
@@ -150,6 +156,7 @@ fun TrackPanel(
                 state.recording -> RecordingSection(
                     state = state,
                     onStop = onStop,
+                    onHideOthers = onHideOthers,
                     recordDurationMillis = recordDurationMillis,
                 )
 
@@ -158,7 +165,7 @@ fun TrackPanel(
                 else -> IdleSection(
                     state = state,
                     onStart = onStart,
-                    onHide = onHide,
+                    onHideAll = onHideAll,
                 )
             }
 
@@ -174,20 +181,11 @@ fun TrackPanel(
                 }
             }
 
-            val range = state.legendRange
-            if (range != null && state.legend.isNotEmpty()) {
-                Legend(
-                    colors = state.legend,
-                    range = range,
-                    speedUnit = state.speedUnit,
-                    modifier = Modifier.padding(top = MbSpacing.md),
-                )
-            }
-
             HorizontalDivider(modifier = Modifier.padding(vertical = MbSpacing.md))
             TrackList(
                 state = state,
-                onSelect = onSelect,
+                onToggleVisible = onToggleVisible,
+                onZoomTo = onZoomTo,
                 onExport = onExport,
                 onResumeTrack = onResumeTrack,
                 onShare = onShare,
@@ -298,6 +296,7 @@ private fun StatusChip(session: TrackSessionState) {
 private fun RecordingSection(
     state: TrackUiState,
     onStop: () -> Unit,
+    onHideOthers: () -> Unit,
     recordDurationMillis: Long?,
 ) {
     val stats = state.stats
@@ -326,6 +325,17 @@ private fun RecordingSection(
             .fillMaxWidth()
             .padding(top = MbSpacing.sm),
     )
+    // 记录中也能清掉旧轨迹，但不碰正在记录的那条（它没有开关，也不该被关掉）。
+    // 只有“确实还有别的轨迹显示着”时才出现，避免空按钮占高
+    if (state.visibleIds.size > 1) {
+        TextButton(
+            onClick = onHideOthers,
+            enabled = !state.busy,
+            modifier = Modifier.padding(top = MbSpacing.xs),
+        ) {
+            Text(stringResource(R.string.track_action_hide_others))
+        }
+    }
 }
 
 @Composable
@@ -350,7 +360,7 @@ private fun StoppingSection(state: TrackUiState) {
 }
 
 @Composable
-private fun IdleSection(state: TrackUiState, onStart: () -> Unit, onHide: () -> Unit) {
+private fun IdleSection(state: TrackUiState, onStart: () -> Unit, onHideAll: () -> Unit) {
     PrimaryButton(
         text = stringResource(R.string.track_action_start),
         icon = Icons.Outlined.PlayArrow,
@@ -359,15 +369,13 @@ private fun IdleSection(state: TrackUiState, onStart: () -> Unit, onHide: () -> 
         modifier = Modifier.fillMaxWidth(),
     )
     // 统计网格挪走了（用户 2026-12-07 要求）：加载历史轨迹后，“开始记录”与“关闭全部轨迹”
-    // 之间不该再压一整块数字——那些数详情页里有，抽屉只留操作；停止记录后同理，看数去详情页
-    // 或多看列表里那一行。
-    // 多条轨迹可以同时显示，所以这里是“关掉全部”而不是“隐藏这一条”
+    // 之间不该再压一整块数字——那些数详情页里有，抽屉只留操作
     if (state.visibleIds.isNotEmpty()) {
         SecondaryButton(
             text = stringResource(R.string.track_action_hide),
             icon = Icons.Outlined.VisibilityOff,
             enabled = !state.busy,
-            onClick = onHide,
+            onClick = onHideAll,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = MbSpacing.sm),
@@ -399,7 +407,7 @@ private fun PrimaryButton(
     }
 }
 
-/** 次操作：描边、40dp 高。用于“隐藏轨迹”这种可选的、不会造成状态改变的入口。 */
+/** 次操作：描边、40dp 高。用于“关闭全部轨迹”这种可选的、不会造成状态改变的入口。 */
 @Composable
 private fun SecondaryButton(
     text: String,
@@ -473,7 +481,7 @@ private fun LeftoverRow(
  *
  * 累计爬升去掉了（用户 2026-12-06 要求）：手机上没有配气压海拔时它只是 GPS 高程的累加，
  * 噪声比真实爬升还大。取而代之的是经纬度、海拔、方向——现场想知道的“我在哪、朝哪走”。
- * [fix] 是这三格的取值来源：记录中取实时采样，查看历史时取那条轨迹的最后一个点。
+ * 这一态只有“正在记录”，所以 [fix] 永远是实时采样。
  */
 @Composable
 private fun StatsGrid(
@@ -542,22 +550,13 @@ private fun StatsGrid(
 }
 
 /**
- * 三格经纬度/海拔/方向的取值。
+ * 位置四格的取值：**永远取实时采样**。
  *
- * 优先“正在看的那条历史轨迹的最后一点”：面板上半部分的数字都是那条轨迹的，位置也跟着它走，
- * 否则用户会以为这条历史轨迹在跟着自己移动。没有历史轨迹时才是实时采样。
+ * 这张网格只在“记录中/收尾中”出现，数字就是“我正在记的这条”。想看某条历史轨迹最后落在
+ * 哪里，去详情页（那边的 `MetaSection` 有末点经纬度与海拔）——A13 之前这里会按“选中”
+ * 去取历史轨迹的末点，结果面板标题写“记录中”、坐标却是另一条轨迹的。
  */
 internal fun fixOf(state: TrackUiState): TrackFixUi {
-    state.selectedLastPoint?.let { point ->
-        return TrackFixUi(
-            latitude = point.latitude,
-            longitude = point.longitude,
-            altitudeMeters = point.altitudeMeters,
-            // 库里不存方向（`TrackPoint` 没有这一列）：只有“正在记录的那条”能从实时采样
-            // 里补上朝向，历史轨迹这一格只能是占位符
-            headingDegrees = if (state.showsRecording) state.liveFix?.bearingDegrees else null,
-        )
-    }
     val sample = state.liveFix ?: return TrackFixUi(null, null, null, null)
     return TrackFixUi(
         latitude = sample.latitude,
@@ -567,7 +566,7 @@ internal fun fixOf(state: TrackUiState): TrackFixUi {
     )
 }
 
-/** 位置三格的取值；成员为 null 表示那一格没有数据。 */
+/** 位置四格的取值；成员为 null 表示那一格没有数据。 */
 internal data class TrackFixUi(
     val latitude: Double?,
     val longitude: Double?,
@@ -589,81 +588,11 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
     }
 }
 
-/**
- * 速度图例：一条连续渐变条 + 三刻度（两端与中点），不再摆“六个色块”。
- *
- * 色块阵列会让人以为速度只有六档；连续条表达“无级”，两端数字给出这一节的真实范围。
- */
-@Composable
-private fun Legend(
-    colors: List<Int>,
-    range: ClosedFloatingPointRange<Double>,
-    speedUnit: SpeedUnit,
-    modifier: Modifier = Modifier,
-) {
-    val min = range.start
-    val max = range.endInclusive
-    val mid = (min + max) / 2
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.track_legend_title),
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = stringResource(
-                    R.string.track_legend_range,
-                    speedValueText(min, speedUnit),
-                    speedValueText(max, speedUnit),
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = MbSpacing.xs)
-                .height(LEGEND_BAR_HEIGHT)
-                .clip(MaterialTheme.shapes.extraSmall)
-                .background(
-                    Brush.horizontalGradient(colors.map { Color(it) }),
-                ),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 2.dp),
-        ) {
-            Text(
-                text = speedValueText(min, speedUnit),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = speedValueText(mid, speedUnit),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = speedValueText(max, speedUnit),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
 @Composable
 private fun TrackList(
     state: TrackUiState,
-    onSelect: (Long) -> Unit,
+    onToggleVisible: (Long, Boolean) -> Unit,
+    onZoomTo: (Long) -> Unit,
     onExport: (Long) -> Unit,
     onResumeTrack: (Long) -> Unit,
     onShare: (Long) -> Unit,
@@ -702,11 +631,12 @@ private fun TrackList(
             items(state.sessions, key = { it.id }) { row ->
                 TrackRow(
                     row = row,
-                    selected = row.id == state.selectedId,
+                    visible = row.id in state.visibleIds,
                     menuOpen = menuRowId == row.id,
-                    onSelect = { onSelect(row.id) },
+                    onToggle = { onToggleVisible(row.id, it) },
                     onMenuOpen = { menuRowId = row.id },
                     onMenuDismiss = { menuRowId = null },
+                    onZoomTo = { onZoomTo(row.id) },
                     onExport = { onExport(row.id) },
                     onResumeTrack = { onResumeTrack(row.id) },
                     onShare = { onShare(row.id) },
@@ -722,14 +652,22 @@ private fun TrackList(
     }
 }
 
+/**
+ * 一行：文字（名称/时间/点数…）+ 显示开关。
+ *
+ * **点整行开菜单、开关只管显示**——与图层面板完全一致（`LayerPanel.LayerRow`）：列表里最高频的
+ * “看不看这条”是点开关，其余动作（缩放/续记/导出/分享/详情/删除）都收在菜单里。行上不再有
+ * “选中高亮”：一行的视觉只有“开关开着/关着”这一态（A13）。
+ */
 @Composable
 private fun TrackRow(
     row: TrackRowUi,
-    selected: Boolean,
+    visible: Boolean,
     menuOpen: Boolean,
-    onSelect: () -> Unit,
+    onToggle: (Boolean) -> Unit,
     onMenuOpen: () -> Unit,
     onMenuDismiss: () -> Unit,
+    onZoomTo: () -> Unit,
     onExport: () -> Unit,
     onShare: () -> Unit,
     onChart: () -> Unit,
@@ -737,17 +675,19 @@ private fun TrackRow(
     onResumeTrack: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val moreActionsDescription = stringResource(R.string.track_action_more)
+    val toggleDescription = stringResource(R.string.track_action_show)
     val detail = buildList {
         add(row.startedText)
         add(trackPointsText(row.pointCount).resolve())
         add(distanceText(row.distanceMeters))
-        row.gpxBytes?.let { add(formatBytes(it)) }
+        // 整条轨迹的用时（首点前那次启动等待也算在内，与详情页“用时”、GPX 的 duration 同一口径）。
+        // 2026-12-10 用户要求：这里不显示 GPX 文件大小——文件多大对“这是哪次行程”没有帮助
+        add(trackDurationText(row.durationMillis))
     }.joinToString(DETAIL_SEPARATOR)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onSelect)
+            .clickable(onClick = onMenuOpen)
             .padding(vertical = MbSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -759,11 +699,6 @@ private fun TrackRow(
             Text(
                 text = row.name,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -798,79 +733,80 @@ private fun TrackRow(
                 }
             }
         }
-        // 触发按钮用图标，读屏要能说出“更多操作”
-        Box {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .semantics { contentDescription = moreActionsDescription }
-                    .clickable(onClick = onMenuOpen),
-                contentAlignment = Alignment.Center,
-            ) {
-                MbIcon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = onMenuDismiss) {
-                // 已停止的轨迹可以接着记（A6 的 D3）：同一条轨迹往下走，断点处不连线
-                if (!row.unfinished) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.track_action_resume)) },
-                        onClick = {
-                            onMenuDismiss()
-                            onResumeTrack()
-                        },
-                    )
-                }
+        Switch(
+            checked = visible,
+            onCheckedChange = onToggle,
+            // 开关必须能被读屏说出“这是在控制哪条轨迹的显示”。
+            // 不禁用：列表里的“未结束”行只可能是崩溃留下的遗留会话，不是正在记录的那条
+            //（那条不进列表），VM 侧只挡住 live id，这里的行都该能开关
+            modifier = Modifier.semantics { contentDescription = toggleDescription },
+        )
+        // 菜单直接挂在行上（与图层面板同一写法）：Popup 不占布局，锚点就是整行
+        DropdownMenu(expanded = menuOpen, onDismissRequest = onMenuDismiss) {
+            // 行主体现在是“开菜单”，所以“去看它”单独给一个入口：不论显示与否都重画并缩放
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.track_action_zoom_to)) },
+                onClick = {
+                    onMenuDismiss()
+                    onZoomTo()
+                },
+            )
+            // 已停止的轨迹可以接着记（A6 的 D3）：同一条轨迹往下走，断点处不连线
+            if (!row.unfinished) {
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.track_action_export)) },
+                    text = { Text(stringResource(R.string.track_action_resume)) },
                     onClick = {
                         onMenuDismiss()
-                        onExport()
+                        onResumeTrack()
                     },
-                )
-                // 分享与导出并列：导出是“存到自己挑的位置”，分享是“交给别的应用”，
-                // 两件事不能互相替代（用户 2026-12-05 指出只有导出没有分享）
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.track_action_share)) },
-                    onClick = {
-                        onMenuDismiss()
-                        onShare()
-                    },
-                )
-                // 记录中的会话没有详情入口（用户 2026-12-07 裁决 Q1B）：它的点还在往库里写，
-                // 页面上只能是半成品。停止之后这一项才出现。
-                if (!row.unfinished) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.track_action_detail)) },
-                        onClick = {
-                            onMenuDismiss()
-                            onChart()
-                        },
-                    )
-                }
-                // 只有“已结束但文件没生成”才需要重试，正常情况下这一项是噪音。
-                // 少于两个点的会话是按 E4 刻意不生成文件的，重试一次也还是同一个结果，
-                // 所以不给这个入口，免得用户反复点一个永远不成功的按钮。
-                if (row.gpxMissing && row.pointCount >= MIN_POINTS_FOR_GPX) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.track_action_retry_gpx)) },
-                        onClick = {
-                            onMenuDismiss()
-                            onRetryGpx()
-                        },
-                    )
-                }
-                // 记录中的那一行不给删除（§8）：软删会让“正在记录的会话被隐藏”这种矛盾状态出现。
-                // 只靠 VM 里拦一句“正在记录，不能删除”会让用户以为菜单坏了，直接把项禁用掉。
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.track_action_delete)) },
-                    onClick = onDelete,
-                    enabled = !row.unfinished,
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.track_action_export)) },
+                onClick = {
+                    onMenuDismiss()
+                    onExport()
+                },
+            )
+            // 分享与导出并列：导出是“存到自己挑的位置”，分享是“交给别的应用”，
+            // 两件事不能互相替代（用户 2026-12-05 指出只有导出没有分享）
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.track_action_share)) },
+                onClick = {
+                    onMenuDismiss()
+                    onShare()
+                },
+            )
+            // 记录中的会话没有详情入口（用户 2026-12-07 裁决 Q1B）：它的点还在往库里写，
+            // 页面上只能是半成品。停止之后这一项才出现。
+            if (!row.unfinished) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.track_action_detail)) },
+                    onClick = {
+                        onMenuDismiss()
+                        onChart()
+                    },
+                )
+            }
+            // 只有“已结束但文件没生成”才需要重试，正常情况下这一项是噪音。
+            // 少于两个点的会话是按 E4 刻意不生成文件的，重试一次也还是同一个结果，
+            // 所以不给这个入口，免得用户反复点一个永远不成功的按钮。
+            if (row.gpxMissing && row.pointCount >= MIN_POINTS_FOR_GPX) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.track_action_retry_gpx)) },
+                    onClick = {
+                        onMenuDismiss()
+                        onRetryGpx()
+                    },
+                )
+            }
+            // 记录中的那一行不给删除（§8）：软删会让“正在记录的会话被隐藏”这种矛盾状态出现。
+            // 只靠 VM 里拦一句“正在记录，不能删除”会让用户以为菜单坏了，直接把项禁用掉。
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.track_action_delete)) },
+                onClick = onDelete,
+                enabled = !row.unfinished,
+            )
         }
     }
 }
@@ -916,14 +852,6 @@ private fun accuracyText(meters: Float?): String =
     }
 
 @Composable
-private fun speedValueText(kmh: Double, unit: SpeedUnit): String =
-    if (unit == SpeedUnit.METERS_PER_SECOND) {
-        stringResource(R.string.track_unit_mps, oneDecimal(kmh / 3.6))
-    } else {
-        stringResource(R.string.track_unit_kmh, oneDecimal(kmh))
-    }
-
-@Composable
 private fun hPaText(hpa: Double): String = stringResource(R.string.track_unit_hpa, oneDecimal(hpa))
 
 @Composable
@@ -941,7 +869,3 @@ private const val DETAIL_SEPARATOR = " · "
 
 /** 与会话定稿侧同一个门槛：少于两颗点不生成 GPX（E4），也就不提供“重试生成”。 */
 private const val MIN_POINTS_FOR_GPX = 2
-
-private val LEGEND_BAR_HEIGHT = 12.dp
-
-

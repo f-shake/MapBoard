@@ -28,14 +28,13 @@ import com.fshake.mapboard.domain.repo.SettingsRepository
 import com.fshake.mapboard.domain.repo.TrackDeleteResult
 import com.fshake.mapboard.domain.repo.TrackExportResult
 import com.fshake.mapboard.domain.repo.TrackFinishResult
-import com.fshake.mapboard.domain.repo.TrackImportResult
 import com.fshake.mapboard.domain.repo.TrackHit
+import com.fshake.mapboard.domain.repo.TrackImportResult
 import com.fshake.mapboard.domain.repo.TrackLoadResult
-import com.fshake.mapboard.domain.repo.TrackShareResult
 import com.fshake.mapboard.domain.repo.TrackRepository
+import com.fshake.mapboard.domain.repo.TrackShareResult
 import com.fshake.mapboard.domain.repo.TrackStartResult
 import com.fshake.mapboard.domain.repo.TrackStopResult
-import com.fshake.mapboard.domain.track.ProfileAxis
 import com.fshake.mapboard.ui.UiText
 import java.time.Instant
 import java.time.ZoneId
@@ -48,28 +47,29 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * TrackViewModel 的状态机：初始加载、开始/停止/续记、未结束会话、叠加、删除与跟随。
+ * TrackViewModel 的状态机：初始加载、开始/停止/续记、未结束会话、显示开关、删除与跟随。
  *
  * 不需要 `runBlocking`：ViewModel 用的是 Unconfined 作用域，假仓储的 suspend 方法又都
  * 直接返回，公开方法一调用整条链就同步跑完（与 `FilesViewModelTest` 同一口径）。
+ *
+ * A13 起“看不看哪条轨迹”只有一根轴 `visibleIds`：这里断言的是“开关 ↔ 地图层调用”成对，
+ * 不再有 `selectedId`。
  */
 class TrackViewModelTest {
 
     @Test
-    fun initialStateIsIdleWithEmptyList() {
+    fun initialStateIsIdleWithNothingVisible() {
         val f = Fixture()
 
         val state = f.viewModel().state.value
 
         assertEquals(TrackSessionState.Idle, state.session)
-        assertNull(state.stats)
+        assertNull(state.stats, "空闲态没有实时统计")
         assertTrue(state.sessions.isEmpty())
-        assertNull(state.selectedId)
+        assertTrue(state.visibleIds.isEmpty())
         assertNull(state.leftover)
         assertFalse(state.busy)
         assertFalse(state.pendingStartBlocked)
-        assertEquals(6, state.legend.size, "图例固定 6 个取样色块")
-        assertNull(state.legendRange, "没有速度样本时不显示两端 km/h")
         assertFalse(f.launcher.started)
     }
 
@@ -101,7 +101,6 @@ class TrackViewModelTest {
         assertEquals(9L, vm.state.value.leftover?.id)
     }
 
-
     @Test
     fun dismissingStartupPromptKeepsLeftover() {
         val f = Fixture()
@@ -130,7 +129,7 @@ class TrackViewModelTest {
     }
 
     @Test
-    fun startSuccessMovesToRecordingAndLaunchesService() {
+    fun startShowsTheRecordingTrackWithoutClearingTheMap() {
         val f = Fixture()
         f.repository.recordingSession = trackSession(id = 3, status = TrackStatus.RECORDING)
         val vm = f.viewModel()
@@ -141,10 +140,26 @@ class TrackViewModelTest {
         assertTrue(state.session is TrackSessionState.Recording)
         assertEquals(1, f.repository.startCalls)
         assertTrue(f.launcher.started)
-        assertEquals(3L, state.selectedId)
+        // 记录中的那条自动成为“已显示”，但它不是列表里的一行，也不是“选中”
+        assertEquals(setOf(3L), state.visibleIds)
         assertFalse(state.busy)
-        // 开始新记录不再清地图：多条轨迹可以同时显示，刚记录的这条只是新增一条
+        // 开始新记录不清地图：多条轨迹可以同时显示，刚记录的这条只是新增一条
         assertEquals(0, f.map.clearTracksCalls, "开始记录不该把已经显示的其它轨迹一起关掉")
+    }
+
+    @Test
+    fun startKeepsPreviouslyVisibleTracksOnTheMap() {
+        val f = Fixture()
+        f.repository.sessions = listOf(trackSession(id = 5, status = TrackStatus.COMPLETED))
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
+        f.repository.recordingSession = trackSession(id = 3, status = TrackStatus.RECORDING)
+        val vm = f.viewModel()
+        vm.setVisible(5, true)
+
+        vm.start()
+
+        assertEquals(setOf(3L, 5L), vm.state.value.visibleIds, "记录中旧轨迹的开关仍是开着的")
+        assertEquals(0, f.map.clearTracksCalls)
     }
 
     @Test
@@ -165,6 +180,8 @@ class TrackViewModelTest {
         val f = Fixture()
         val active = trackSession(id = 4, status = TrackStatus.RECORDING)
         f.repository.recordingSession = active
+        f.repository.sessions = listOf(trackSession(id = 4, status = TrackStatus.COMPLETED))
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
         val vm = f.viewModel()
         vm.start()
 
@@ -178,6 +195,59 @@ class TrackViewModelTest {
         assertEquals(1, f.repository.stopCalls)
         assertTrue(f.launcher.stopped)
         assertFalse(vm.state.value.follow)
+        assertNull(vm.state.value.stats, "停止后抽屉里不再有实时统计")
+        assertEquals(setOf(4L), vm.state.value.visibleIds, "刚记录的那条留在图上")
+    }
+
+    @Test
+    fun stopRedrawsWithFinalColorsWithoutMovingTheViewpoint() {
+        val f = Fixture()
+        // 视点故意放在离这条轨迹很远的地方（0,0 附近）：重画**无条件**不该缩放。
+        // 若哪天重画又走回“看不见就飞过去”的判定，这条会立刻变红——上一版用整个世界当视点，
+        // needsZoom 恒为 false，无论怎么写都通过，等于没测
+        f.map.viewpoint = MapViewExtent(0.0, 0.0, 1_000.0, 1_000.0, 102100, 3857)
+        val active = trackSession(id = 4, status = TrackStatus.RECORDING)
+        f.repository.recordingSession = active
+        f.repository.sessions = listOf(trackSession(id = 4, status = TrackStatus.COMPLETED))
+        f.repository.loadResult = loadedGeometry(
+            point(seq = 1, speedMps = 1.0),
+            point(seq = 2, speedMps = 3.0),
+            point(seq = 3, speedMps = 5.0),
+        )
+        val vm = f.viewModel()
+        vm.start()
+        val before = f.map.shownTrackIds.size
+
+        f.repository.stopResult = TrackStopResult.Stopped(
+            session = active.copy(status = TrackStatus.COMPLETED, gpxFile = "x.gpx"),
+            gpxWritten = true,
+        )
+        vm.stop()
+
+        assertEquals(before + 1, f.map.shownTrackIds.size, "停止后要按最终速度分布重画一遍")
+        assertFalse(f.map.shownFits.last(), "重画不该抢走视点，哪怕轨迹此刻不在屏幕里")
+    }
+
+    @Test
+    fun stoppedTrackWithTooFewPointsLeavesTheMap() {
+        val f = Fixture()
+        val active = trackSession(id = 4, status = TrackStatus.RECORDING, pointCount = 1)
+        f.repository.recordingSession = active
+        f.repository.sessions = emptyList()
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0))
+        val vm = f.viewModel()
+        vm.start()
+
+        f.repository.stopResult = TrackStopResult.Stopped(
+            session = active.copy(status = TrackStatus.COMPLETED, gpxFile = null),
+            gpxWritten = false,
+        )
+        vm.stop()
+
+        // 一个点连不成线：会话被软删、也不该在图上留一个看不见的层与亮着的开关
+        assertTrue(f.map.clearedTrackIds.contains("4"))
+        assertTrue(vm.state.value.visibleIds.isEmpty())
+        assertEquals(TrackError.NothingRecorded, vm.state.value.error)
     }
 
     @Test
@@ -187,6 +257,8 @@ class TrackViewModelTest {
         val f = Fixture()
         val active = trackSession(id = 4, status = TrackStatus.RECORDING)
         f.repository.recordingSession = active
+        f.repository.sessions = listOf(trackSession(id = 4, status = TrackStatus.COMPLETED))
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
         val vm = f.viewModel()
         vm.start()
 
@@ -206,6 +278,8 @@ class TrackViewModelTest {
         val f = Fixture()
         val active = trackSession(id = 4, status = TrackStatus.RECORDING, pointCount = 1)
         f.repository.recordingSession = active
+        f.repository.sessions = emptyList()
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0))
         val vm = f.viewModel()
         vm.start()
 
@@ -224,6 +298,8 @@ class TrackViewModelTest {
         val leftover = trackSession(id = 11, status = TrackStatus.RECORDING)
         f.repository.unfinished = leftover
         f.repository.recordingSession = leftover
+        // 续记的那条此前作为“历史行”在列表里（带“未结束”标签）
+        f.repository.sessions = listOf(leftover)
         f.repository.loadResult = TrackLoadResult.Loaded(
             TrackGeometry(points = emptyList(), stats = leftover.stats),
         )
@@ -236,74 +312,180 @@ class TrackViewModelTest {
         assertTrue(vm.state.value.session is TrackSessionState.Recording)
         assertTrue(f.launcher.started)
         assertNull(vm.state.value.leftover)
+        assertEquals(setOf(11L), vm.state.value.visibleIds)
+        assertTrue(
+            vm.state.value.sessions.none { it.id == 11L },
+            "续记之后它变成“正在记录”，列表里必须立刻少掉这一行（否则留着能点却无效的开关与菜单）",
+        )
     }
 
     @Test
-    fun selectLoadsTrackAndShowsOverlay() {
+    fun resumeBringsTheReplayedStatsIntoThePanel() {
+        // 仓储续记的顺序是“先发重放统计、再切 Recording”：统计收集器那一拍还以为没在记录，
+        // 若不补一刀，抽屉会一直显示 0 点 / 0 m / 等待定位，直到下一颗点落库
         val f = Fixture()
+        val leftover = trackSession(id = 11, status = TrackStatus.RECORDING, pointCount = 756)
+        f.repository.unfinished = leftover
+        f.repository.recordingSession = leftover
         f.repository.loadResult = TrackLoadResult.Loaded(
-            TrackGeometry(
-                points = listOf(
-                    point(seq = 1, speedMps = 1.0),
-                    point(seq = 2, speedMps = 3.0),
-                    point(seq = 3, speedMps = 5.0),
-                ),
-                stats = TrackStats.Empty.copy(pointCount = 3, distanceMeters = 100.0),
-            ),
+            TrackGeometry(points = emptyList(), stats = leftover.stats),
+        )
+        f.repository.stats.value = leftover.stats
+        val vm = f.viewModel()
+
+        vm.resume()
+
+        assertEquals(756, vm.state.value.stats?.pointCount, "续记后面板要立刻显示重放出来的累计值")
+    }
+
+    @Test
+    fun setVisibleLoadsAndShowsTheOverlay() {
+        val f = Fixture()
+        f.repository.loadResult = loadedGeometry(
+            point(seq = 1, speedMps = 1.0),
+            point(seq = 2, speedMps = 3.0),
+            point(seq = 3, speedMps = 5.0),
         )
         val vm = f.viewModel()
 
-        vm.select(5)
+        vm.setVisible(5, true)
 
-        assertEquals(1, f.map.shownTracks.size)
+        assertEquals(listOf("5"), f.map.shownTrackIds)
         assertEquals(3, f.map.shownTracks.single().first.size)
         assertEquals(3, f.map.shownTracks.single().second.size)
-        assertEquals(5L, vm.state.value.selectedId)
-        assertNotNull(vm.state.value.legendRange)
-        assertEquals(3, vm.state.value.stats?.pointCount)
+        assertEquals(setOf(5L), vm.state.value.visibleIds)
+        // 视点还读不到（地图没就绪）时宁可缩放一次，也不要“勾上了什么都没看见”
+        assertTrue(f.map.shownFits.single())
         assertEquals(0, f.map.clearTrackCalls, "打开叠加不该先清空地图")
     }
 
     @Test
-    fun hideTrackClearsOverlayAndSelection() {
+    fun setVisibleKeepsTheViewpointWhenTheTrackIsAlreadyOnScreen() {
         val f = Fixture()
+        f.map.viewpoint = WORLD_VIEWPOINT
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
         val vm = f.viewModel()
-        vm.select(5)
 
-        vm.hideTrack()
+        vm.setVisible(5, true)
+
+        assertFalse(f.map.shownFits.single(), "看得见就不该移动视点")
+    }
+
+    @Test
+    fun setVisibleZoomsWhenTheTrackIsOffScreen() {
+        val f = Fixture()
+        f.map.viewpoint = MapViewExtent(0.0, 0.0, 1.0, 1.0, 102100, 3857)
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
+        val vm = f.viewModel()
+
+        vm.setVisible(5, true)
+
+        assertTrue(f.map.shownFits.single(), "看不见就得飞过去")
+    }
+
+    @Test
+    fun zoomToTrackForcesTheViewpointEvenWhenVisible() {
+        val f = Fixture()
+        f.map.viewpoint = WORLD_VIEWPOINT
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
+        val vm = f.viewModel()
+        vm.setVisible(5, true)
+
+        vm.zoomToTrack(5)
+
+        assertEquals(2, f.map.shownTrackIds.size)
+        assertTrue(f.map.shownFits.last(), "菜单项是“去这条轨迹”，无论看不看得见都要缩放")
+    }
+
+    @Test
+    fun setVisiblePassesSegmentStartsToOverlay() {
+        val f = Fixture()
+        f.repository.loadResult = loadedGeometry(
+            point(seq = 1, speedMps = 1.0),
+            point(seq = 2, speedMps = 3.0, startsSegment = true),
+            point(seq = 3, speedMps = 5.0),
+        )
+        val vm = f.viewModel()
+
+        vm.setVisible(5, true)
+
+        assertEquals(listOf(false, true, false), f.map.shownSegmentStarts.single())
+    }
+
+    @Test
+    fun setVisibleFalseClearsOnlyThatLayer() {
+        val f = Fixture()
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
+        val vm = f.viewModel()
+        vm.setVisible(5, true)
+
+        vm.setVisible(5, false)
+
+        assertEquals(listOf("5"), f.map.clearedTrackIds)
+        assertTrue(vm.state.value.visibleIds.isEmpty())
+        assertEquals(0, f.map.clearTracksCalls, "单条开关不该走“关闭全部”")
+    }
+
+    @Test
+    fun theRecordingTrackCanNeverBeHidden() {
+        val f = Fixture()
+        f.repository.recordingSession = trackSession(id = 8, status = TrackStatus.RECORDING)
+        val vm = f.viewModel()
+        vm.start()
+
+        vm.setVisible(8, false)
+
+        assertEquals(setOf(8L), vm.state.value.visibleIds)
+        assertTrue(f.map.clearedTrackIds.isEmpty(), "正在记录的那条没有开关，也不许被关掉")
+    }
+
+    @Test
+    fun hideAllClearsEveryTrackAndTheSwitches() {
+        val f = Fixture()
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
+        val vm = f.viewModel()
+        vm.setVisible(5, true)
+
+        vm.hideAll()
 
         assertEquals(1, f.map.clearTracksCalls, "关闭全部轨迹要走 clearTracks")
-        assertNull(vm.state.value.selectedId)
+        assertTrue(vm.state.value.visibleIds.isEmpty())
         val message = vm.state.value.message
         assertTrue(message is UiText.Literal)
         assertEquals(TrackNotice.Hidden.userMessage(), (message as UiText.Literal).value)
     }
 
     @Test
-    fun deleteRecordingSessionIsRejected() {
+    fun hideOthersKeepsOnlyTheRecordingTrack() {
         val f = Fixture()
-        f.repository.recordingSession = trackSession(id = 6, status = TrackStatus.RECORDING)
+        f.repository.sessions = listOf(trackSession(id = 5, status = TrackStatus.COMPLETED))
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
+        f.repository.recordingSession = trackSession(id = 8, status = TrackStatus.RECORDING)
         val vm = f.viewModel()
+        vm.setVisible(5, true)
         vm.start()
 
-        vm.delete(6)
+        vm.hideOthers()
 
-        assertTrue(f.repository.deleteCalls.isEmpty(), "正在记录的会话不能落删")
-        val message = vm.state.value.message
-        assertTrue(message is UiText.Res)
-        assertEquals(R.string.track_delete_recording, (message as UiText.Res).id)
-        assertTrue(vm.state.value.session is TrackSessionState.Recording)
+        assertEquals(setOf(8L), vm.state.value.visibleIds)
+        assertEquals(listOf("5"), f.map.clearedTrackIds, "只清历史那条，不碰正在记录的")
+        assertEquals(0, f.map.clearTracksCalls)
     }
 
     @Test
-    fun toggleFollowFlipsState() {
-        val vm = Fixture().viewModel()
+    fun acceptedPointIsAppendedWhileAnotherTrackIsShown() {
+        // 记录中打开别的轨迹也不能让实时线停下来：地图侧一条轨迹一层，点不会混
+        val f = Fixture()
+        f.repository.sessions = listOf(trackSession(id = 5, status = TrackStatus.COMPLETED))
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
+        f.repository.recordingSession = trackSession(id = 8, status = TrackStatus.RECORDING)
+        val vm = f.viewModel()
+        vm.start()
+        vm.setVisible(5, true)
 
-        assertFalse(vm.state.value.follow)
-        vm.toggleFollow()
-        assertTrue(vm.state.value.follow)
-        vm.toggleFollow()
-        assertFalse(vm.state.value.follow)
+        f.repository.acceptedPoint.value = point(seq = 1, speedMps = 2.0)
+
+        assertEquals(listOf("8"), f.map.appendedTrackIds)
     }
 
     @Test
@@ -325,13 +507,13 @@ class TrackViewModelTest {
         assertFalse(f.map.appendedSegments.single(), "同一分段内不该断线")
 
         f.repository.stats.value = TrackStats.Empty.copy(pointCount = 1, currentSpeedMps = 2.0)
-        assertNull(vm.state.value.legendRange, "记录中不显示速度图例")
+        assertEquals(1, vm.state.value.stats?.pointCount, "记录中的面板数字来自实时统计")
     }
 
     @Test
     fun rawMarkerSamplesNeverReachOverlay() {
         // 原始采样里有被采点策略丢掉的点（另一个来源在几千公里外的假点、静止漂移）：
-        // 拿它画线会画出一条不存在的长线，拿它算速度会把图例两端顶到几百万（实测过）。
+        // 拿它画线会画出一条不存在的长线
         val f = Fixture()
         f.repository.recordingSession = trackSession(id = 8, status = TrackStatus.RECORDING)
         val vm = f.viewModel()
@@ -340,7 +522,6 @@ class TrackViewModelTest {
         f.repository.marker.value = sample(latitude = 37.42, longitude = -122.08, speedMps = 0.0)
 
         assertTrue(f.map.appendedPoints.isEmpty(), "未落库的原始采样不能进叠加层")
-        assertNull(vm.state.value.legendRange, "未落库的采样不该污染速度分布")
     }
 
     @Test
@@ -356,23 +537,67 @@ class TrackViewModelTest {
     }
 
     @Test
-    fun selectPassesSegmentStartsToOverlay() {
+    fun deleteRemovesTheLayerAndTheSwitch() {
         val f = Fixture()
-        f.repository.loadResult = TrackLoadResult.Loaded(
-            TrackGeometry(
-                points = listOf(
-                    point(seq = 1, speedMps = 1.0),
-                    point(seq = 2, speedMps = 3.0, startsSegment = true),
-                    point(seq = 3, speedMps = 5.0),
-                ),
-                stats = TrackStats.Empty.copy(pointCount = 3),
-            ),
+        f.repository.sessions = listOf(trackSession(id = 5, status = TrackStatus.COMPLETED))
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
+        val vm = f.viewModel()
+        vm.setVisible(5, true)
+
+        vm.delete(5)
+
+        assertTrue(f.map.clearedTrackIds.contains("5"), "删掉的那条不能把线留在图上")
+        assertTrue(vm.state.value.visibleIds.isEmpty())
+    }
+
+    @Test
+    fun deleteRecordingSessionIsRejected() {
+        val f = Fixture()
+        f.repository.recordingSession = trackSession(id = 6, status = TrackStatus.RECORDING)
+        val vm = f.viewModel()
+        vm.start()
+
+        vm.delete(6)
+
+        assertTrue(f.repository.deleteCalls.isEmpty(), "正在记录的会话不能落删")
+        val message = vm.state.value.message
+        assertTrue(message is UiText.Res)
+        assertEquals(R.string.track_delete_recording, (message as UiText.Res).id)
+        assertTrue(vm.state.value.session is TrackSessionState.Recording)
+    }
+
+    @Test
+    fun reopeningTheListDropsSwitchesForTracksThatAreGone() {
+        val f = Fixture()
+        f.repository.sessions = listOf(trackSession(id = 5, status = TrackStatus.COMPLETED))
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
+        val vm = f.viewModel()
+        vm.setVisible(5, true)
+
+        // 库里那条没了（别处删掉、或库被重建）：开关不能一直亮着，否则“关闭全部”永远在
+        f.repository.sessions = emptyList()
+        vm.onOpened()
+
+        assertTrue(vm.state.value.visibleIds.isEmpty())
+        assertTrue(f.map.clearedTrackIds.contains("5"))
+    }
+
+    @Test
+    fun importGpxShowsTheImportedTrack() {
+        val f = Fixture()
+        f.repository.importResult = TrackImportResult.Imported(sessionId = 9, name = "从别处来的", pointCount = 3)
+        f.repository.loadResult = loadedGeometry(
+            point(seq = 1, speedMps = 1.0),
+            point(seq = 2, speedMps = 2.0),
+            point(seq = 3, speedMps = 3.0),
         )
         val vm = f.viewModel()
 
-        vm.select(5)
+        vm.importGpx("content://doc/1")
 
-        assertEquals(listOf(false, true, false), f.map.shownSegmentStarts.single())
+        assertEquals(listOf("9"), f.map.shownTrackIds)
+        assertEquals(setOf(9L), vm.state.value.visibleIds)
+        assertNotNull(vm.state.value.message, "导入完成要告诉用户导进了什么")
     }
 
     @Test
@@ -490,6 +715,17 @@ class TrackViewModelTest {
         assertNull(vm.state.value.message, "忙的时候发起的导出要被忽略，不能弹出“已导出”")
     }
 
+    @Test
+    fun toggleFollowFlipsState() {
+        val vm = Fixture().viewModel()
+
+        assertFalse(vm.state.value.follow)
+        vm.toggleFollow()
+        assertTrue(vm.state.value.follow)
+        vm.toggleFollow()
+        assertFalse(vm.state.value.follow)
+    }
+
     // ---- 点轨迹气泡 / 列表大小 / 卫星气压（A4.1） ----
 
     private fun pointInfo(seq: Int = 421) = TrackPointInfo(
@@ -502,32 +738,48 @@ class TrackViewModelTest {
     )
 
     @Test
-    fun showPointInfoPublishesCalloutForSelectedSession() {
+    fun showPointInfoPublishesCalloutForTheHitTrack() {
         val f = Fixture()
         val vm = f.viewModel()
         f.repository.pointInfoResult = pointInfo()
-        vm.select(1)
 
         vm.showPointInfo(trackId = "1", pointIndex = 3)
 
         val callout = vm.state.value.callout
         assertNotNull(callout)
         assertEquals(421, callout!!.info.seq, "气泡里必须是命中那颗点的详情")
+        assertEquals("1", callout.trackId, "气泡要记住自己属于哪条轨迹")
         assertEquals(1L to 3, f.repository.pointInfoCalls.single())
     }
 
     @Test
-    fun calloutIsClearedWhenTrackIsHidden() {
+    fun hidingTheTrackClosesItsCallout() {
         val f = Fixture()
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
         val vm = f.viewModel()
         f.repository.pointInfoResult = pointInfo()
-        vm.select(1)
+        vm.setVisible(1, true)
         vm.showPointInfo("1", 0)
         assertNotNull(vm.state.value.callout)
 
-        vm.hideTrack()
+        vm.setVisible(1, false)
 
         assertNull(vm.state.value.callout, "叠加被清掉后气泡指向的点已经不存在")
+    }
+
+    @Test
+    fun hidingAnotherTrackKeepsTheOpenCallout() {
+        val f = Fixture()
+        f.repository.loadResult = loadedGeometry(point(seq = 1, speedMps = 1.0), point(seq = 2, speedMps = 2.0))
+        val vm = f.viewModel()
+        f.repository.pointInfoResult = pointInfo()
+        vm.setVisible(1, true)
+        vm.setVisible(2, true)
+        vm.showPointInfo("1", 0)
+
+        vm.setVisible(2, false)
+
+        assertNotNull(vm.state.value.callout, "关掉 B 不该顺手关掉 A 的气泡")
     }
 
     @Test
@@ -535,7 +787,6 @@ class TrackViewModelTest {
         val f = Fixture()
         val vm = f.viewModel()
         f.repository.pointInfoResult = null
-        vm.select(1)
 
         vm.showPointInfo("1", 99)
 
@@ -543,19 +794,20 @@ class TrackViewModelTest {
     }
 
     @Test
-    fun rowsCarryGpxBytesFromRepository() {
+    fun rowsCarryTheDurationTheListDisplays() {
+        // 列表行现在显示“整条轨迹的用时”而不是 GPX 大小（2026-12-10 用户要求）：
+        // 这个数字必须来自会话统计，不能是界面自己拿开始/结束时间另算一套
         val f = Fixture()
         val vm = f.viewModel()
         f.repository.sessions = listOf(
-            trackSession(1, TrackStatus.COMPLETED).copy(gpxBytes = 3_939L),
-            trackSession(2, TrackStatus.COMPLETED).copy(gpxFile = null, gpxBytes = null),
+            trackSession(1, TrackStatus.COMPLETED).copy(
+                stats = TrackStats.Empty.copy(pointCount = 286, durationMillis = 1_180_000L),
+            ),
         )
 
         vm.onOpened()
 
-        val rows = vm.state.value.sessions.associateBy { it.id }
-        assertEquals(3_939L, rows.getValue(1).gpxBytes)
-        assertNull(rows.getValue(2).gpxBytes, "没有文件的行走显示横线，而不是 0 B")
+        assertEquals(1_180_000L, vm.state.value.sessions.single().durationMillis)
     }
 
     @Test
@@ -595,7 +847,6 @@ class TrackViewModelTest {
         )
         assertEquals(listOf(5L), vm.state.value.sessions.map { it.id }, "已结束的照常列出")
     }
-
 }
 
 /** 一套互相独立的测试替身，每个用例各建一份，避免用例之间串状态。 */
@@ -607,6 +858,16 @@ private class Fixture {
 
     fun viewModel() = TrackViewModel(repository, launcher, map, settings)
 }
+
+/** 覆盖整个 Web Mercator 世界的视野：用它断言“已经看得见，不用缩放”。 */
+private val WORLD_VIEWPOINT = MapViewExtent(
+    xmin = -20_037_508.0,
+    ymin = -20_037_508.0,
+    xmax = 20_037_508.0,
+    ymax = 20_037_508.0,
+    wkid = 102100,
+    latestWkid = 3857,
+)
 
 /** 设置替身：只用到“速度单位”这一个读值。 */
 private class FakeSettingsRepository(
@@ -664,6 +925,7 @@ private class FakeTrackRepository : TrackRepository {
     var deleteResult: TrackDeleteResult = TrackDeleteResult.Deleted
     var exportResult: TrackExportResult = TrackExportResult.Exported
     var retryResult: TrackFinishResult? = null
+    var importResult: TrackImportResult = TrackImportResult.Failed(TrackError.LoadFailed("test"))
     val retryCalls = mutableListOf<Long>()
 
     var startCalls = 0
@@ -763,8 +1025,7 @@ private class FakeTrackRepository : TrackRepository {
 
     override suspend fun share(id: Long): TrackShareResult = shareResult
 
-    override suspend fun importGpx(uri: String): TrackImportResult =
-        TrackImportResult.Failed(TrackError.LoadFailed("test"))
+    override suspend fun importGpx(uri: String): TrackImportResult = importResult
 
     override suspend fun onServiceStopped() = Unit
 }
@@ -778,12 +1039,22 @@ private class FakeMapRepository : MapRepository {
 
     val shownTracks = mutableListOf<Pair<List<GeoPoint>, List<Int>>>()
     val shownSegmentStarts = mutableListOf<List<Boolean>>()
+
+    /** 每次 [showTrack] 的 `fit`：显示开关不该抢视点，靠它断言。 */
+    val shownFits = mutableListOf<Boolean>()
+
     val appendedPoints = mutableListOf<Pair<GeoPoint, Int>>()
     val appendedSegments = mutableListOf<Boolean>()
     val shownTrackIds = mutableListOf<String>()
     val appendedTrackIds = mutableListOf<String>()
+
+    /** 被清掉的轨迹 id：多条同时显示时，“清 A 不能顺手清 B”靠它断言。 */
+    val clearedTrackIds = mutableListOf<String>()
     var clearTrackCalls = 0
     var clearTracksCalls = 0
+
+    /** 当前视点；null = 地图还没就绪（`TrackViewport` 会要求缩放）。 */
+    var viewpoint: MapViewExtent? = null
 
     /** 被标为“点中”的轨迹点；[clearedHighlights] 是收掉标志的次数。 */
     val highlightedPoints = mutableListOf<Pair<String, Int>>()
@@ -794,10 +1065,12 @@ private class FakeMapRepository : MapRepository {
         points: List<GeoPoint>,
         levels: List<Int>,
         segmentStarts: List<Boolean>,
+        fit: Boolean,
     ): Boolean {
         shownTrackIds += trackId
         shownTracks += points to levels
         shownSegmentStarts += segmentStarts
+        shownFits += fit
         return true
     }
 
@@ -823,6 +1096,7 @@ private class FakeMapRepository : MapRepository {
 
     override suspend fun clearTrack(trackId: String) {
         clearTrackCalls += 1
+        clearedTrackIds += trackId
     }
 
     override suspend fun clearTracks() {
@@ -867,7 +1141,7 @@ private class FakeMapRepository : MapRepository {
 
     override fun clearSelection() = unsupported()
 
-    override suspend fun currentViewpoint(): MapViewExtent? = unsupported()
+    override suspend fun currentViewpoint(): MapViewExtent? = viewpoint
 
     override fun clear() = unsupported()
 
@@ -905,6 +1179,10 @@ private fun point(seq: Int, speedMps: Double, startsSegment: Boolean = false): T
     startsSegment = startsSegment,
 )
 
+/** 一条“能读出来”的轨迹；`drawTrack` 会读点、算色级再交给地图。 */
+private fun loadedGeometry(vararg points: TrackPoint): TrackLoadResult =
+    TrackLoadResult.Loaded(TrackGeometry(points = points.toList(), stats = TrackStats.Empty.copy(pointCount = points.size)))
+
 private fun sample(
     latitude: Double,
     longitude: Double,
@@ -919,9 +1197,3 @@ private fun sample(
     timeUtc = Instant.parse("2026-12-05T06:30:14Z"),
     provider = "gps",
 )
-
-
-
-
-
-

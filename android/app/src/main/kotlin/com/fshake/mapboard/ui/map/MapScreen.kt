@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import com.fshake.mapboard.ui.components.MapBoardSheet
+import com.fshake.mapboard.ui.components.rememberAnimatedSheetDismiss
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -184,7 +185,7 @@ fun MapScreen(
     val recordingSession = (trackState.session as? TrackSessionState.Recording)?.session
     val recordDuration = rememberRecordingClock(
         recording = trackState.recording,
-        statsDurationMillis = trackState.liveStats?.durationMillis ?: 0L,
+        statsDurationMillis = trackState.stats?.durationMillis ?: 0L,
         startedAtUtc = recordingSession?.startedAtUtc,
     )
     val measureState by viewModel.measure.collectAsStateWithLifecycle()
@@ -839,12 +840,11 @@ fun MapScreen(
                             .padding(top = MbSpacing.sm),
                     )
                 }
-                // 记录气泡：读 liveStats 而不是 stats——记录中点开历史轨迹时 stats 会变成那条
-                // 轨迹的数字，而“正在记录”的唯一指示不能跟着变、也不能冻住。
+                // 记录气泡：数字只来自记录中的实时统计（A13 之后 `stats` 只在记录期间有意义）。
                 // 可拖动、可关闭；关掉后由底栏“轨迹”按钮的绿点与用时接替指示。
                 if (trackState.recording && !bubbleClosed) {
                     TrackBubble(
-                        stats = trackState.liveStats,
+                        stats = trackState.stats,
                         durationMillis = recordDuration,
                         speedUnit = trackState.speedUnit,
                         offset = bubbleOffset,
@@ -1168,8 +1168,12 @@ fun MapScreen(
 
     if (showTrack) {
         val sheetState = rememberMapBoardSheetState()
+        // 程序自己关抽屉要走收起动画：直接置 false 会在同一帧把它移出组合，M3 的收起动画
+        // 一步都跑不到（用户 2026-12-10 报“点缩放到轨迹，抽屉关闭没有动画”）
+        val dismissTrackSheet = rememberAnimatedSheetDismiss(sheetState) { showTrack = false }
         val sheetSnackbar = remember { SnackbarHostState() }
-        // 每次打开重读列表与未结束会话：记录中列表里会多出正在写的那一行
+        // 每次打开重读列表与未结束会话：别处可能改了未结束状态、某条的 GPX 刚生成、
+        // 或库里那条已经不在（记录中的会话不进列表，见 A8 裁决）
         LaunchedEffect(Unit) { trackViewModel.onOpened() }
         MapBoardSheet(
             onDismissRequest = { showTrack = false },
@@ -1185,23 +1189,25 @@ fun MapScreen(
                     state = trackState,
                     snackbarHostState = sheetSnackbar,
                     onStart = startTrack,
-                    // 只有面板显示的就是正在记录的这条时，才用墙钟覆盖“用时”：
-                    // 记录中点开一条历史轨迹时，那几格必须是那条历史的数字
-                    recordDurationMillis = if (trackState.showsRecording) recordDuration else null,
+                    // 记录区显示的就是“正在记录的这条”，所以用时一律用墙钟覆盖；
+                    // 空闲态面板里没有统计网格，传 null 即可
+                    recordDurationMillis = if (trackState.recording) recordDuration else null,
                     onStop = stopTrack,
                     // 演示模式下所有会碰仓储的动作都换成空实现/只切演示状态，
                     // 否则点“开始记录”会真的建会话、拉权限框、起前台服务
                     onResume = if (demo) ({ DesignDemo.recording.value = true }) else ({ requestStart(true, null) }),
                     onFinishLeftover = if (demo) ({}) else trackViewModel::finishLeftover,
-                    onHide = if (demo) ({ showTrack = false }) else trackViewModel::hideTrack,
-                    onSelect = { id ->
-                        if (demo) {
-                            showTrack = false
-                        } else {
-                            trackViewModel.select(id)
-                            // 点开一条历史轨迹的目的就是看它：收起抽屉把地图让出来（计划 §6.5）
-                            showTrack = false
-                        }
+                    onHideAll = if (demo) ({ showTrack = false }) else trackViewModel::hideAll,
+                    // 记录中“关闭其它轨迹”只清非 live 的层；演示模式没有真图层，什么都不做
+                    onHideOthers = if (demo) ({}) else trackViewModel::hideOthers,
+                    // 行内开关就是“看不看这条”：不收起抽屉，用户可以连着开/关几条再一起看
+                    onToggleVisible = { id, visible ->
+                        if (!demo) trackViewModel.setVisible(id, visible)
+                    },
+                    // 缩放要看得见：先让地图动起来，抽屉再带着收起动画滑下去
+                    onZoomTo = { id ->
+                        if (!demo) trackViewModel.zoomToTrack(id)
+                        dismissTrackSheet()
                     },
                     onDelete = if (demo) ({ _: Long -> }) else trackViewModel::delete,
                     onExport = { id ->

@@ -16,7 +16,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +30,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
@@ -87,6 +91,36 @@ fun MapBoardSheet(
 @Composable
 fun rememberMapBoardSheetState(): SheetState =
     rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+/**
+ * 程序主动关抽屉用的入口：**先播收起动画，再把它从组合里摘掉**。
+ *
+ * 调用方普遍写成 `if (show) { MapBoardSheet(...) }`，若在回调里直接把 `show` 置 false，
+ * 抽屉会在同一帧被移出组合，M3 的收起动画一步都跑不到——用户看到的就是“点一下瞬间消失”
+ * （2026-12-10 用户报“点缩放到轨迹，抽屉关闭没有动画”）。先 `hide()` 等动画走完再改标志，
+ * 才有和手势关闭一样的滑出效果。
+ *
+ * 只在**程序自己关**的时候用；点遮罩/返回键是由 M3 先收起、再回调 `onDismissRequest` 的，
+ * 那两个路径照旧直接改标志即可（再套一层会多等一次）。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberAnimatedSheetDismiss(sheetState: SheetState, onDismiss: () -> Unit): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    return remember(sheetState) {
+        {
+            scope.launch {
+                try {
+                    sheetState.hide()
+                } finally {
+                    // 动画被取消（比如宿主提前重建）也要把标志复位，否则抽屉会留在组合里
+                    currentOnDismiss()
+                }
+            }
+        }
+    }
+}
 
 /**
  * 内容滚动的“止回阀”。

@@ -7,7 +7,6 @@ import com.fshake.mapboard.domain.model.TrackSession
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
 import com.fshake.mapboard.domain.model.TrackStatus
-import com.fshake.mapboard.domain.track.TrackColorScale
 import com.fshake.mapboard.ui.track.BarometerUi
 import com.fshake.mapboard.ui.track.TrackRowUi
 import com.fshake.mapboard.ui.track.TrackUiState
@@ -61,7 +60,6 @@ object DesignDemo {
             durationMillis = 1_180_000L,
             unfinished = false,
             gpxMissing = false,
-            gpxBytes = 39_212L,
         ),
         TrackRowUi(
             id = 2,
@@ -72,7 +70,6 @@ object DesignDemo {
             durationMillis = 1_512_000L,
             unfinished = true,
             gpxMissing = false,
-            gpxBytes = null,
         ),
         TrackRowUi(
             id = 1,
@@ -83,14 +80,15 @@ object DesignDemo {
             durationMillis = 2_040_000L,
             unfinished = false,
             gpxMissing = true,
-            gpxBytes = null,
         ),
     )
 
-    /** 与 `TrackViewModel` 用同一个色带生成器，图例颜色才和真轨迹一致。 */
-    private val legend: List<Int> = TrackColorScale().legendColors()
-
-    /** 记录态与空闲态共用的一份演示状态；差别只在会话状态与列表。 */
+    /**
+     * 记录态与空闲态共用的一份演示状态；差别只在会话状态、列表与“哪些轨迹显示着”。
+     *
+     * [TrackUiState.visibleIds] 故意两种状态给不同的组合：记录态是“实时线 + 一条历史”，
+     * 正好能看着“关闭其它轨迹”按钮；空闲态是“三条里开着一条”，方便看开关的明暗对比。
+     */
     fun state(recording: Boolean): TrackUiState = TrackUiState(
         session = if (recording) {
             TrackSessionState.Recording(
@@ -108,12 +106,10 @@ object DesignDemo {
         } else {
             TrackSessionState.Idle
         },
-        stats = demoStats,
-        liveStats = demoStats,
+        // 统计只在记录态有意义：空闲态抽屉里没有数字可显示
+        stats = if (recording) demoStats else null,
         sessions = rows,
-        selectedId = if (recording) 2 else null,
-        legend = legend,
-        legendRange = 3.2..9.8,
+        visibleIds = if (recording) setOf(2, 3) else setOf(1),
         gnss = gnss,
         barometer = barometer,
         follow = false,

@@ -233,8 +233,9 @@ class MapRepositoryImpl @Inject constructor(
         points: List<GeoPoint>,
         levels: List<Int>,
         segmentStarts: List<Boolean>,
+        fit: Boolean,
     ): Boolean = withContext(dispatchers.main) {
-        runtime.showTrack(trackId, points, levels, segmentStarts)
+        runtime.showTrack(trackId, points, levels, segmentStarts, fit)
     }
 
     /** 记录中追加一个点；同 [showTrack] 的理由切主线程。 */

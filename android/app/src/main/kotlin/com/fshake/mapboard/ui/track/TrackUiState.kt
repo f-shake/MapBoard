@@ -4,7 +4,6 @@ import com.fshake.mapboard.domain.error.TrackError
 import com.fshake.mapboard.domain.model.GnssSnapshot
 import com.fshake.mapboard.domain.model.LocationSample
 import com.fshake.mapboard.domain.model.SpeedUnit
-import com.fshake.mapboard.domain.model.TrackPoint
 import com.fshake.mapboard.domain.model.TrackPointInfo
 import com.fshake.mapboard.domain.model.TrackSessionState
 import com.fshake.mapboard.domain.model.TrackStats
@@ -54,9 +53,13 @@ enum class ChartTab {
  * 只存**被点中那颗点的信息**：卡片现在是固定位置（用户可拖动），不再按视点重算屏幕坐标，
  * 所以不需要经纬度——“到底指哪一颗点”由地图上的绿色圆环标志回答
  * （A7.3 撤回了 A7.1 的“卡片跟着地图走”）。
+ *
+ * [trackId] 是这条点所属的轨迹层 id：隐藏/删除某条轨迹时要知道气泡是不是该跟着收掉，
+ * 否则关掉 A 的线、A 的圆环没了，卡片却还挂在那儿。
  */
 data class TrackCalloutUi(
     val info: TrackPointInfo,
+    val trackId: String = "",
 )
 
 /**
@@ -74,28 +77,26 @@ data class ShareFileUi(
 /**
  * 轨迹抽屉与浮条的展示状态。
  *
+ * **“看不看哪条轨迹”只有一根轴：[visibleIds]。** 没有“选中/主轨迹”这层概念——列表每行
+ * 一个显示开关，点了就画、再点就收，地图上的线与列表里的开关是同一件事（A13，用户
+ * 2026-12-10 裁决）。早先的 `selectedId` 同时兼着“画不画”“列表哪行高亮”“面板看谁的统计”
+ * 三件事，任何一处移动都会让三者各说各话。
+ *
  * [session] 直接复用领域状态而不是自己再翻译一遍：记录可能被通知栏、系统时长上限或前台
  * 服务销毁改掉，界面只有认同一个状态机才不会出现“按钮说在记录、库说已停止”。
- *
- * [legend] 与 [legendRange] 分开：前者是固定的 6 个取样色块（配色只由
- * `TrackColorScale` 决定，与本节数据无关），后者是本节 5%/95% 分位算出的两端 km/h。
- * 没有速度样本时 [legendRange] 为 null——图例画出来却没有数字，等于告诉用户一个假区间。
  */
 data class TrackUiState(
     val session: TrackSessionState = TrackSessionState.Idle,
-    val stats: TrackStats? = null,
     /**
-     * 仓储的实时统计，**从不**被“正在看哪条轨迹”影响。
+     * **记录中的实时统计**，空闲态为 null。
      *
-     * 与 [stats] 分开是因为两者语义不同：面板显示的是“当前这张卡片对应的轨迹”（记录中点开
-     * 历史轨迹时是那条历史的数字）；而记录态浮条是“正在记录”的唯一指示，它必须显示实时数字。
-     * 早先两者共用一个字段，点开历史轨迹后浮条会显示那条历史轨迹的统计并冻住。
+     * 它只属于记录态：抽屉上半的数字就是“我正在记的这条”。想看某条历史轨迹的统计去详情页
+     * （那边自己读库，不经过本状态机）。
      */
-    val liveStats: TrackStats? = null,
+    val stats: TrackStats? = null,
     val sessions: List<TrackRowUi> = emptyList(),
-    val selectedId: Long? = null,
-    val legend: List<Int> = emptyList(),
-    val legendRange: ClosedFloatingPointRange<Double>? = null,
+    /** 当前**已显示**在地图上的轨迹；加入即画、移出即清，与 `MapRuntime.trackLayers` 的键一致。 */
+    val visibleIds: Set<Long> = emptySet(),
     val follow: Boolean = false,
     val leftover: TrackRowUi? = null,
     /** 启动时发现未完成会话、需要问用户要不要接着记（D11）。 */
@@ -108,14 +109,12 @@ data class TrackUiState(
     val gnss: GnssSnapshot? = null,
     /** 气压读数；null = 无传感器或还没有读数（界面整格不显示）。 */
     val barometer: BarometerUi? = null,
-    /** 速度显示单位（跟随设置），抽屉/气泡/图例统一用它。 */
+    /** 速度显示单位（跟随设置），抽屉/气泡统一用它。 */
     val speedUnit: SpeedUnit = SpeedUnit.KILOMETERS_PER_HOUR,
     /** 点中轨迹点后的气泡；null = 没有气泡。 */
     val callout: TrackCalloutUi? = null,
     /** 待分享的文件；界面发出去之后立刻清空。 */
     val shareFile: ShareFileUi? = null,
-    /** 当前**已显示**在地图上的轨迹（可以同时多条）。 */
-    val visibleIds: Set<Long> = emptySet(),
     /**
      * 最近一次原始采样（不论是否落库）。
      *
@@ -124,17 +123,9 @@ data class TrackUiState(
      */
     val liveFix: LocationSample? = null,
     /**
-     * 正在看的那条历史轨迹的最后一个点。
+     * 详情页图表用的剖面（速度/海拔曲线）。
      *
-     * 查看历史时经纬度/海拔取它：面板上那几格是“这条轨迹的最后一个位置”，
-     * 不是“我此刻在哪”——两者混用会让人以为历史轨迹在跟着自己动。
-     */
-    val selectedLastPoint: TrackPoint? = null,
-    /**
-     * 当前选中轨迹的剖面（速度/海拔曲线）。
-     *
-     * 读一条轨迹时顺手算好，不在打开图表时再读一次库：选中轨迹本来就要把全部点取回来画
-     * 叠加层，剖面是同一份数据的另一面。为 null = 没有选中的历史轨迹（或只有一颗点）。
+     * 只由 `TrackDetailViewModel` 写；抽屉状态机从不碰它——那边不再有“查看某条轨迹”这回事。
      */
     val chartProfile: TrackProfile? = null,
     /** 详情页图表的状态；null = 还没有图表（详情页还没加载完）。 */
@@ -143,10 +134,9 @@ data class TrackUiState(
     /** 正在记录（含续记）。浮条据此决定显不显示。 */
     val recording: Boolean get() = session is TrackSessionState.Recording
 
-    /** 面板正在看的就是正在记录的那条轨迹：这时朝向可以取实时采样（库里不存方向）。 */
-    val showsRecording: Boolean
-        get() = selectedId != null &&
-            (session as? TrackSessionState.Recording)?.session?.id == selectedId
+    /** 正在记录的会话 id；不在记录时为 null。列表里没有这一行，它只用于“不许关掉实时线”。 */
+    val recordingId: Long?
+        get() = (session as? TrackSessionState.Recording)?.session?.id
 
     /** 已请求停止、正在收尾：按钮要立刻禁用，重复点会生成两次文件。 */
     val stopping: Boolean get() = session == TrackSessionState.Stopping
@@ -158,6 +148,9 @@ data class TrackUiState(
  * 只放数字与已格式化的时间，单位文案留给 Compose 用 `track_unit_*` 拼：ViewModel 里写死
  * “km”“点”等于绕开 `strings.xml`，换语言时必然漏掉。[unfinished] 与 [gpxMissing] 是两种
  * 不同的“不完整”，列表里要分别标出来——前者还能续记，后者只能重试生成。
+ *
+ * 行内**不显示 GPX 文件大小**（2026-12-10 用户要求）：改为显示 [durationMillis] 对应的用时，
+ * 文件多大对“这是哪次行程”没有帮助。
  */
 data class TrackRowUi(
     val id: Long,
@@ -168,8 +161,6 @@ data class TrackRowUi(
     val durationMillis: Long,
     val unfinished: Boolean,
     val gpxMissing: Boolean,
-    /** 私有 GPX 的字节数；null = 文件不存在（或还没生成）。列表行据此显示大小。 */
-    val gpxBytes: Long? = null,
 )
 
 /**
