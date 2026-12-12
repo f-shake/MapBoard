@@ -23,6 +23,7 @@ import com.fshake.mapboard.domain.model.MeasureMode
 import com.fshake.mapboard.domain.model.ProjectState
 import com.fshake.mapboard.contract.layers.LayersJsonPatcher.Patch as LayersPatch
 import com.fshake.mapboard.domain.model.MapSettings
+import com.fshake.mapboard.domain.map.ViewpointRules
 import com.fshake.mapboard.domain.repo.BasemapRepository
 import com.fshake.mapboard.domain.repo.ExportRepository
 import com.fshake.mapboard.domain.repo.ExportResult
@@ -279,6 +280,11 @@ class MapViewModel @Inject constructor(
             )
         }
         loaded.viewpoint?.let { extent ->
+            if (!ViewpointRules.isProjectable(extent)) {
+                // 退化值或坐标系认不出的视点不能恢复：否则地图会停在零经度零纬度
+                Timber.w("工程视点不可用（退化或坐标系未知），忽略：%s", extent)
+                return@let
+            }
             viewModelScope.launch { mapRepository.zoomToViewpoint(extent) }
         }
     }
@@ -783,14 +789,15 @@ class MapViewModel @Inject constructor(
     fun saveState() {
         viewModelScope.launch {
             runCatching {
-                mapRepository.currentViewpoint()?.let { extent ->
-                    projectRepository.applyLayerPatches(
-                        listOf(
-                            LayersPatch.SetViewpoint(extent),
-                            LayersPatch.SetSelectedIndex(_state.value.selectedIndex),
-                        ),
-                    )
+                // 视点与选中项是两件事：视点不可用时只跳过视点，不能连“上次选中哪一层”
+                // 一起丢掉（全仓只有这一处写 SetSelectedIndex）
+                val patches = buildList {
+                    mapRepository.currentViewpoint()
+                        ?.takeIf { ViewpointRules.isProjectable(it) }
+                        ?.let { add(LayersPatch.SetViewpoint(it)) }
+                    add(LayersPatch.SetSelectedIndex(_state.value.selectedIndex))
                 }
+                projectRepository.applyLayerPatches(patches)
             }.onFailure { Timber.w(it, "保存视点失败") }
         }
     }

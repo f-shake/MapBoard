@@ -49,6 +49,8 @@ import com.fshake.mapboard.domain.model.LayerId
 import com.fshake.mapboard.domain.model.MeasureMode
 import com.fshake.mapboard.domain.model.MeasureState
 import com.fshake.mapboard.domain.map.ExtentUnion
+import com.fshake.mapboard.domain.map.ViewpointMemory
+import com.fshake.mapboard.domain.map.ViewpointRules
 import com.fshake.mapboard.domain.model.ProjectState
 import com.fshake.mapboard.domain.repo.FollowMode
 import com.fshake.mapboard.domain.repo.IdentifyHit
@@ -67,6 +69,7 @@ import com.arcgismaps.data.FieldType
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -156,10 +159,15 @@ class MapRuntime @Inject constructor(
      * 10 像素（420dpi 机器上约 3.6dp），同一处点要素能中、点轨迹线点不中。
      */
     private var density: Float = 1f
-    private var pendingExtent: MapViewExtent? = null
+    /**
+     * 视点记忆：用户真正看到过的位置，以及“等视图挂上再恢复”的排队目标。
+     *
+     * 单独成类是为了能被 JVM 单测钉死（Esri 对象在单测里造不出来）；规则与取舍见
+     * [ViewpointMemory] 的注释。
+     */
+    private val viewpoints = ViewpointMemory()
     private var geodatabase: Geodatabase? = null
     private var basemapLayer: Layer? = null
-    private var lastViewpoint: MapViewExtent? = null
 
     /**
      * 定位显示（蓝点 + 精度圈 + 朝向箭头）。由 `:app` 在 Compose 里 `rememberLocationDisplay`
@@ -220,10 +228,34 @@ class MapRuntime @Inject constructor(
         viewAttached = true
         proxy = value
         this.density = density
-        // 恢复视点可能发生在 Compose 挂载之前：先记下，等代理就位再补一次
-        pendingExtent?.let { extent ->
-            pendingExtent = null
-            scope.launch { zoomToViewpoint(extent) }
+        // 视图换代后**唯一**的恢复点：目标取自记忆，恢复一定发给这个新视图。
+        // 早先的恢复写在 rebuildMap 里、走“当前代理”：新旧视图交叠时（新 Activity 先组合、
+        // 旧 Activity 后销毁）恢复落到正在销毁的旧视图上，新视图就停在默认的世界范围——
+        // 用户看到的是“闪一下重新加载，然后变成世界地图”（2026-12-12 报的）。
+        val target = viewpoints.onViewAttached()
+        if (target != null) {
+            val epoch = viewEpoch
+            scope.launch {
+                // 视图可能在这条协程跑起来之前又没了：保持恢复态，等下一个视图接手
+                val view = proxy ?: return@launch
+                val restored = try {
+                    applyViewpoint(view, target, RESTORE_PADDING)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // 与 fitPoints 同一口径：Esri 调用抛异常时不能让它冒到主线程的未捕获处理器
+                    Timber.w(e, "视点恢复异常")
+                    false
+                }
+                // 迟到的恢复属于上一个视图：不能拿它的失败去改写当前视图的恢复态
+                if (epoch != viewEpoch) {
+                    return@launch
+                }
+                if (!restored) {
+                    viewpoints.onRestoreFailed()
+                    Timber.w("视点恢复失败：%s", describe(target))
+                }
+            }
         }
         return viewEpoch
     }
@@ -241,6 +273,7 @@ class MapRuntime @Inject constructor(
         }
         viewAttached = false
         proxy = null
+        viewpoints.onViewDetached()
         locationDisplay = null
         locationDataSource = null
         // 先换一份列表再取消：cancel() 可能同步跑起协程的 finally（Main.immediate），
@@ -261,7 +294,7 @@ class MapRuntime @Inject constructor(
      * 只在“旧视图没释放”这条异常路径上调用：正常进出地图页不重建，否则进一次设置页
      * 就要重新加载 27 个图层。
      *
-     * **对象换代必须同步**：`mutableMap` 就地换掉，只有会话重绑与视点恢复放到协程里。
+     * **对象换代必须同步**：`mutableMap` 就地换掉，只有会话重绑放到协程里。
      * 若连换对象都推进协程，本次组合读到的还是旧地图，`MapView.setMap` 照样会撞上旧视图的
      * 所有权——`withContext(Dispatchers.Main)` 一定会派发到下一条消息，并不等于“马上”。
      * 没有工程时也一样要换：`lastState` 为 null 只说明没有图层要搬，不是“不用换图”。
@@ -283,7 +316,8 @@ class MapRuntime @Inject constructor(
                 hardRebuild(state)
             }
             rebindSessionAfterRebuild()
-            lastViewpoint?.let { zoomToViewpoint(it) }
+            // 视点不在这里恢复：此刻的 proxy 可能还是即将销毁的旧视图。统一交给新视图的
+            // attachProxy（见那里的注释），恢复才打在真正要看的那张图上。
             Timber.i("地图已重建：图层 %d 个（搬迁=%s）", state.layers.size, moved)
         }
     }
@@ -338,7 +372,7 @@ class MapRuntime @Inject constructor(
                 arcGISMap.operationalLayers.add(0, it)
             }
             rebindSessionAfterRebuild()
-            lastViewpoint?.let { zoomToViewpoint(it) }
+            restoreSavedViewpoint()
         }
         return true
     }
@@ -515,9 +549,17 @@ class MapRuntime @Inject constructor(
         }
         .map { it.value }
 
-    /** 地图回调上来的当前范围，[currentViewpoint] 用它。 */
+    /**
+     * 地图回调上来的当前范围。
+     *
+     * 不直接覆盖保存值：新视图在恢复落地前会先报一次默认的世界范围，那不是用户的位置
+     * （规则见 [ViewpointMemory.onExtentChanged]）。
+     */
     fun updateViewpoint(extent: MapViewExtent?) {
-        lastViewpoint = extent
+        if (extent == null) {
+            return
+        }
+        viewpoints.onExtentChanged(extent)
     }
 
     suspend fun loadLayers(state: ProjectState): List<LayerEntry> {
@@ -711,18 +753,103 @@ class MapRuntime @Inject constructor(
     )
 
     suspend fun zoomToViewpoint(extent: MapViewExtent): Boolean {
-        val view = proxy ?: run {
-            pendingExtent = extent
+        val view = proxy
+        if (view == null) {
+            // 视图还没挂上：投影后排队，等 attachProxy 补发。记下的必须是米制值——
+            // ViewpointMemory 的契约是 Web Mercator，轨迹判定（TrackViewport）也按米算。
+            val target = projectedViewpoint(extent) ?: return false
+            viewpoints.rememberForNextView(target)
             return true
+        }
+        if (!applyViewpoint(view, extent, DEFAULT_PADDING)) {
+            return false
+        }
+        // 与上面同一条理由：记住投影后的米制视点，别把度数写进记忆
+        projectedViewpoint(extent)?.let { viewpoints.remember(it) }
+        return true
+    }
+
+    /** 视点投到地图坐标系后的米制形态；认不出的坐标系或投影失败返回 `null`。 */
+    private fun projectedViewpoint(extent: MapViewExtent): MapViewExtent? {
+        val crs = ViewpointRules.crsOf(extent)
+        if (crs == ViewpointRules.Crs.UNKNOWN) {
+            return null
+        }
+        val envelope = projectedEnvelope(extent, crs) ?: return null
+        return MapViewExtent(
+            envelope.xMin,
+            envelope.yMin,
+            envelope.xMax,
+            envelope.yMax,
+            WEB_MERCATOR_WKID,
+            3857,
+        )
+    }
+
+    /**
+     * 把视点交给指定视图；失败返回 false。
+     *
+     * 单独抽出来是为了让“恢复”与“用户指定视点”共用同一条 Esri 调用，同时**不碰记忆**：
+     * 恢复的目标本来就在记忆里，回写它没有意义，还会把“恢复失败”洗成“恢复成功”。
+     *
+     * [padding] 由调用方给：恢复传 0（见 [RESTORE_PADDING]），显式缩放传 [DEFAULT_PADDING]。
+     */
+    private suspend fun applyViewpoint(view: MapViewProxy, extent: MapViewExtent, padding: Double): Boolean {
+        val crs = ViewpointRules.crsOf(extent)
+        if (crs == ViewpointRules.Crs.UNKNOWN) {
+            Timber.w("视点坐标系无法识别（wkid=%d），跳过：%s", extent.wkid, describe(extent))
+            return false
+        }
+        val envelope = projectedEnvelope(extent, crs) ?: run {
+            // 坐标系认得但投影不出来（非法度数等）：与“认不出坐标系”分开记，否则排查时被误导
+            Timber.w("视点投影失败（wkid=%d）：%s", extent.wkid, describe(extent))
+            return false
+        }
+        return view.setViewpointGeometry(envelope, padding)?.isSuccess == true
+    }
+
+    /**
+     * 视点 → 地图坐标系（Web Mercator）包络。
+     *
+     * 工程文件里的视点可能写在 WGS84 度里（桌面端导出、旧版本留下的）：当成米会落到
+     * 零经度零纬度附近（2026-12-12 小米14 实测，整屏只有 “Map data not yet available”）。
+     */
+    private fun projectedEnvelope(extent: MapViewExtent, crs: ViewpointRules.Crs): Envelope? {
+        val source = when (crs) {
+            ViewpointRules.Crs.WEB_MERCATOR -> SpatialReference.webMercator()
+            ViewpointRules.Crs.WGS84 -> SpatialReference.wgs84()
+            ViewpointRules.Crs.UNKNOWN -> return null
         }
         val envelope = Envelope(
             extent.xmin,
             extent.ymin,
             extent.xmax,
             extent.ymax,
-            spatialReference = SpatialReference.webMercator(),
+            spatialReference = source,
         )
-        return view.setViewpointGeometry(envelope, DEFAULT_PADDING)?.isSuccess == true
+        // 与 zoomToLayer 同一条路：不赌 setViewpointGeometry 自己会不会投影
+        return toMapExtent(envelope)
+    }
+
+    /**
+     * 按保存的视点把画面拉回来：重开库、删图层这类“图层动了但视图没换”的操作之后用。
+     *
+     * 与恢复同一条路（零内边距），失败只记日志：回位失败不该让删图层或导出整段失败。
+     */
+    private suspend fun restoreSavedViewpoint() {
+        val target = viewpoints.current ?: return
+        val view = proxy ?: return
+        val restored = try {
+            applyViewpoint(view, target, RESTORE_PADDING)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "视点回位异常")
+            false
+        }
+        if (!restored) {
+            Timber.w("视点回位失败：%s", describe(target))
+        }
     }
 
     /**
@@ -916,7 +1043,7 @@ class MapRuntime @Inject constructor(
         // 按剩下的图层重开整库：表删掉了，但其它图层还得继续画
         remaining?.let { state ->
             loadLayers(state)
-            lastViewpoint?.let { zoomToViewpoint(it) }
+            restoreSavedViewpoint()
         }
         return deleted
     }
@@ -957,7 +1084,7 @@ class MapRuntime @Inject constructor(
         return projected
     }
 
-    fun currentViewpoint(): MapViewExtent? = lastViewpoint
+    fun currentViewpoint(): MapViewExtent? = viewpoints.current
 
     /** 最近一次比例尺（地图回调上来），缩放按钮用它算目标比例尺。 */
     private var lastScale: Double = 0.0
@@ -1625,8 +1752,25 @@ class MapRuntime @Inject constructor(
     suspend fun centerOnLocation(): Boolean {
         val display = locationDisplay ?: return false
         val point = display.mapLocation ?: return false
+        if (!isUsableFix(point)) {
+            // 还没出第一颗点时 SDK 可能给原点：那不是“用户在哪”，不能把地图挪到零经度零纬度
+            return false
+        }
         val scale = lastScale.takeIf { it > 0.0 }
         return proxy?.setViewpointCenter(point, scale)?.isSuccess == true
+    }
+
+    /**
+     * 定位点能不能用。
+     *
+     * 原点附近（±[ORIGIN_FALLBACK_METERS]）是“还没出点”时的兜底值：2026-12-12 小米14 上
+     * 点“定位”没有反应正是因为拿它当成了有效位置；非有限坐标同样不算。
+     */
+    private fun isUsableFix(point: Point): Boolean {
+        if (!point.x.isFinite() || !point.y.isFinite()) {
+            return false
+        }
+        return abs(point.x) >= ORIGIN_FALLBACK_METERS || abs(point.y) >= ORIGIN_FALLBACK_METERS
     }
 
     suspend fun identifyTrack(xDp: Float, yDp: Float): TrackHit? {
@@ -1746,13 +1890,15 @@ class MapRuntime @Inject constructor(
         if (view == null) {
             // 地图还没挂上（Compose 第一帧之前）：与 zoomToViewpoint 同一条兜底路径，
             // 记下范围，等 attachProxy 时补一次
-            pendingExtent = MapViewExtent(
-                projected.xMin,
-                projected.yMin,
-                projected.xMax,
-                projected.yMax,
-                WEB_MERCATOR_WKID,
-                3857,
+            viewpoints.rememberForNextView(
+                MapViewExtent(
+                    projected.xMin,
+                    projected.yMin,
+                    projected.xMax,
+                    projected.yMax,
+                    WEB_MERCATOR_WKID,
+                    3857,
+                ),
             )
             return
         }
@@ -1953,6 +2099,19 @@ class MapRuntime @Inject constructor(
         const val TOLERANCE_MIN_METERS = 1.0
         const val LOAD_TIMEOUT_MILLIS = 5_000L
         const val DEFAULT_PADDING = 32.0
+
+        /**
+         * 恢复视点时的内边距：**必须是 0**。
+         *
+         * 恢复的输入是上一帧的“可见范围”，而 `setViewpointGeometry` 会把几何“带留白装进
+         * 视图”；再留一次白，恢复后的可见范围必然比原值大、比例尺必然变小（A2 清单 B15
+         * 实测约 7%）。以前每次启动只发生一次，现在每次视图换代都要恢复，反复累积下来，
+         * 几次旋屏就接近世界范围——正是本批要消灭的现象。零内边距才是“原样放回去”。
+         */
+        const val RESTORE_PADDING = 0.0
+
+        /** 未出点时的原点兜底值：落在这个半径内一律当成“还没有定位”。 */
+        const val ORIGIN_FALLBACK_METERS = 1.0
         const val SUMMARY_FIELD_COUNT = 20
         const val WEB_MERCATOR_WKID = 102100
 
