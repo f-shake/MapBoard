@@ -209,7 +209,7 @@
                                     Grid.Column="4"
                                     HorizontalAlignment="Stretch"
                                     VerticalAlignment="Center"
-                                    Background="Transparent">
+                                    Style="{StaticResource TransparentButtonStyle}">
                                     <TextBlock Text="{Binding Opacity, StringFormat=P0}" />
                                     <ui:FlyoutService.Flyout>
                                         <ui:Flyout>
@@ -232,7 +232,7 @@
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     ui:FlyoutService.Flyout="{StaticResource rasterAdvancedSettingsFlyout}"
-                                    Background="Transparent"
+                                    Style="{StaticResource TransparentButtonStyle}"
                                     Click="AdvancedLayerPropertiesButton_Click">
                                     <ui:SymbolIcon Symbol="More" />
                                 </Button>
@@ -273,7 +273,7 @@
                                     HorizontalAlignment="Stretch"
                                     VerticalAlignment="Center"
                                     HorizontalContentAlignment="Left"
-                                    Background="Transparent"
+                                    Style="{StaticResource TransparentButtonStyle}"
                                     Content="{Binding Name}">
                                     <ui:FlyoutService.Flyout>
                                         <ui:Flyout>
@@ -292,7 +292,7 @@
                                     Grid.Column="6"
                                     HorizontalAlignment="Stretch"
                                     VerticalAlignment="Center"
-                                    Background="Transparent">
+                                    Style="{StaticResource TransparentButtonStyle}">
                                     <TextBlock Text="{Binding Opacity, StringFormat=P0}" />
                                     <ui:FlyoutService.Flyout>
                                         <ui:Flyout>
@@ -314,7 +314,7 @@
                                     Grid.Row="2"
                                     Grid.Column="2"
                                     Grid.ColumnSpan="3"
-                                    Background="Transparent">
+                                    Style="{StaticResource TransparentButtonStyle}">
                                     <TextBlock
                                         Text="{Binding Path}"
                                         TextTrimming="CharacterEllipsis"
@@ -337,7 +337,7 @@
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     ui:FlyoutService.Flyout="{StaticResource rasterAdvancedSettingsFlyout}"
-                                    Background="Transparent"
+                                    Style="{StaticResource TransparentButtonStyle}"
                                     Click="AdvancedLayerPropertiesButton_Click">
                                     <ui:SymbolIcon Symbol="More" />
                                 </Button>

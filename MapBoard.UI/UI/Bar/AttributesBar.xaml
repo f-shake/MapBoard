@@ -26,6 +26,7 @@
         </Grid.RowDefinitions>
         <DataGrid
             x:Name="dataGrid"
+            Margin="6,0,0,0"
             AutoGenerateColumns="False"
             CanUserAddRows="False"
             CanUserDeleteRows="False"
@@ -33,10 +34,14 @@
             HeadersVisibility="Column"
             ItemsSource="{Binding Attributes.Attributes}"
             PreviewKeyDown="DataGrid_PreviewKeyDown"
+            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
             SelectionMode="Single"
             SelectionUnit="Cell">
             <DataGrid.Columns>
                 <DataGridTemplateColumn
+                    Width="Auto"
+                    MinWidth="72"
+                    MaxWidth="140"
                     Header="属性名"
                     IsReadOnly="True">
                     <DataGridTemplateColumn.CellTemplate>
@@ -59,7 +64,8 @@
                 </DataGridTemplateColumn>
 
                 <DataGridTemplateColumn
-                    Width="152"
+                    Width="*"
+                    MinWidth="120"
                     Header="属性值">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
@@ -176,5 +182,18 @@
                 </DataGridTemplateColumn>
             </DataGrid.Columns>
         </DataGrid>
+        <!--  左边缘的拖动条：用来手动调整属性面板宽度  -->
+        <Thumb
+            Panel.ZIndex="10"
+            Width="6"
+            HorizontalAlignment="Left"
+            Cursor="SizeWE"
+            DragDelta="ResizeThumb_DragDelta">
+            <Thumb.Template>
+                <ControlTemplate TargetType="{x:Type Thumb}">
+                    <Border Background="Transparent" />
+                </ControlTemplate>
+            </Thumb.Template>
+        </Thumb>
     </Grid>
 </local:BarBase>

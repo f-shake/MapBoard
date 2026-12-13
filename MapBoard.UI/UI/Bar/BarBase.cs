@@ -3,6 +3,7 @@ using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using MapBoard.UI.Services;
@@ -29,6 +30,24 @@ namespace MapBoard.UI.Bar
         /// 展开动画板
         /// </summary>
         private readonly Storyboard storyboard = new Storyboard();
+
+        /// <summary>
+        /// 跟随宿主窗口的底色，让工具条与标题栏、面板看起来是同一层。
+        /// 用绑定而不是克隆：主题在设置里是实时切换的，克隆值会停在切换前的颜色。
+        /// </summary>
+        private void BarBase_Loaded_MatchWindowBackground(object sender, RoutedEventArgs e)
+        {
+            Loaded -= BarBase_Loaded_MatchWindowBackground;
+            Window host = Window.GetWindow(this);
+            if (host?.Background is SolidColorBrush)
+            {
+                SetBinding(BackgroundProperty, new Binding(nameof(Window.Background))
+                {
+                    Source = host,
+                    Mode = BindingMode.OneWay,
+                });
+            }
+        }
 
         public BarBase() : base()
         {
@@ -57,7 +76,11 @@ namespace MapBoard.UI.Bar
                     RenderTransform = new TranslateTransform(-ExpandDistance, 0);
                     break;
             }
-            SetResourceReference(BackgroundProperty, "SystemControlBackgroundAltHighBrush");
+            // 与窗口标题栏/面板同一套底色。原来是 AltHigh（纯黑），和上方的深灰窗口底色断成两层。
+            // 和宿主窗口同一块底色：窗口自身是 #202020，主题里的 ChromeMedium 是 #1F1F1F，
+            // 差一级在灰底上能看出分界。取窗口的画刷而不是写死颜色，换主题时才不会对不上。
+            SetResourceReference(BackgroundProperty, "SystemControlBackgroundChromeMediumBrush");
+            Loaded += BarBase_Loaded_MatchWindowBackground;
             string path = ExpandDirection switch
             {
                 ExpandDirection.Down or ExpandDirection.Up => "(Grid.RenderTransform).(TranslateTransform.Y)",

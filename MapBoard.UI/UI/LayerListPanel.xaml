@@ -59,18 +59,20 @@
         <DataTemplate x:Key="dtCompact">
             <Grid
                 Width="264"
-                Margin="8,0,0,0"
+                Margin="10,0,2,0"
                 HorizontalAlignment="Stretch">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="32" />
-                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="10" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="10" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="4" />
                     <ColumnDefinition Width="20" />
                 </Grid.ColumnDefinitions>
                 <CheckBox
+                    Height="28"
+                    MinHeight="0"
                     VerticalAlignment="Center"
                     FocusVisualStyle="{x:Null}"
                     IsChecked="{Binding Path=LayerVisible, UpdateSourceTrigger=PropertyChanged}"
@@ -298,7 +300,16 @@
             PreviewMouseRightButtonUp="ListItemPreviewMouseRightButtonUp"
             ScrollViewer.CanContentScroll="False"
             SelectionChanged="SelectedLayer_Changed"
-            SelectionMode="Extended" />
+            SelectionMode="Extended">
+            <!--  行高由内容（复选框28）加主题内衬决定，这里把默认的上下内衬清零、给一个32的下限  -->
+            <ListView.ItemContainerStyle>
+                <Style BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="{x:Type ListViewItem}">
+                    <Setter Property="Margin" Value="0" />
+                    <Setter Property="MinHeight" Value="32" />
+                    <Setter Property="Padding" Value="0" />
+                </Style>
+            </ListView.ItemContainerStyle>
+        </ListView>
         <Grid
             Grid.Row="2"
             Margin="4,0,0,0">
@@ -309,24 +320,11 @@
                 <ColumnDefinition Width="8" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <!--  三段式选项条样式见 Styles.xaml 的 SegmentedListViewStyle  -->
             <ListView
                 x:Name="lvwViewTypes"
-                HorizontalAlignment="Left"
+                Style="{StaticResource SegmentedListViewStyle}"
                 SelectedIndex="{Binding ViewType, Mode=TwoWay}">
-                <ListView.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel
-                            VerticalAlignment="Top"
-                            Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                </ListView.ItemsPanel>
-                <ListView.ItemContainerStyle>
-                    <Style
-                        BasedOn="{StaticResource DefaultListViewItemStyle}"
-                        TargetType="{x:Type ListViewItem}">
-                        <Setter Property="MinWidth" Value="10" />
-                    </Style>
-                </ListView.ItemContainerStyle>
                 <sys:String>顺序</sys:String>
                 <sys:String>组别</sys:String>
                 <sys:String>类型</sys:String>
@@ -341,7 +339,7 @@
             <Button
                 x:Name="btnGroups"
                 Grid.Column="4"
-                Background="Transparent">
+                Style="{StaticResource TransparentButtonStyle}">
                 <ui:FontIcon Glyph="&#xF168;" />
                 <ui:FlyoutService.Flyout>
                     <ui:Flyout x:Name="flyoutGroups" />

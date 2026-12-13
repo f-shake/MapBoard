@@ -19,11 +19,30 @@
     mc:Ignorable="d">
     
 
-    <TabControl
-        x:Name="tab"
-        Padding="16"
-        TabStripPlacement="Left">
-        <TabItem Header="通用">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <ListBox
+            x:Name="tab"
+            MinWidth="150"
+            Margin="12,12,0,12"
+            Padding="0"
+            Background="Transparent"
+            BorderThickness="0"
+            ItemContainerStyle="{StaticResource SettingsNavItemStyle}"
+            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+            SelectedIndex="0">
+            <system:String>通用</system:String>
+            <system:String>网络</system:String>
+            <system:String>数据</system:String>
+            <system:String>底图</system:String>
+            <system:String>地图画板</system:String>
+            <system:String>API</system:String>
+        </ListBox>
+        <Grid Grid.Column="1" Margin="24,12,16,12">
+        <Grid Visibility="{Binding SelectedIndex, ElementName=tab, Converter={StaticResource EqualConverter}, ConverterParameter=0}">
 
             <ikw:SimpleStackPanel Spacing="8">
                 <GroupBox Header="设置">
@@ -89,9 +108,9 @@
                     </ComboBox>
                 </GroupBox>
             </ikw:SimpleStackPanel>
-        </TabItem>
+        </Grid>
 
-        <TabItem Header="网络">
+        <Grid Visibility="{Binding SelectedIndex, ElementName=tab, Converter={StaticResource EqualConverter}, ConverterParameter=1}">
             <ikw:SimpleStackPanel
                 Orientation="Vertical"
                 Spacing="8">
@@ -143,8 +162,8 @@
                     SpinButtonPlacementMode="Compact"
                     Value="{Binding Settings.ServerLayerLoadTimeout}" />
             </ikw:SimpleStackPanel>
-        </TabItem>
-        <TabItem Header="数据">
+        </Grid>
+        <Grid Visibility="{Binding SelectedIndex, ElementName=tab, Converter={StaticResource EqualConverter}, ConverterParameter=2}">
             <ikw:SimpleStackPanel
                 Orientation="Vertical"
                 Spacing="16">
@@ -207,8 +226,8 @@
                     </ikw:SimpleStackPanel>
                 </GroupBox>
             </ikw:SimpleStackPanel>
-        </TabItem>
-        <TabItem Header="底图">
+        </Grid>
+        <Grid Visibility="{Binding SelectedIndex, ElementName=tab, Converter={StaticResource EqualConverter}, ConverterParameter=3}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
@@ -293,9 +312,9 @@
                     </ikw:SimpleStackPanel>
                 </GroupBox>
             </Grid>
-        </TabItem>
+        </Grid>
 
-        <TabItem Header="地图画板">
+        <Grid Visibility="{Binding SelectedIndex, ElementName=tab, Converter={StaticResource EqualConverter}, ConverterParameter=4}">
             <ScrollViewer
                 Padding="0,0,24,0"
                 HorizontalScrollBarVisibility="Disabled"
@@ -376,9 +395,9 @@
                     </GroupBox>
                 </ikw:SimpleStackPanel>
             </ScrollViewer>
-        </TabItem>
+        </Grid>
 
-        <TabItem Header="API">
+        <Grid Visibility="{Binding SelectedIndex, ElementName=tab, Converter={StaticResource EqualConverter}, ConverterParameter=5}">
             <ScrollViewer
                 Padding="0,0,24,0"
                 HorizontalScrollBarVisibility="Disabled"
@@ -386,6 +405,11 @@
                 <GroupBox Header="API服务Token设置">
                     <ikw:SimpleStackPanel Spacing="16">
                         <ItemsControl ItemsSource="{Binding Settings.ApiTokens}">
+                            <ItemsControl.ItemContainerStyle>
+                                <Style TargetType="{x:Type ContentPresenter}">
+                                    <Setter Property="Margin" Value="0,0,0,8" />
+                                </Style>
+                            </ItemsControl.ItemContainerStyle>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Grid>
@@ -414,6 +438,7 @@
                     </ikw:SimpleStackPanel>
                 </GroupBox>
             </ScrollViewer>
-        </TabItem>
-    </TabControl>
+        </Grid>
+    </Grid>
+    </Grid>
 </u:DialogWindowBase>

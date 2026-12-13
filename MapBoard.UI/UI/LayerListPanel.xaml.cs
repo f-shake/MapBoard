@@ -128,7 +128,7 @@ namespace MapBoard.UI
                 return;
             }
             if (MapView.CurrentTask != BoardTask.Ready //需要在没有选择或绘制时
-                || ViewModel.ViewType != 0             //视图类型为顺序
+                || ViewModel.ViewType == 2             //类型视图不能改，拖动无意义
                 || dropInfo.TargetItem is UnloadedLayerEntry) // 占位项不能作为拖放目标
             {
                 return;
@@ -136,6 +136,17 @@ namespace MapBoard.UI
             object dragged = dropInfo.Data is IList list && list.Count > 0 ? list[0] : dropInfo.Data;
             if (dragged is not IMapLayerInfo)// 占位项不能被拖动
             {
+                return;
+            }
+            if (ViewModel.ViewType == 1)
+            {
+                // 组别视图：拖到哪个分组上就改到哪个组，不处理组内排序
+                if (dropInfo.TargetGroup == null)
+                {
+                    return;
+                }
+                dropInfo.Effects = DragDropEffects.Move;
+                dropInfo.DropTargetAdorner = null;
                 return;
             }
             if (ReferenceEquals(dropInfo.TargetItem, dropInfo.Data))//拖放后顺序不会发生改变
@@ -148,7 +159,7 @@ namespace MapBoard.UI
         }
 
         /// <summary>
-        /// 拖放以改变图层顺序，在鼠标释放中触发。
+        /// 拖放以改变图层顺序或分组，在鼠标释放中触发。
         /// </summary>
         void IDropTarget.Drop(IDropInfo dropInfo)
         {
@@ -161,20 +172,40 @@ namespace MapBoard.UI
                 return;
             }
 
-            List<int> oldIndexs;
-            if (dropInfo.Data is IMapLayerInfo layer)
+            // 多选里可能混着占位项，只处理真实图层
+            List<IMapLayerInfo> draggedLayers = dropInfo.Data switch
             {
-                oldIndexs = [Layers.IndexOf(layer)];
-            }
-            else if (dropInfo.Data is IList list)
-            {
-                // 多选里可能混着占位项，只移动真实图层
-                oldIndexs = list.OfType<IMapLayerInfo>().Select(Layers.IndexOf).ToList();
-            }
-            else
+                IMapLayerInfo layer => [layer],
+                IList list => list.OfType<IMapLayerInfo>().ToList(),
+                _ => [],
+            };
+            if (draggedLayers.Count == 0)
             {
                 return;
             }
+
+            if (ViewModel.ViewType == 1)
+            {
+                // 组别视图：改组而不是改顺序
+                if (dropInfo.TargetGroup == null)
+                {
+                    return;
+                }
+                string targetGroup = dropInfo.TargetGroup.Name as string;
+                if (string.IsNullOrEmpty(targetGroup))
+                {
+                    targetGroup = null;
+                }
+                foreach (IMapLayerInfo layer in draggedLayers)
+                {
+                    layer.Group = targetGroup;
+                }
+                // 分组是按 Group 分出来的，改完要刷一次才会换组
+                RefreshGrouping();
+                return;
+            }
+
+            List<int> oldIndexs = draggedLayers.Select(Layers.IndexOf).ToList();
             if (oldIndexs.Count == 0 || oldIndexs.Any(p => p < 0))
             {
                 return;
@@ -394,7 +425,8 @@ namespace MapBoard.UI
             {
                 p.Children.Clear();
             }
-            txt.DataContext = (sender as FrameworkElement).DataContext;
+            IMapLayerInfo layer = (sender as FrameworkElement)?.DataContext as IMapLayerInfo;
+            txt.DataContext = layer;
             //Flyout没有焦点，所以增加一个Grid来获取失去焦点的事件
             Grid g = new Grid();
             g.Children.Add(txt);
@@ -403,11 +435,57 @@ namespace MapBoard.UI
                 Placement = iNKORE.UI.WPF.Modern.Controls.Primitives.FlyoutPlacementMode.Bottom,
                 Content = g,
             };
-            //失去焦点就关闭Flyout
-            g.LostFocus += (p1, p2) =>
+
+            // 之前只有失焦才写回，而 Flyout 会先关掉、TextBox 已被摘下来，改完名字经常不生效；
+            // 这里回车立即提交，失焦也提交一次（Cancel 时还原）。
+            string originalGroup = layer?.Group;
+            KeyEventHandler keyDownHandler = null;
+            void Commit() => txt.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            void Unsubscribe()
             {
+                if (keyDownHandler != null)
+                {
+                    txt.KeyDown -= keyDownHandler;
+                    keyDownHandler = null;
+                }
+                g.LostFocus -= OnLostFocus;
+            }
+            void OnLostFocus(object p1, RoutedEventArgs p2)
+            {
+                Commit();
+                EndEdit();
+            }
+            void EndEdit()
+            {
+                Unsubscribe();
                 f.Hide();
+                // 分组是按 Group 属性分出来的：只有真的改了名字、且当前正按组别查看时才需要重排，
+                // 否则点开看一眼就把整个列表重建一遍，还会把多选和滚动位置清掉
+                if (ViewModel?.ViewType == 1 && layer != null && layer.Group != originalGroup)
+                {
+                    RefreshGrouping();
+                }
+            }
+            keyDownHandler = (p1, p2) =>
+            {
+                if (p2.Key == Key.Enter)
+                {
+                    Commit();
+                    p2.Handled = true;
+                    EndEdit();
+                }
+                else if (p2.Key == Key.Escape)
+                {
+                    txt.GetBindingExpression(TextBox.TextProperty)?.UpdateTarget();
+                    p2.Handled = true;
+                    EndEdit();
+                }
             };
+            txt.KeyDown += keyDownHandler;
+            g.LostFocus += OnLostFocus;
+            // Flyout 也可能不经失焦就被关掉（窗口失活、宿主卸载），这里兜底退订，避免处理器越挂越多
+            f.Closed += (p1, p2) => Unsubscribe();
+
             f.ShowAt(sender as FrameworkElement);
 
             txt.Focus();
@@ -511,6 +589,22 @@ namespace MapBoard.UI
         }
 
         private static bool IsRealLayer(object item) => item is IMapLayerInfo;
+
+        /// <summary>
+        /// 刷新分组：改过 Group 之后集合视图不会自己重排。
+        /// </summary>
+        private void RefreshGrouping()
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+            if (CollectionViewSource.GetDefaultView(ViewModel.Items) is CollectionView view)
+            {
+                view.Refresh();
+            }
+            SyncSelectionFromViewModel();
+        }
 
         private void ViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {

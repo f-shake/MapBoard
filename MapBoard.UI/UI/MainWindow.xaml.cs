@@ -1,4 +1,4 @@
-using Esri.ArcGISRuntime.Data;
+﻿using Esri.ArcGISRuntime.Data;
 using Esri.ArcGISRuntime.Geometry;
 using Esri.ArcGISRuntime.UI;
 using MapBoard.Wpf.Dialog;
@@ -19,6 +19,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media.Animation;
 using MapBoard.Wpf;
 using MapBoard.Mapping.Model;
@@ -201,10 +202,15 @@ namespace MapBoard.UI
             }
 
             //注册事件（只留纯控件相关的那一条；地图/图层状态由 ViewModel 自己订阅）
-            (attributesBar.RenderTransform as TranslateTransform).Changed += (s, e) =>
+            // 属性条的位置由展开动画、宽度由拖左边缘决定，两者任一变化都要重新给右侧地图信息面板让位，
+            // 否则拖宽以后侧栏不跟着挪，右半边会被属性条压住
+            void SyncMapInfoOffset()
             {
-                (bdMapInfo.RenderTransform as TranslateTransform).X = (s as TranslateTransform).X - attributesBar.Width;
-            };
+                (bdMapInfo.RenderTransform as TranslateTransform).X =
+                    (attributesBar.RenderTransform as TranslateTransform).X - attributesBar.Width;
+            }
+            (attributesBar.RenderTransform as TranslateTransform).Changed += (s, e) => SyncMapInfoOffset();
+            attributesBar.SizeChanged += (s, e) => SyncMapInfoOffset();
             // 提示框必须等窗口首次渲染完成后再弹：ContentDialog 需要窗口宿主，
             // 在初始化过程中弹会永久挂起（CommonDialog 的静态串行队列还会把后续提示一起堵死）。
             // 同理，构造函数里的扩展加载失败提示、LoadFile（.mbmpkg 文件关联启动）的询问与报错

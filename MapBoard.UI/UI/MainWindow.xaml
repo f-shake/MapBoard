@@ -30,6 +30,7 @@
             <RowDefinition />
         </Grid.RowDefinitions>
         <Border
+            MinHeight="36"
             Padding="12,0,144,0"
             Panel.ZIndex="100">
             <Grid x:Name="AppTitleBar">
@@ -182,7 +183,7 @@
                     Margin="0,0,-20,0"
                     Padding="0"
                     VerticalAlignment="Center"
-                    Background="Transparent"
+                    Style="{StaticResource TransparentButtonStyle}"
                     Click="LayerSettingOpenCloseButton_Click">
                     <Button.LayoutTransform>
                         <ScaleTransform ScaleX="0.5" />

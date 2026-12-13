@@ -22,10 +22,15 @@ namespace MapBoard.UI.Bar
     /// </summary>
     public partial class AttributesBar : BarBase
     {
+        /// <summary>
+        /// 当前展开宽度。默认比原来宽一些，长属性值不用每行断成好几截；用户可以拖左边缘调整。
+        /// </summary>
+        private double expandedWidth = 340;
+
         public AttributesBar()
         {
             InitializeComponent();
-            Width = ExpandDistance;
+            Width = expandedWidth;
         }
 
         /// <summary>
@@ -36,7 +41,21 @@ namespace MapBoard.UI.Bar
         /// <summary>
         /// 展开的宽度
         /// </summary>
-        public override double ExpandDistance => 240;
+        public override double ExpandDistance => expandedWidth;
+
+        /// <summary>
+        /// 拖左边缘调整宽度。
+        /// </summary>
+        private void ResizeThumb_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+        {
+            double width = System.Math.Max(200, System.Math.Min(expandedWidth - e.HorizontalChange, 900));
+            if (double.IsNaN(width) || double.IsInfinity(width))
+            {
+                return;
+            }
+            expandedWidth = width;
+            Width = width;
+        }
 
         /// <summary>
         /// 展开方向

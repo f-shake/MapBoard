@@ -83,7 +83,7 @@
                                 Grid.Column="6"
                                 Padding="2"
                                 VerticalAlignment="Center"
-                                Background="Transparent"
+                                Style="{StaticResource TransparentButtonStyle}"
                                 Click="RemoveItemButton_Click"
                                 Content="×"
                                 Visibility="{Binding IsFirstItem, Converter={StaticResource Bool2VisibilityConverter}, ConverterParameter=i}" />

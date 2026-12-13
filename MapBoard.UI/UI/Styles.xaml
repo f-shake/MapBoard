@@ -14,6 +14,99 @@
         <Setter Property="OffContent" Value="" />
     </Style>
 
+    <!--  透明按钮：只有内容，没有底色和边框；悬停/按下仍走主题的浮层  -->
+    <Style
+        x:Key="TransparentButtonStyle"
+        BasedOn="{StaticResource DefaultButtonStyle}"
+        TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+
+    <!--  设置窗口左侧导航项：只有文字，选中/悬停铺一层浅色圆角底  -->
+    <Style x:Key="SettingsNavItemStyle" TargetType="{x:Type ListBoxItem}">
+        <Setter Property="Margin" Value="0,1" />
+        <Setter Property="Padding" Value="14,10" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ListBoxItem}">
+                    <Border
+                        x:Name="bd"
+                        Padding="{TemplateBinding Padding}"
+                        Background="Transparent"
+                        CornerRadius="6">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource SystemControlBackgroundListLowBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource SystemControlBackgroundListLowBrush}" />
+                            <Setter TargetName="bd" Property="TextElement.Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  分段式选项条：几个互斥的选项排成一行，选中项只有一层浅色圆角底，没有指示条  -->
+    <Style x:Key="SegmentedListViewStyle" TargetType="{x:Type ListView}">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <UniformGrid
+                        Rows="1"
+                        VerticalAlignment="Top" />
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="ItemContainerStyle">
+            <Setter.Value>
+                <Style TargetType="{x:Type ListViewItem}">
+                    <Setter Property="Margin" Value="0,0,2,0" />
+                    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type ListViewItem}">
+                                <Border
+                                    x:Name="bd"
+                                    Padding="14,4"
+                                    Background="Transparent"
+                                    CornerRadius="4">
+                                    <ContentPresenter
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        TextElement.FontSize="13" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="bd" Property="Background" Value="{DynamicResource SystemControlBackgroundListLowBrush}" />
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter TargetName="bd" Property="Background" Value="{DynamicResource SystemControlBackgroundListLowBrush}" />
+                                        <Setter TargetName="bd" Property="TextElement.Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
 
     <Style
         x:Key="ExpanderDownHeaderStyle"
@@ -167,6 +260,85 @@
                             <Setter Property="Foreground" Value="{DynamicResource SystemControlDisabledBaseMediumLowBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  DataGrid 表头：主题默认是纯黑块，在深灰面板上像贴了块补丁。改成透明底 + 一条细分隔线。  -->
+    <Style BasedOn="{StaticResource DefaultDataGridColumnHeaderStyle}" TargetType="{x:Type DataGridColumnHeader}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SystemControlBackgroundBaseLowBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="Padding" Value="8,6" />
+        <Setter Property="SeparatorBrush" Value="Transparent" />
+    </Style>
+
+    <!--  简洁页签：只有文字和选中下划线，没有主题 TabView 那套关闭按钮和滚动箭头  -->
+    <Style x:Key="SimpleTabItemStyle" TargetType="{x:Type TabItem}">
+        <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type TabItem}">
+                    <Grid MinHeight="32">
+                        <Border
+                            x:Name="bd"
+                            Padding="12,0"
+                            Background="Transparent"
+                            CornerRadius="4,4,0,0">
+                            <ContentPresenter
+                                x:Name="cp"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                ContentSource="Header"
+                                TextElement.FontSize="13" />
+                        </Border>
+                        <Border
+                            x:Name="underline"
+                            Height="2"
+                            Margin="10,0"
+                            VerticalAlignment="Bottom"
+                            Background="Transparent"
+                            CornerRadius="1" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource SystemControlBackgroundListLowBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="cp" Property="TextElement.Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                            <Setter TargetName="underline" Property="Background" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SimpleTabControlStyle" TargetType="{x:Type TabControl}">
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource SimpleTabItemStyle}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type TabControl}">
+                    <Grid Background="{TemplateBinding Background}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border
+                            Padding="{TemplateBinding Padding}"
+                            Background="Transparent">
+                            <TabPanel
+                                x:Name="HeaderPanel"
+                                HorizontalAlignment="Left"
+                                IsItemsHost="True" />
+                        </Border>
+                        <ContentPresenter
+                            Grid.Row="1"
+                            ContentSource="SelectedContent" />
+                    </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

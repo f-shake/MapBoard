@@ -124,9 +124,10 @@
         <TextBlock
             Grid.Row="6"
             HorizontalAlignment="Left"
-            VerticalAlignment="Center">
+            VerticalAlignment="Center"
+            Visibility="{Binding SearchResult, Converter={StaticResource NotNullConverter}}">
             <Run>共</Run>
-            <Run Text="{Binding SearchResult.Count, Mode=OneWay}" />
+            <Run Text="{Binding SearchResult.Length, Mode=OneWay}" />
             <Run>条搜索结果</Run>
         </TextBlock>
     </Grid>

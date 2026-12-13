@@ -59,7 +59,7 @@
                                     Grid.RowSpan="3"
                                     Grid.Column="4"
                                     VerticalAlignment="Center"
-                                    Background="Transparent"
+                                    Style="{StaticResource TransparentButtonStyle}"
                                     Click="UndoButton_Click"
                                     MouseEnter="UndoButton_MouseEnter"
                                     ToolTipService.InitialShowDelay="0">

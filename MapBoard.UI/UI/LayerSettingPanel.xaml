@@ -8,6 +8,7 @@
     xmlns:g="clr-namespace:Esri.ArcGISRuntime.Geometry;assembly=Esri.ArcGISRuntime"
     xmlns:local="clr-namespace:MapBoard.UI"
     xmlns:m="clr-namespace:MapBoard"
+    xmlns:sys="clr-namespace:System;assembly=System.Runtime"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
     xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf"
@@ -21,10 +22,8 @@
             Fill="{DynamicResource SystemControlForegroundBaseHighBrush}" />
         <Style
             x:Key="MoreButton"
-            BasedOn="{StaticResource DefaultButtonStyle}"
+            BasedOn="{StaticResource TransparentButtonStyle}"
             TargetType="{x:Type Button}">
-            <Setter Property="Background" Value="Transparent" />
-            <!--<Setter Property="Background" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />-->
             <Setter Property="Padding" Value="4" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Grid.Column" Value="4" />
@@ -237,13 +236,15 @@
                                 <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="手动配置" />
-                            <ui:ToggleSwitch
+                            <TextBlock Text="配置方式" />
+                            <ListView
                                 Grid.Column="2"
-                                Grid.ColumnSpan="99"
-                                IsOn="{Binding RendererUseRawJson}"
-                                OffContent="使用设置项"
-                                OnContent="JSON手动设置" />
+                                VerticalAlignment="Center"
+                                SelectedIndex="{Binding RendererUseRawJson, Mode=TwoWay, Converter={StaticResource BoolToIndexConverter}}"
+                                Style="{StaticResource SegmentedListViewStyle}">
+                                <sys:String>设置项</sys:String>
+                                <sys:String>JSON</sys:String>
+                            </ListView>
                             <Button
                                 Grid.Column="4"
                                 Click="ConvertRendererButton_Click"
@@ -282,7 +283,7 @@
                                     IsEnabled="{Binding IsClassesButtonEnabled}">
                                     <Button.Content>
                                         <TextBlock>
-                                            <Run Text="{Binding Keys.Count, Mode=OneWay}" />
+                                            <Run Text="{Binding Keys.Count, Mode=OneWay, TargetNullValue=0}" />
                                             <Run>类</Run>
                                         </TextBlock>
                                     </Button.Content>
@@ -794,7 +795,7 @@
                             <Button Grid.Column="4">
                                 <Button.Content>
                                     <TextBlock>
-                                        <Run Text="{Binding Labels.Count, Mode=OneWay}" />
+                                        <Run Text="{Binding Labels.Count, Mode=OneWay, TargetNullValue=0}" />
                                         <Run>条</Run>
                                     </TextBlock>
                                 </Button.Content>
@@ -854,13 +855,15 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock
                                     VerticalAlignment="Center"
-                                    Text="手动配置" />
-                                <ui:ToggleSwitch
+                                    Text="配置方式" />
+                                <ListView
                                     Grid.Column="2"
-                                    Grid.ColumnSpan="99"
-                                    IsOn="{Binding Label.UseRawJson}"
-                                    OffContent="使用设置项"
-                                    OnContent="JSON手动设置" />
+                                    VerticalAlignment="Center"
+                                    SelectedIndex="{Binding Label.UseRawJson, Mode=TwoWay, Converter={StaticResource BoolToIndexConverter}}"
+                                    Style="{StaticResource SegmentedListViewStyle}">
+                                    <sys:String>设置项</sys:String>
+                                    <sys:String>JSON</sys:String>
+                                </ListView>
 
                                 <Button
                                     Grid.Column="4"
