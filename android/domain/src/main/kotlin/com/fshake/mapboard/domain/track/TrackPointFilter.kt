@@ -1,7 +1,6 @@
 package com.fshake.mapboard.domain.track
 
 import com.fshake.mapboard.domain.model.LocationSample
-import java.time.Instant
 import kotlin.math.max
 
 /**
@@ -19,7 +18,7 @@ import kotlin.math.max
  * **为什么还要“来源粘滞”**：只按 provider 分锚点还不够。三个来源都在真报位置时，
  * 各自都过得掉自己的门限，落库的点会天然交替（A、B、A、B……），而“换来源就要断段”
  * 会把**每一颗**点都标成分段起点——统计跳过每一次距离（里程恒为 0）、叠加层每段只有
- * 一个点（一条线都画不出来）。所以同一时刻只认一个来源：
+ * 一个点（一条线都画不出来）。所以同一时刻只认一个来源（规则见 [SourceStickiness]）：
  *
  * - 优先级 `gps` > `fused` > `network` > 其它；
  * - 高优先级来源还在供数（[providerHoldMs] 内有采样，**被拒的也算**）时，低优先级的
@@ -48,7 +47,7 @@ class TrackPointFilter(
     private val stationarySpreadMeters: Double = 5.0,
     private val stationaryNetMeters: Double = 4.0,
     private val stationaryExitMeters: Double = 10.0,
-    private val providerHoldMs: Long = 15_000L,
+    private val providerHoldMs: Long = SourceStickiness.DEFAULT_HOLD_MS,
     /**
      * 优先于内置优先级的来源名，按给定顺序排在 `gps` 之前。
      *
@@ -68,8 +67,13 @@ class TrackPointFilter(
     /** 每个来源各自的锚点。 */
     private val lastByProvider = mutableMapOf<String, LocationSample>()
 
-    /** 每个来源最近一次上报的时刻；**被拒的采样也算**，它证明这个来源还活着。 */
-    private val arrivalByProvider = mutableMapOf<String, Instant>()
+    /**
+     * 来源粘滞（同一时刻只认一个来源）。
+     *
+     * 抽成 [SourceStickiness] 与蓝点共用：2026-12-12 小米14 上“蓝点在 gps 与 fused 之间抽动”
+     * 就是蓝点侧没有这套规则（记录侧一直有）。两处各写一份必然分叉。
+     */
+    private val sources = SourceStickiness(providerHoldMs, preferredProviders)
 
     /** 最近接受的点，用来判“是不是在原地打转”。 */
     private val recent = ArrayDeque<LocationSample>()
@@ -104,7 +108,7 @@ class TrackPointFilter(
         // 先记“这个来源还活着”。放在精度判断之前是有意的：即使这颗采样因为太近、静止或
         // 精度被丢，它仍然证明优先来源在供数，低优先级的来源就不该趁机接手。反过来先判
         // 精度，室内 gps 连续只报粗定位超过 15 秒就会被误判成“断供”（2026-12-05 复核发现）。
-        arrivalByProvider[sample.provider] = sample.timeUtc
+        sources.observe(sample)
 
         val accuracy = sample.accuracyMeters
         // 100 m 的定位对轨迹没有意义（大致位置、基站定位就这个量级），到界即丢。
@@ -112,7 +116,7 @@ class TrackPointFilter(
             return TrackPointDecision.rejected(RejectReason.INACCURATE)
         }
 
-        val active = activeProvider(sample.timeUtc)
+        val active = sources.activeProvider(sample.timeUtc)
         if (active != null && active != sample.provider) {
             // 更好的来源正在供数：这颗只用来画蓝点，不参与记录，也不动它的锚点——
             // 断供后接手时，锚点还停在断供前的位置，第一颗会因“瞬移”被丢一次、
@@ -297,7 +301,7 @@ class TrackPointFilter(
     /** 清空历史，开始新会话时用。 */
     fun reset() {
         lastByProvider.clear()
-        arrivalByProvider.clear()
+        sources.reset()
         recent.clear()
         stationaryAnchor = null
         lastAcceptedProvider = null
@@ -306,40 +310,11 @@ class TrackPointFilter(
         lastStepSpeedMps = null
     }
 
-    /**
-     * 当前该由哪个来源供数。
-     *
-     * 只在 [providerHoldMs] 内有上报的来源里挑，取优先级最高的那个。全部断供时返回
-     * `null`（调用方放行——此时没有“更好的来源”可选，谁来都得接）。
-     */
-    private fun activeProvider(now: Instant): String? {
-        val oldest = now.toEpochMilli() - providerHoldMs
-        return arrivalByProvider.entries
-            .filter { it.value.toEpochMilli() >= oldest }
-            .minByOrNull { priorityOf(it.key) }
-            ?.key
-    }
-
     /** 严格档下算不算“高精度来源”：`gps`/`fused`，以及调用方指定的调试注入器。 */
     private fun isHighAccuracy(provider: String): Boolean {
         val name = provider.lowercase()
-        if (name == PROVIDER_GPS || name == PROVIDER_FUSED) return true
+        if (name == SourceStickiness.PROVIDER_GPS || name == SourceStickiness.PROVIDER_FUSED) return true
         return preferredProviders.any { it.equals(name, ignoreCase = true) }
-    }
-
-    /** 越小越优先。名单外的来源排在最后（不认识的一律当兜底）。 */
-    private fun priorityOf(provider: String): Int {
-        val name = provider.lowercase()
-        // 先看调用方指定的优先名单（调试注入器），再落到内置优先级
-        val preferred = preferredProviders.indexOfFirst { it.equals(name, ignoreCase = true) }
-        if (preferred >= 0) return preferred
-        val offset = preferredProviders.size
-        return offset + when (name) {
-            PROVIDER_GPS -> 0
-            PROVIDER_FUSED -> 1
-            PROVIDER_NETWORK -> 2
-            else -> 3
-        }
     }
 
     /**
@@ -420,10 +395,6 @@ class TrackPointFilter(
 
         /** 远跳判据的时间尺度（秒）：参考速度 × 这个时间，才算“连线没有意义那么远”。 */
         const val SESSION_JUMP_SECONDS = 30.0
-
-        const val PROVIDER_GPS = "gps"
-        const val PROVIDER_FUSED = "fused"
-        const val PROVIDER_NETWORK = "network"
     }
 }
 

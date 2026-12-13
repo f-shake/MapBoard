@@ -293,6 +293,22 @@ class TrackPointFilterTest {
     }
 
     @Test
+    fun coarseGpsKeepsRunningEvenWhenItProducesNoPoints() {
+        val filter = TrackPointFilter()
+        filter.prime()
+
+        // 粗定位那颗要隔开 15 秒保持窗：否则“gps 还在供数”由前面那颗好点就能证明，
+        // 测不出“先 observe 再判精度”这个顺序（复核指出：t=4/t=5 时把 observe 挪到精度之后也照样绿）
+        assertEquals(
+            RejectReason.INACCURATE,
+            filter.offer(sample(400.0, 20, accuracy = 150f)).rejectedBecause,
+        )
+        // 更准的 fused 不能趁这个空子接手：粘滞看的是“还在报”，不是“报得准”
+        val fused = filter.offer(sample(400.0, 21, accuracy = 20f, provider = "fused"))
+        assertEquals(RejectReason.INACTIVE_PROVIDER, fused.rejectedBecause)
+    }
+
+    @Test
     fun rejectedSamplesCarryTheirReason() {
         val filter = TrackPointFilter()
         filter.prime()

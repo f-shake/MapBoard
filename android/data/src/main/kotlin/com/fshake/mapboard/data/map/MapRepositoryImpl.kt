@@ -9,6 +9,7 @@ import com.arcgismaps.mapping.view.GraphicsOverlay
 import com.arcgismaps.mapping.view.LocationDisplay
 import com.arcgismaps.toolkit.geoviewcompose.MapViewProxy
 import com.fshake.mapboard.contract.layers.MapViewExtent
+import com.fshake.mapboard.data.location.TrackDebugProvider
 import com.fshake.mapboard.domain.AppDispatchers
 import com.fshake.mapboard.domain.model.GeoPoint
 import com.fshake.mapboard.domain.model.LayerEntry
@@ -335,15 +336,41 @@ internal class LocationDisplayBridge(
     }
 
     /**
+     * 蓝点最近一次“通过优选”的采样。
+     *
+     * 为什么需要它：`CustomLocationDataSource` 每次 `start()` 都会新建一个 `LocationProvider`，
+     * 也就是重新收集一次冷流——而 `AndroidLocationSource` 的共享流带 `replay = 1`，新的优选器
+     * 立刻会收到**上一颗原始采样**（可能是被压制的 `fused`）。优选器从零开始时没有历史，
+     * 这一颗会被无条件放行，蓝点先跳到它、下一颗 `gps` 再跳回来；亮屏后 `refreshLocationDisplay`
+     * 重启数据源（`MapScreen` 的 `ON_RESUME`）正是这条路径。
+     *
+     * 所以新优选器先用它“续上一次判断”：时间基准接上（同刻的重放被当重复丢掉）、
+     * “谁在供数”也接上（被压制来源的重放仍被判为越位）。
+     */
+    @Volatile
+    private var lastAcceptedFix: LocationSample? = null
+
+    /**
      * 蓝点只吃“优选后的修正”（[BestFixFilter]）。
      *
-     * 上游是记录用的合并流，三路 provider 交替上报，直接喂给 Esri 的 `LocationDisplay` 就会
-     * 出现圆点横跳、精度圈忽大忽小、朝向箭头闪——用户 2026-12-06 在小米14 上看到的正是这个。
-     * 过滤器每收集一次新建一个：display 停止再启动要重新从“没见过的来源”开始判断。
+     * 上游是记录用的合并流，多路 provider 交替上报，直接喂给 Esri 的 `LocationDisplay` 就会
+     * 出现圆点横跳、精度圈忽大忽小、朝向箭头闪。优选器里是**与采点策略同一套来源粘滞**
+     * （`SourceStickiness`）：优先级最高的来源还在报点时，别的来源不给蓝点。2026-12-12 小米14
+     * 上“蓝点还在抽动”就是因为蓝点侧少了这条规则——它的 `fused` 是网络定位，和 `gps` 交替上榜。
+     * 优选器每收集一次新建一个（display 每次 start 都是新的 `LocationProvider`），所以要用
+     * [lastAcceptedFix] 把上一轮的状态续上。
      */
     private fun Flow<LocationSample>.selectStableFixes(): Flow<LocationSample> {
-        val pick = BestFixFilter()
-        return filter { sample -> pick.accept(sample) }
+        // 注入器的 provider 名要排在 gps 前面，否则模拟器上蓝点会跟着那个固定的错误坐标走
+        val pick = BestFixFilter(preferredProviders = listOf(TrackDebugProvider.SIMULATED))
+        lastAcceptedFix?.let { previous -> pick.accept(previous) }
+        return filter { sample ->
+            val accepted = pick.accept(sample)
+            if (accepted) {
+                lastAcceptedFix = sample
+            }
+            accepted
+        }
     }
 
     val dataSource: CustomLocationDataSource = CustomLocationDataSource {
