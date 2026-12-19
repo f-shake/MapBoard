@@ -191,7 +191,6 @@ namespace MapBoard.UI
             };
             DataContext = ViewModel;
 
-            layerSettings.Initialize(arcMap, panelServices);
             layersPanel.Initialize(arcMap, panelServices);
             //初始化各操作工具条
             foreach (var bar in grdCenter.Children.OfType<BarBase>())
@@ -387,23 +386,6 @@ namespace MapBoard.UI
             }, "正在导入");
         }
 
-        /// <summary>
-        /// 窗口尺寸变化，自动修改图层设置栏高度
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void WindowBase_SizeChanged(object sender, SizeChangedEventArgs e)
-        {
-            if (e.NewSize.Height < 1050)
-            {
-                layerSettings.MaxHeight = 388;
-            }
-            else
-            {
-                layerSettings.MaxHeight = 480;
-            }
-        }
-
         #endregion 基本方法
 
         #region 菜单栏操作
@@ -469,42 +451,6 @@ namespace MapBoard.UI
         }
 
         #endregion 菜单栏操作
-
-        #region 样式设置区事件
-
-        /// <summary>
-        /// 单击创建图层按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="args"></param>
-        private async void CreateMgdbLayerButton_Click(object sender, RoutedEventArgs e)
-        {
-            await CreateLayerDialog.OpenCreateDialog<MgdbMapLayerInfo>(arcMap.Layers, dialogFactory);
-            arcMap.Layers.Save();
-        }
-
-        /// <summary>
-        /// 单击应用样式按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private async void ApplyStyleButton_Click(object sender, RoutedEventArgs e)
-        {
-            await layerSettings.SaveStyles();
-            arcMap.Layers.Save();
-        }
-
-        /// <summary>
-        /// 单击浏览模式按钮
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void BrowseModeButton_Click(object sender, RoutedEventArgs e)
-        {
-            arcMap.Layers.Selected = null;
-        }
-
-        #endregion 样式设置区事件
 
         #region 导入导出区事件
 

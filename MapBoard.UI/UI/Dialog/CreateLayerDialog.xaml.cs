@@ -104,7 +104,6 @@ namespace MapBoard.UI.Dialog
             dg.Columns[2].IsReadOnly = true;
             dg.CanUserAddRows = false;
             dg.CanUserDeleteRows = false;
-            txtName.IsReadOnly = true;
             stkAddField.Visibility = Visibility.Collapsed;
         }
 

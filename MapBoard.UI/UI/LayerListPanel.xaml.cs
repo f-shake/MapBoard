@@ -94,7 +94,7 @@ namespace MapBoard.UI
             UpdateView();
             SyncSelectionFromViewModel();
             //初始化图层列表相关操作
-            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, mapView, services.Settings, services.FolderPaths, services.DialogFactory);
+            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, mapView, services.Settings, services.FolderPaths, services.DialogFactory, services);
         }
 
         /// <summary>
@@ -115,7 +115,7 @@ namespace MapBoard.UI
             SetListDataTemplate();
             UpdateView();
             SyncSelectionFromViewModel();
-            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, MapView, services.Settings, services.FolderPaths, services.DialogFactory);
+            layerListHelper = new LayerListPanelHelper(dataGrid, this.GetWindow() as MainWindow, MapView, services.Settings, services.FolderPaths, services.DialogFactory, services);
         }
 
         /// <summary>
@@ -315,7 +315,40 @@ namespace MapBoard.UI
             {
                 return;
             }
+            if (e.OriginalSource is not DependencyObject source
+                || ItemsControl.ContainerFromElement(dataGrid, source) is not ListViewItem)
+            {
+                layerListHelper?.ShowEmptyContextMenu();
+                return;
+            }
             layerListHelper?.ShowContextMenu();
+        }
+
+        /// <summary>
+        /// 单击图层列表顶部的图层名，打开图层属性对话框。
+        /// </summary>
+        private async void LayerName_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (MapView == null || layerListHelper == null || ViewModel == null
+                || MapView.CurrentTask != BoardTask.Ready)
+            {
+                return;
+            }
+            if (dataGrid.SelectedItems.Count != 1
+                || dataGrid.SelectedItem is not IMapLayerInfo layer
+                || !layer.IsLoaded)
+            {
+                return;
+            }
+            try
+            {
+                await layerListHelper.EditLayerAsync(layer);
+            }
+            catch (Exception ex)
+            {
+                App.Log.Error("打开图层属性失败", ex);
+                await CommonDialog.ShowErrorDialogAsync(ex, "打开图层属性失败");
+            }
         }
 
         /// <summary>

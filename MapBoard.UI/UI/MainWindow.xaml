@@ -20,7 +20,6 @@
     ui:TitleBar.ExtendViewIntoTitleBar="True"
     ui:WindowHelper.UseModernWindowStyle="True"
     Closing="Window_Closing"
-    SizeChanged="WindowBase_SizeChanged"
     WindowStartupLocation="CenterScreen"
     WindowState="Maximized"
     mc:Ignorable="d">
@@ -220,49 +219,13 @@
                     Width="300"
                     Margin="0,4">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="16" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="8" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="16" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="16" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <ikw:SimpleStackPanel
-                        IsEnabled="{Binding IsReady}"
-                        Spacing="12">
-                        <local:LayerSettingPanel
-                            x:Name="layerSettings"
-                            MaxHeight="480"
-                            IsEnabled="{Binding ElementName=arcMap, Path=Layers.Selected, Converter={StaticResource NotNullConverter}}" />
-                        <StackPanel
-                            Grid.Row="100"
-                            Grid.ColumnSpan="100"
-                            Margin="0,0,12,0"
-                            HorizontalAlignment="Right"
-                            Orientation="Horizontal">
-                            <Button
-                                x:Name="btnBrowseMode"
-                                Click="BrowseModeButton_Click"
-                                Content="浏览模式"
-                                IsEnabled="{Binding ElementName=arcMap, Path=Layers.Selected, Converter={StaticResource NotNullConverter}}" />
-                            <TextBlock Text="  " />
-                            <Button
-                                x:Name="btnApplyStyle"
-                                Click="ApplyStyleButton_Click"
-                                Content="应用样式"
-                                IsEnabled="{Binding ElementName=arcMap, Path=Layers.Selected, Converter={StaticResource NotNullConverter}}" />
-                            <TextBlock Text="  " />
-                            <Button
-                                x:Name="btnCreateStyle"
-                                Click="CreateMgdbLayerButton_Click"
-                                Content="新建图层"
-                                ToolTip="新建可编辑图层" />
-                        </StackPanel>
-                    </ikw:SimpleStackPanel>
-                    <Grid Grid.Row="2">
+                    <Grid Grid.Row="0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
                             <RowDefinition Height="8" />
@@ -271,7 +234,7 @@
                         <local:LayerListPanel x:Name="layersPanel" />
                     </Grid>
                     <Grid
-                        Grid.Row="4"
+                        Grid.Row="2"
                         Margin="8,0,12,0"
                         IsEnabled="{Binding IsReady}">
                         <Grid.ColumnDefinitions>
@@ -403,7 +366,7 @@
                     </Grid>
                     <Grid
                         x:Name="grdButtons"
-                        Grid.Row="100"
+                        Grid.Row="4"
                         Margin="8,0,12,0">
                         <Grid.IsEnabled>
                             <MultiBinding Converter="{StaticResource DrawAndSelectButtonVisibleConverter}">

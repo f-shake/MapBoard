@@ -59,52 +59,80 @@
             <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
         </Style>
 
+        <!--  设置对话框的页签：与列表顶部的分段选项同一套语言，等宽排成一行，选中项只有一层浅色圆角底  -->
+        <Style x:Key="SettingsTabItemStyle" TargetType="{x:Type TabItem}">
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type TabItem}">
+                        <Border
+                            x:Name="bd"
+                            Margin="0,0,2,0"
+                            Padding="10,7"
+                            Background="Transparent"
+                            CornerRadius="6">
+                            <ContentPresenter
+                                x:Name="cp"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                ContentSource="Header"
+                                TextElement.FontSize="13" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource SystemControlBackgroundListLowBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource SystemControlBackgroundListLowBrush}" />
+                                <Setter TargetName="cp" Property="TextElement.Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SettingsTabControlStyle" TargetType="{x:Type TabControl}">
+            <Setter Property="ItemContainerStyle" Value="{StaticResource SettingsTabItemStyle}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type TabControl}">
+                        <Grid KeyboardNavigation.TabNavigation="Local">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <UniformGrid
+                                x:Name="HeaderPanel"
+                                Grid.Row="0"
+                                Margin="0,0,0,8"
+                                IsItemsHost="True"
+                                Rows="1" />
+                            <ContentPresenter
+                                x:Name="PART_SelectedContentHost"
+                                Grid.Row="1"
+                                ContentSource="SelectedContent" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style TargetType="{x:Type TextBlock}">
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
     </UserControl.Resources>
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="16" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-        <TextBox
-            Margin="8,0"
-            HorizontalAlignment="Stretch"
-            VerticalAlignment="Top"
-            HorizontalContentAlignment="Center"
-            ui:TextBoxHelper.IsDeleteButtonVisible="False"
-            Background="Transparent"
-            BorderThickness="0"
-            FontSize="20"
-            Text="{Binding LayerName}" />
-
-        <Grid
-            x:Name="grdExpanders"
-            Grid.Row="2"
-            Margin="8,0">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <Grid.Resources>
-                <Style
-                    BasedOn="{StaticResource AccordionExpanderStyle}"
-                    TargetType="Expander">
-                    <EventSetter
-                        Event="Expanded"
-                        Handler="Expander_Expanded" />
-                </Style>
-            </Grid.Resources>
-            <Expander
-                Grid.Row="0"
-                Header="显示设置">
+    <TabControl
+        x:Name="tabSettings"
+        Margin="8,0"
+        Background="Transparent"
+        Style="{StaticResource SettingsTabControlStyle}">
+        <TabItem Header="显示设置">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <Border
                     Padding="8"
-                    Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
+                    Background="Transparent">
                     <StackPanel
                         DataContext="{Binding Layers.Selected}"
                         Orientation="Vertical">
@@ -192,13 +220,13 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-            </Expander>
-            <Expander
-                Grid.Row="1"
-                Header="交互设置">
+            </ScrollViewer>
+        </TabItem>
+        <TabItem Header="交互设置">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <Border
                     Padding="8"
-                    Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
+                    Background="Transparent">
                     <ikw:SimpleStackPanel
                         DataContext="{Binding Layers.Selected}"
                         Spacing="8">
@@ -220,13 +248,13 @@
                             Text="此处设置无需应用" />
                     </ikw:SimpleStackPanel>
                 </Border>
-            </Expander>
-            <Expander
-                Grid.Row="2"
-                Header="符号样式">
+            </ScrollViewer>
+        </TabItem>
+        <TabItem Header="符号样式">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <Border
                     Padding="8"
-                    Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
+                    Background="Transparent">
                     <ikw:SimpleStackPanel Spacing="8">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -755,15 +783,13 @@
                         </ikw:SimpleStackPanel>
                     </ikw:SimpleStackPanel>
                 </Border>
-            </Expander>
-            <Expander
-                Grid.Row="3"
-                BorderBrush="{StaticResource SystemControlBackgroundBaseLowBrush}"
-                BorderThickness="0,0,0,1"
-                Header="标签样式">
+            </ScrollViewer>
+        </TabItem>
+        <TabItem Header="标签样式">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <Border
                     Padding="8"
-                    Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
+                    Background="Transparent">
 
                     <StackPanel Orientation="Vertical">
 
@@ -1108,7 +1134,7 @@
                         </ikw:SimpleStackPanel>
                     </StackPanel>
                 </Border>
-            </Expander>
-        </Grid>
-    </Grid>
+            </ScrollViewer>
+        </TabItem>
+    </TabControl>
 </local:UserControlBase>

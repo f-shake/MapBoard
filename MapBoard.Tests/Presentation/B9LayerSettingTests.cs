@@ -4,6 +4,7 @@ using Esri.ArcGISRuntime.Mapping;
 using MapBoard.Mapping.Model;
 using MapBoard.Model;
 using MapBoard.Presentation.Services;
+using MapBoard.Presentation.ViewModels.Dialogs;
 using MapBoard.Presentation.ViewModels.Panels;
 using System;
 using System.Collections.Generic;
@@ -27,7 +28,7 @@ namespace MapBoard.Tests.Presentation
         private const string DefaultKeyName = "（默认）";
 
         [Fact]
-        public void LoadStyles_ReadsNameLabelsKeysAndKeyFieldsFromSelectedLayer()
+        public void LoadStyles_ReadsLabelsKeysAndKeyFieldsFromSelectedLayer()
         {
             SymbolInfo defaultSymbol = new SymbolInfo { Size = 12 };
             UniqueValueRendererInfo renderer = new UniqueValueRendererInfo
@@ -41,13 +42,11 @@ namespace MapBoard.Tests.Presentation
             FieldInfo fieldC = new FieldInfo("c", "字段C", FieldInfoType.DateTime);
             LabelInfo label = new LabelInfo { WhereClause = "x > 1" };
 
-            (LayerSettingPanelViewModel vm, FakeMapLayer layer, _, _, _) =
+            (LayerSettingPanelViewModel vm, _, _, _, _) =
                 Create([fieldA, fieldB, fieldC], renderer, [label]);
-            layer.Name = "图层一";
 
             vm.LoadStyles();
 
-            Assert.Equal("图层一", vm.LayerName);
             Assert.Single(vm.Labels);
             Assert.Equal("x > 1", vm.Labels[0].WhereClause);
             Assert.Same(vm.Labels[0], vm.Label);
@@ -69,7 +68,7 @@ namespace MapBoard.Tests.Presentation
         }
 
         [Fact]
-        public async Task SaveStylesAsync_WritesRendererLabelsAndNameBackToLayer()
+        public async Task SaveStylesAsync_WritesRendererAndLabelsBackToLayer()
         {
             FieldInfo fieldA = new FieldInfo("a", "字段A", FieldInfoType.Text);
             FieldInfo fieldB = new FieldInfo("b", "字段B", FieldInfoType.Text);
@@ -77,7 +76,6 @@ namespace MapBoard.Tests.Presentation
                 Create([fieldA, fieldB], new UniqueValueRendererInfo(), []);
             vm.LoadStyles();
 
-            vm.LayerName = "重命名后";
             vm.KeyFields[0].IsSelected = true;
             vm.KeyFields[1].IsSelected = true;
 
@@ -90,7 +88,6 @@ namespace MapBoard.Tests.Presentation
 
             await vm.SaveStylesAsync();
 
-            Assert.Equal("重命名后", layer.Name);
             Assert.Equal("a|b", layer.Renderer.KeyFieldName);
             Assert.Same(defaultSymbol, layer.Renderer.DefaultSymbol);
             Assert.Same(customSymbol, layer.Renderer.Symbols["k1"]);
@@ -99,23 +96,32 @@ namespace MapBoard.Tests.Presentation
         }
 
         [Fact]
-        public async Task SaveStylesAsync_DuplicateName_ShowsErrorAndKeepsOldName()
+        public async Task CreateLayerViewModel_Edit_RenamesLayer()
+        {
+            TestLayerCollection layers = new TestLayerCollection();
+            FakeMapLayer layer = new FakeMapLayer("A");
+            layers.Add(layer);
+            CreateLayerViewModel vm = new CreateLayerViewModel(layers, layer, new FakeLogger());
+
+            vm.LayerName = "B";
+            Assert.True(await vm.CommitAsync());
+            Assert.Equal("B", layer.Name);
+        }
+
+        [Fact]
+        public async Task CreateLayerViewModel_Edit_DuplicateName_ShowsErrorAndKeepsOldName()
         {
             TestLayerCollection layers = new TestLayerCollection();
             FakeMapLayer first = new FakeMapLayer("A");
             FakeMapLayer second = new FakeMapLayer("B");
             layers.Add(first);
             layers.Add(second);
-            layers.Selected = first;
-            NoopDialogService dialog = new NoopDialogService();
-            LayerSettingPanelViewModel vm = CreateViewModel(layers, dialog, new FakeLogger());
-            vm.LoadStyles();
+            CreateLayerViewModel vm = new CreateLayerViewModel(layers, first, new FakeLogger());
 
             vm.LayerName = "B";
-            await vm.SaveStylesAsync();
-
+            Assert.False(await vm.CommitAsync());
             Assert.Equal("A", first.Name);
-            Assert.Contains("该名称的文件已存在", dialog.Errors);
+            Assert.Equal("该名称的文件已存在", vm.Message);
         }
 
         [Fact]

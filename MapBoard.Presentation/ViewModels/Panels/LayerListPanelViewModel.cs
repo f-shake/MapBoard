@@ -250,8 +250,9 @@ namespace MapBoard.Presentation.ViewModels.Panels
                 if (value is not IMapLayerInfo layer)
                 {
                     // 占位项（或任何非图层对象）不允许被选中：保持原值。
-                    // 这里不发 PropertyChanged：视图不绑定 SelectedItem，占位行需要保留高亮，
+                    // 这里不发 PropertyChanged：占位行需要保留高亮，
                     // 右键菜单才能识别出“正在操作一条加载失败的占位记录”。
+                    // 列表顶部的图层名改绑 dataGrid.SelectedItem，选中占位行时会显示它自己的名字。
                     return;
                 }
                 SetSelectedLayer(layer);

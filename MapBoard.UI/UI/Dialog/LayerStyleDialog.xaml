@@ -1,0 +1,80 @@
+<commondialog:CommonDialog
+    x:Class="MapBoard.UI.Dialog.LayerStyleDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:commondialog="clr-namespace:MapBoard.Wpf.CommonDialog;assembly=MapBoard.Wpf"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="clr-namespace:MapBoard.UI"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+    Title="样式设置"
+    CloseButtonText="关闭"
+    PrimaryButtonClick="CommonDialog_PrimaryButtonClick"
+    PrimaryButtonText="应用"
+    mc:Ignorable="d">
+    <Grid
+        Width="460"
+        Height="600"
+        PreviewKeyDown="LayerStyleDialog_PreviewKeyDown">
+        <local:LayerSettingPanel x:Name="layerSettings" />
+        <Grid
+            x:Name="inlineDialog"
+            Panel.ZIndex="10"
+            Background="#66000000"
+            Visibility="Collapsed">
+            <Border
+                Width="360"
+                Padding="20"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}"
+                BorderBrush="{DynamicResource SystemControlBackgroundBaseLowBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <StackPanel>
+                    <TextBlock
+                        x:Name="inlineDialogTitle"
+                        Margin="0,0,0,10"
+                        FontSize="18"
+                        FontWeight="SemiBold"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="inlineDialogMessage"
+                        Margin="0,0,0,10"
+                        TextWrapping="Wrap" />
+                    <TextBox
+                        x:Name="inlineDialogInput"
+                        Margin="0,0,0,10"
+                        Visibility="Collapsed" />
+                    <ScrollViewer
+                        x:Name="inlineDialogDetailView"
+                        MaxHeight="120"
+                        Margin="0,0,0,10"
+                        VerticalScrollBarVisibility="Auto"
+                        Visibility="Collapsed">
+                        <TextBlock
+                            x:Name="inlineDialogDetail"
+                            FontSize="12"
+                            Opacity="0.75"
+                            TextWrapping="Wrap" />
+                    </ScrollViewer>
+                    <StackPanel
+                        HorizontalAlignment="Right"
+                        Orientation="Horizontal">
+                        <Button
+                            x:Name="inlineDialogOkButton"
+                            MinWidth="72"
+                            Click="InlineDialogOkButton_Click"
+                            Content="确定" />
+                        <Button
+                            x:Name="inlineDialogCancelButton"
+                            MinWidth="72"
+                            Margin="8,0,0,0"
+                            Click="InlineDialogCancelButton_Click"
+                            Content="取消" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</commondialog:CommonDialog>

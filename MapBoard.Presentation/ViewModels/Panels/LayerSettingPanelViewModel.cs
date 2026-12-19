@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Esri.ArcGISRuntime.Mapping;
 using Esri.ArcGISRuntime.Symbology;
 using MapBoard.Mapping.Model;
@@ -16,13 +16,13 @@ using System.Threading.Tasks;
 namespace MapBoard.Presentation.ViewModels.Panels
 {
     /// <summary>
-    /// 图层设置面板的状态与逻辑：图层名、标注、唯一值符号系统（Key）以及配置与界面的双向转换。
+    /// 样式设置对话框的状态与逻辑：标注、唯一值符号系统（Key）以及配置与界面的双向转换。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 只由控件完成的部分留在视图：手风琴展开、字段菜单与表达式光标插入、符号“应用到所有类型”的视觉树反查。
+    /// 只由控件完成的部分留在视图：页签样式、字段菜单与表达式光标插入、符号“应用到所有类型”的视觉树反查。
     /// 地图当前比例尺也由视图作为方法参数传进来（<see cref="IMapInteractionService"/> 没有暴露 MapScale，
-    /// 不为这一个用途扩门面签名）。
+    /// 不为这一个用途扩门面签名）。图层改名已移到属性对话框，由 <c>CreateLayerViewModel</c> 负责。
     /// </para>
     /// <para>
     /// 通知全部显式发出：原来的 <c>[AlsoNotifyFor]</c>（KeyFields → KeyFieldsComboBoxText、
@@ -51,8 +51,6 @@ namespace MapBoard.Presentation.ViewModels.Panels
 
         private ObservableCollection<LabelInfo> labels = new ObservableCollection<LabelInfo>();
 
-        private string layerName = "图层名称";
-
         private string rendererRawJson;
 
         private bool rendererUseRawJson;
@@ -76,15 +74,6 @@ namespace MapBoard.Presentation.ViewModels.Panels
         /// 图层集合。XAML 里的 <c>{Binding Layers.Selected}</c> 直接绑它。
         /// </summary>
         public MapLayerCollection Layers { get; }
-
-        /// <summary>
-        /// 图层名。保存时用于改名；与已有图层重名会提示且不改。
-        /// </summary>
-        public string LayerName
-        {
-            get => layerName;
-            set => SetProperty(ref layerName, value);
-        }
 
         /// <summary>
         /// 当前选择的标注信息。
@@ -217,16 +206,15 @@ namespace MapBoard.Presentation.ViewModels.Panels
                 return;
             }
 
-            LayerName = layer.Name;
             LoadLabels();
             LoadRenderers(layer.Renderer);
         }
 
         /// <summary>
-        /// 界面 → 配置。写入渲染器、标注与图层名，最后调用 <see cref="StyleUtility.ApplyStyle"/>。
+        /// 界面 → 配置。写入渲染器与标注，最后调用 <see cref="StyleUtility.ApplyStyle"/>。
         /// </summary>
         /// <remarks>
-        /// 重名检查与 <c>ApplyStyle</c> 的失败提示文案保持原样；<c>ApplyStyle</c> 抛出的异常记日志后提示。
+        /// <c>ApplyStyle</c> 的失败提示文案保持原样；抛出的异常记日志后提示。图层改名不在这里处理。
         /// </remarks>
         public async Task SaveStylesAsync()
         {
@@ -255,19 +243,6 @@ namespace MapBoard.Presentation.ViewModels.Panels
                 }
             }
             layer.Labels = [.. Labels];
-
-            string newName = LayerName;
-            if (newName != layer.Name)
-            {
-                if (Layers.Any(p => p.Name == newName))
-                {
-                    await dialog.ShowErrorAsync("该名称的文件已存在");
-                }
-                else
-                {
-                    layer.Name = newName;
-                }
-            }
 
             try
             {

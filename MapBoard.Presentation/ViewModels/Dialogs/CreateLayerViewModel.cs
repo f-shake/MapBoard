@@ -156,6 +156,20 @@ namespace MapBoard.Presentation.ViewModels.Dialogs
         {
             if (EditLayer != null)
             {
+                if (string.IsNullOrWhiteSpace(LayerName))
+                {
+                    Message = "图层名不能为空";
+                    return false;
+                }
+                if (!string.Equals(LayerName, EditLayer.Name, StringComparison.Ordinal))
+                {
+                    if (layers.Any(p => p.Name == LayerName))
+                    {
+                        Message = "该名称的文件已存在";
+                        return false;
+                    }
+                    EditLayer.Name = LayerName;
+                }
                 EditLayer.Fields = Fields.ToArray();
                 return true;
             }

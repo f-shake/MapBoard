@@ -37,7 +37,9 @@ namespace MapBoard.UI.Menu
 
         private readonly DialogFactory dialogFactory;
 
-        public LayerListPanelHelper(ListView list, MainWindow win, MainMapView mapView, ISettingsService settings, IFolderPaths folderPaths, DialogFactory dialogFactory)
+        private readonly MapViewPanelServices panelServices;
+
+        public LayerListPanelHelper(ListView list, MainWindow win, MainMapView mapView, ISettingsService settings, IFolderPaths folderPaths, DialogFactory dialogFactory, MapViewPanelServices panelServices)
         {
             this.list = list;
             MainWindow = win;
@@ -45,6 +47,7 @@ namespace MapBoard.UI.Menu
             this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
             this.folderPaths = folderPaths ?? throw new ArgumentNullException(nameof(folderPaths));
             this.dialogFactory = dialogFactory ?? throw new ArgumentNullException(nameof(dialogFactory));
+            this.panelServices = panelServices ?? throw new ArgumentNullException(nameof(panelServices));
         }
 
         /// <summary>
@@ -102,24 +105,19 @@ namespace MapBoard.UI.Menu
                 }
                 else
                 {
-                    if (layer != null && layer.NumberOfFeatures > 0)
+                    // 查看与显示
+                    if (layer.NumberOfFeatures > 0)
                     {
                         AddToMenu(menu, "缩放到图层", () => ZoomToLayerAsync(layer));
                     }
+                    AddToMenuDirect(menu, "样式设置", () => ShowStyleDialogAsync(layer));
+                    AddToMenu<IMapLayerInfo>(menu, "筛选显示图形", layer, SetDefinitionExpression, !string.IsNullOrEmpty(layer.DefinitionExpression));
+
+                    menu.Items.Add(new Separator());
+
+                    // 数据与查询
                     AddToMenu(menu, "属性表", () => ShowAttributeTableAsync(layer));
-                    AddToMenu(menu, "删除", () => DeleteLayersAsync(layers));
-
-                    AddToMenu<IMapLayerInfo>(menu, "属性", layer, EditLayerAsync);
-
-                    menu.Items.Add(new Separator());
-                    AddToMenu(menu, "建立副本", () => CreateCopyAsync(layer));
-                    AddToMenu(menu, "复制图形到", () => CopyFeaturesAsync(layer));
-                    AddToMenu(menu, "复制样式到", () => CopyStylesAsync(layer));
-                    AddToMenu(menu, "导出到新图层", () => ExportAsync(layer));
-
-                    menu.Items.Add(new Separator());
                     AddToMenu(menu, "查询要素", () => QueryAsync(layer));
-
                     if (layer.CanEdit)
                     {
                         AddToMenu<IMapLayerInfo>(menu, "操作历史记录", layer, OpenHistoryDialog);
@@ -164,9 +162,14 @@ namespace MapBoard.UI.Menu
                             };
                         }
                     }
-                    AddToMenu<IMapLayerInfo>(menu, "筛选显示图形", layer, SetDefinitionExpression, !string.IsNullOrEmpty(layer.DefinitionExpression));
+
                     menu.Items.Add(new Separator());
 
+                    // 复制、导入与导出
+                    AddToMenu(menu, "建立副本", () => CreateCopyAsync(layer));
+                    AddToMenu(menu, "复制图形到", () => CopyFeaturesAsync(layer));
+                    AddToMenu(menu, "复制样式到", () => CopyStylesAsync(layer));
+                    AddToMenu(menu, "导出到新图层", () => ExportAsync(layer));
                     if (layer is IMapLayerInfo e && layer.CanEdit)
                     {
                         var menuImport = new MenuItem() { Header = "导入" };
@@ -180,11 +183,9 @@ namespace MapBoard.UI.Menu
                                 p => IOUtility.ImportGpxToLayerAsync(MainWindow, p, e, MapView, folderPaths, settings),
                                 "正在导入GPX轨迹文件");
                         }
-
                     }
                     var menuExport = new MenuItem() { Header = "导出" };
                     menu.Items.Add(menuExport);
-
                     AddToMenu(menuExport, "图层包（*.mblpkg）",
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.LayerPackge, MainWindow),
                         p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.LayerPackge, settings),
@@ -213,6 +214,19 @@ namespace MapBoard.UI.Menu
                         () => IOUtility.GetExportLayerPath(layer, ExportLayerType.CsvXY, MainWindow),
                         p => IOUtility.ExportLayerAsync(MainWindow, p, layer, MapView.Layers, ExportLayerType.CsvXY, settings),
                     "正在导出CSV坐标表");
+
+                    menu.Items.Add(new Separator());
+
+                    // 图层列表操作
+                    AddToMenuDirect(menu, "新建图层", CreateLayerAsync);
+                    AddToMenuDirect(menu, "浏览模式", BrowseMode);
+
+                    menu.Items.Add(new Separator());
+
+                    // 删除与属性放在最下方
+                    AddToMenu(menu, "删除", () => DeleteLayersAsync(layers));
+                    menu.Items.Add(new Separator());
+                    AddToMenu<IMapLayerInfo>(menu, "属性", layer, EditLayerAsync);
                 }
             }
             else//多选
@@ -232,6 +246,70 @@ namespace MapBoard.UI.Menu
             {
                 menu.IsOpen = true;
             }
+        }
+
+        /// <summary>
+        /// 图层列表空白处的右键菜单。
+        /// </summary>
+        public void ShowEmptyContextMenu()
+        {
+            if (MapView?.Layers == null)
+            {
+                return;
+            }
+            ContextMenu menu = new ContextMenu();
+            AddToMenuDirect(menu, "新建图层", CreateLayerAsync);
+            AddToMenuDirect(menu, "浏览模式", BrowseMode);
+            menu.IsOpen = true;
+        }
+
+        /// <summary>
+        /// 打开样式设置对话框。
+        /// </summary>
+        private async Task ShowStyleDialogAsync(IMapLayerInfo layer)
+        {
+            MapView.Layers.Selected = layer;
+            LayerStyleDialog dialog = dialogFactory.Create<LayerStyleDialog>(MapView, layer, panelServices);
+            await dialog.ShowAsync();
+        }
+
+        /// <summary>
+        /// 新建可编辑图层。
+        /// </summary>
+        private async Task CreateLayerAsync()
+        {
+            await CreateLayerDialog.OpenCreateDialog<MgdbMapLayerInfo>(MapView.Layers, dialogFactory);
+            MapView.Layers.Save();
+        }
+
+        /// <summary>
+        /// 进入浏览模式（取消选中图层）。
+        /// </summary>
+        private Task BrowseMode()
+        {
+            MapView.Layers.Selected = null;
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// 添加一个不显示“正在处理”遮罩的菜单项，供直接打开对话框的动作使用。
+        /// </summary>
+        private void AddToMenuDirect(ItemsControl menu, string header, Func<Task> func)
+        {
+            MenuItem item = new MenuItem() { Header = header };
+            item.Click += async (p1, p2) =>
+            {
+                try
+                {
+                    await func();
+                }
+                catch (Exception ex)
+                {
+                    App.Log.Error("任务执行失败", ex);
+                    await CommonDialog.ShowErrorDialogAsync(ex);
+                }
+            };
+            menu.Items.Add(item);
         }
 
         /// <summary>
@@ -556,10 +634,11 @@ namespace MapBoard.UI.Menu
         /// </summary>
         /// <param name="layer"></param>
         /// <returns></returns>
-        private async Task EditLayerAsync(IMapLayerInfo layer)
+        public async Task EditLayerAsync(IMapLayerInfo layer)
         {
             MapView.Selection.ClearSelection();
             await CreateLayerDialog.OpenEditDialog(MapView.Layers, MapView.Map.OperationalLayers, layer, dialogFactory);
+            MapView.Layers.Save();
         }
 
         /// <summary>

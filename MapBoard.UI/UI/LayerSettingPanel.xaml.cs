@@ -20,7 +20,7 @@ namespace MapBoard.UI
     /// <summary>
     /// 图层设置面板。状态与配置读写都在 <see cref="LayerSettingPanelViewModel"/>；
     /// 这里只保留没有绑定等价物的控件操作：
-    /// 手风琴互斥展开、字段菜单与表达式光标插入、符号“应用到所有类型”的视觉树反查，
+    /// 字段菜单与表达式光标插入、符号“应用到所有类型”的视觉树反查，
     /// 以及把地图当前比例尺作为参数传给 ViewModel。
     /// </summary>
     public partial class LayerSettingPanel : UserControlBase
@@ -28,6 +28,8 @@ namespace MapBoard.UI
         private MapViewPanelServices services;
 
         private MainMapView mapView;
+
+        private IDialogService dialogs;
 
         public LayerSettingPanel()
         {
@@ -38,9 +40,6 @@ namespace MapBoard.UI
 
             InitializeComponent();
             Fonts = [.. FontFamily.FamilyNames.Values];
-
-            //20251114发现问题关键是在标签WhereClause的TextBox的MaxLines属性，设置了就出问题l
-            //FixExpanderProblems();
         }
 
         /// <summary>
@@ -57,11 +56,17 @@ namespace MapBoard.UI
         /// 初始化面板。
         /// </summary>
         /// <param name="mapView">地图视图。只用于订阅图层集合变化与读取当前比例尺。</param>
-        public void Initialize(MainMapView mapView, MapViewPanelServices services)
+        /// <param name="services">视图共享的依赖集合。</param>
+        /// <param name="dialogs">
+        /// 可选的弹窗服务。样式设置面板在 ContentDialog 内打开时，CommonDialog 的串行队列会挡住新的弹窗，
+        /// 由宿主换成对话框内的内联提示。
+        /// </param>
+        public void Initialize(MainMapView mapView, MapViewPanelServices services, IDialogService dialogs = null)
         {
             this.mapView = mapView;
             this.services = services ?? throw new System.ArgumentNullException(nameof(services));
-            ViewModel = new LayerSettingPanelViewModel(mapView.Layers, services.Dialogs, services.Logger)
+            this.dialogs = dialogs ?? services.Dialogs;
+            ViewModel = new LayerSettingPanelViewModel(mapView.Layers, this.dialogs, services.Logger)
             {
                 Settings = services.Settings,
             };
@@ -69,6 +74,19 @@ namespace MapBoard.UI
             LoadStyles();
             mapView.Layers.LayerPropertyChanged += Layers_LayerPropertyChanged;
             mapView.Layers.PropertyChanged += Layers_PropertyChanged;
+        }
+
+        /// <summary>
+        /// 宿主关闭时退订图层集合事件，避免面板被集合钉住。
+        /// </summary>
+        public void Teardown()
+        {
+            if (mapView != null)
+            {
+                mapView.Layers.LayerPropertyChanged -= Layers_LayerPropertyChanged;
+                mapView.Layers.PropertyChanged -= Layers_PropertyChanged;
+                mapView = null;
+            }
         }
 
         /// <summary>
@@ -81,7 +99,7 @@ namespace MapBoard.UI
         }
 
         /// <summary>
-        /// 界面 → 配置。保留原来的同步签名，主窗口的“应用样式”按钮直接调用它。
+        /// 界面 → 配置。由样式设置对话框的“应用”按钮调用。
         /// </summary>
         public Task SaveStyles()
         {
@@ -107,50 +125,6 @@ namespace MapBoard.UI
             if (e.PropertyName == nameof(MapLayerCollection.Selected))
             {
                 LoadStyles();
-            }
-        }
-
-        /// <summary>
-        /// 单击展开面板：手动实现手风琴效果（互斥展开 + 按行号改行高）。
-        /// </summary>
-        private void Expander_Expanded(object sender, RoutedEventArgs e)
-        {
-            Expander expander = sender as Expander;
-            foreach (var ex in grdExpanders.Children.OfType<Expander>().Where(p => p != sender))
-            {
-                ex.IsExpanded = false;
-            }
-            for (int i = 0; i < grdExpanders.Children.Count; i++)
-            {
-                grdExpanders.RowDefinitions[i].Height = Grid.GetRow(expander) == i ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-            }
-        }
-
-        private void FixExpanderProblems()
-        {
-            //不知道是WPF的BUG，还是 iNKORE（原 ModernWpf）的BUG，Expander控件，特别是标签的Expander，
-            //在收起时会导致页面其他地方的ScrollViewer无法滚动，并且右上角菜单显示错位、界面异常卡顿、CPU高占用。
-            //一开始只是在单位的ThinkPad等低配电脑上出现，后来在Surface Pro 7+和雷神aibook14Air也出现了。
-            //通过隐藏不同控件来排查问题的方式，最终发现问题出现标签的Expander上。
-            //只要标签的Expander展开，页面其他地方就可以滚动，收起后就不行了。
-            //所以通过手动在收起时隐藏内容来解决这个问题。
-            //但根本原因仍然为止。
-            //20250912
-            var expanders = grdExpanders.Children.OfType<Expander>();
-            foreach (var expander in expanders)
-            {
-                (expander.Content as FrameworkElement).Visibility = Visibility.Collapsed;
-                expander.Expanded += (s, e) =>
-                {
-                    (expander.Content as FrameworkElement).Visibility = Visibility.Visible;
-                };
-                expander.Collapsed +=async (s, e) =>
-                {
-                    IsHitTestVisible = false;
-                    await Task.Delay(300);
-                    (expander.Content as FrameworkElement).Visibility = Visibility.Collapsed;
-                    IsHitTestVisible = true;
-                };
             }
         }
 
@@ -337,7 +311,7 @@ namespace MapBoard.UI
             }
             catch (Exception ex)
             {
-                await services.Dialogs.ShowErrorAsync(ex, "应用属性失败");
+                await dialogs.ShowErrorAsync(ex, "应用属性失败");
             }
         }
     }

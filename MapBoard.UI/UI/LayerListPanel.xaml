@@ -285,12 +285,29 @@
             <RowDefinition Height="8" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="8" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="8" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <ContentControl x:Name="groupContent" />
+        <TextBlock
+            Grid.Row="0"
+            Margin="8,4,8,0"
+            Padding="4,2"
+            HorizontalAlignment="Stretch"
+            Background="Transparent"
+            Cursor="Hand"
+            FontSize="20"
+            MouseLeftButtonUp="LayerName_MouseLeftButtonUp"
+            Text="{Binding ElementName=dataGrid, Path=SelectedItem.Name, FallbackValue=未选择图层, TargetNullValue=未选择图层}"
+            TextAlignment="Center"
+            TextTrimming="CharacterEllipsis"
+            ToolTip="点击编辑图层属性" />
+        <ContentControl
+            x:Name="groupContent"
+            Grid.Row="2" />
         <ListView
             x:Name="dataGrid"
-            Grid.Row="4"
+            Grid.Row="6"
             dd:DragDrop.DropHandler="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:LayerListPanel}}}"
             dd:DragDrop.IsDragSource="True"
             dd:DragDrop.IsDropTarget="True"
@@ -311,7 +328,7 @@
             </ListView.ItemContainerStyle>
         </ListView>
         <Grid
-            Grid.Row="2"
+            Grid.Row="4"
             Margin="4,0,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />

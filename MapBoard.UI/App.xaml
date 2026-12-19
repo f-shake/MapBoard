@@ -1,9 +1,10 @@
-﻿<Application
+<Application
     x:Class="MapBoard.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:converter="clr-namespace:MapBoard.UI.Converter"
     xmlns:converters="clr-namespace:MapBoard.Wpf.Converters;assembly=MapBoard.Wpf"
+    xmlns:m="clr-namespace:iNKORE.UI.WPF.Modern.Markup;assembly=iNKORE.UI.WPF.Modern"
     xmlns:system="clr-namespace:System;assembly=mscorlib"
     xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
     Exit="Application_Exit"
@@ -17,6 +18,9 @@
                 <ResourceDictionary Source="UI/PathIcons.xaml" />
                 <ResourceDictionary Source="UI/Converter/Converters.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <!--  iNKORE 0.10.2.1 的禁用单选圆点错误地引用了主态黑色（TextOnAccentFillColorPrimaryBrush），
+                  暗色主题下会变成纯黑。直接跟随复选框的禁用勾颜色，主题与高对比度切换都走同一口径。  -->
+            <m:StaticResourceExtension x:Key="RadioButtonCheckGlyphFillDisabled" ResourceKey="CheckBoxCheckGlyphForegroundCheckedDisabled" />
             <system:String x:Key="DateTimeFormat" />
             <system:String x:Key="DateFormat" />
         </ResourceDictionary>
